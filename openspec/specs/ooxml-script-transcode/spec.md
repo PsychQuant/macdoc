@@ -1,0 +1,916 @@
+# ooxml-script-transcode Specification
+
+## Purpose
+
+TBD - created by archiving change 'word-aligned-state-sync'. Update Purpose after archive.
+
+## Requirements
+
+### Requirement: Operation log to Swift script export
+
+The library SHALL provide `ScriptExporter.exportSwift(log:)` that emits a runnable Swift source file whose execution against an empty `OperationLog` reproduces the input log byte-equal.
+
+#### Scenario: Exported script is runnable Swift
+
+- **GIVEN** an `OperationLog` containing operations
+- **WHEN** `exportSwift(log:)` runs
+- **THEN** the returned String compiles as a Swift source file with `import WordDSLSwift` and a top-level `let document = WordDocument { ... }` declaration conforming to `mdocx-grammar`, whose execution emits the operations
+
+#### Scenario: Round-trip log → script → log preserves operations
+
+- **GIVEN** an input `OperationLog L`
+- **WHEN** `L'` is reconstructed from `ScriptImporter.parse(ScriptExporter.exportSwift(log: L))`
+- **THEN** every operation in `L'` matches the corresponding operation in `L` for `op_type`, `payload`, and `source` fields (`op_id` and `timestamp` may differ since they regenerate)
+
+
+<!-- @trace
+source: word-aligned-state-sync
+updated: 2026-07-06
+code:
+  - .remember/logs/autonomous/save-093124.log
+  - .remember/logs/autonomous/save-144618.log
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/AnchorResolver.swift
+  - .remember/logs/autonomous/save-095118.log
+  - plugins/macdoc/hooks/hooks.json
+  - .remember/logs/autonomous/save-092917.log
+  - .remember/logs/autonomous/save-144617.log
+  - .remember/logs/autonomous/save-143020.log
+  - Sources/MacDocCLI/MacDoc+Word.swift
+  - .remember/logs/autonomous/save-133659.log
+  - .remember/logs/autonomous/save-130140.log
+  - .remember/logs/autonomous/save-050704.log
+  - .remember/logs/autonomous/save-093340.log
+  - mcp/che-word-mcp
+  - .remember/logs/autonomous/save-071551.log
+  - .remember/logs/autonomous/save-095142.log
+  - plugins/che-pdf-mcp/bin/che-pdf-mcp-wrapper.sh
+  - reference/README.md
+  - .remember/logs/autonomous/save-094041.log
+  - .remember/logs/autonomous/save-144433.log
+  - packages/pdf-to-docx-swift/Sources/PDFToDOCX/PDFToDOCXConverter.swift
+  - .remember/logs/autonomous/save-090944.log
+  - packages/docx-workflow-swift/Tests/DocxWorkflowLibTests/ExecutorTests.swift
+  - .remember/logs/autonomous/save-092853.log
+  - Tests/MacDocCLITests/Fixtures/NoteFixtureGeneratorTests.swift
+  - Tests/MacDocCLITests/MacDocDocxIntegrationTests.swift
+  - plugins/che-pptx-mcp/bin/che-pptx-mcp-wrapper.sh
+  - .remember/logs/autonomous/save-095040.log
+  - .remember/logs/autonomous/save-094804.log
+  - .remember/logs/autonomous/save-093223.log
+  - .remember/logs/autonomous/save-125453.log
+  - mcp/che-pdf-mcp
+  - .remember/logs/autonomous/save-070717.log
+  - plugins/che-pptx-mcp/.claude-plugin/plugin.json
+  - .remember/logs/autonomous/save-130011.log
+  - .remember/logs/autonomous/save-093300.log
+  - .remember/logs/autonomous/save-092705.log
+  - .remember/logs/autonomous/save-094627.log
+  - .claude-plugin/marketplace.json
+  - Package.swift
+  - .remember/logs/autonomous/save-053409.log
+  - plugins/che-pptx-mcp/README.md
+  - plugins/macdoc/.claude-plugin/plugin.json
+  - .remember/logs/autonomous/save-092804.log
+  - .remember/logs/autonomous/save-095621.log
+  - README.md
+  - .remember/logs/autonomous/save-093255.log
+  - docs/lossless-conversion.md
+  - packages/docx-workflow-swift/Tests/DocxWorkflowLibTests/AnchorDecodingTests.swift
+  - Package.resolved
+  - packages/md-to-word-swift/Sources/MDToWord/MarkdownToWordConverter.swift
+  - .remember/logs/autonomous/save-091137.log
+  - .remember/logs/autonomous/save-130300.log
+  - Sources/MacDocCLI/MacDoc+Docx.swift
+  - mcp/che-pptx-mcp
+  - .remember/logs/autonomous/save-091219.log
+  - .remember/logs/autonomous/save-093039.log
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/DocxWorkflowLib.swift
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/VerifyAssertions.swift
+  - packages/docx-workflow-swift/Package.swift
+  - .github/PULL_REQUEST_TEMPLATE.md
+  - packages/marker-word-converter-swift/Sources/MarkerWordConverter/MarkerWordConverter.swift
+  - .remember/logs/autonomous/save-143628.log
+  - .remember/logs/autonomous/save-093030.log
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/Manifest.swift
+  - .remember/logs/autonomous/save-093138.log
+  - cli/FastOCR
+  - .remember/logs/autonomous/save-092657.log
+  - .remember/logs/autonomous/save-071130.log
+  - .remember/logs/autonomous/save-095539.log
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/Anchor.swift
+  - plugins/che-word-mcp/CLAUDE.md
+  - plugins/macdoc/skills/macdoc/SKILL.md
+  - .remember/logs/autonomous/save-095047.log
+  - plugins/che-word-mcp/README.md
+  - Tests/MacDocCLITests/CLITestHelper.swift
+  - Tests/MacDocCLITests/NoteHTMLConvertTests.swift
+  - plugins/che-pdf-mcp/skills/che-pdf-mcp/SKILL.md
+  - plugins/che-word-mcp/.claude-plugin/plugin.json
+  - .remember/logs/autonomous/save-125949.log
+  - plugins/che-word-mcp/.mcp.json
+  - .github/skills/spectra-drift/SKILL.md
+  - plugins/che-pdf-mcp/README.md
+  - docs/stale-triage-chain-2026-05-25.md
+  - .remember/logs/autonomous/save-092636.log
+  - .remember/logs/autonomous/save-093312.log
+  - .remember/logs/autonomous/save-125924.log
+  - .remember/logs/autonomous/save-132950.log
+  - plugins/che-pdf-mcp/CHANGELOG.md
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/EditPlanner.swift
+  - plugins/che-word-mcp/bin/che-word-mcp-wrapper.sh
+  - packages/word-to-html-swift/Sources/WordToHTML/WordHTMLConverter.swift
+  - .remember/logs/autonomous/save-092823.log
+  - .remember/logs/autonomous/save-093013.log
+  - packages/docx-workflow-swift/Tests/DocxWorkflowLibTests/ManifestDecodingTests.swift
+  - .remember/logs/autonomous/save-093007.log
+  - .remember/logs/autonomous/save-132859.log
+  - plugins/che-word-mcp/CHANGELOG.md
+  - Sources/MacDocCLI/MacDoc.swift
+  - .remember/logs/autonomous/save-130250.log
+  - .remember/logs/autonomous/save-092843.log
+  - .remember/logs/autonomous/save-094757.log
+  - .remember/logs/autonomous/save-095147.log
+  - .remember/logs/autonomous/save-125131.log
+  - .remember/logs/autonomous/save-143733.log
+  - plugins/macdoc/hooks/session-start.sh
+  - packages/docx-workflow-swift/CHANGELOG.md
+  - .remember/logs/autonomous/save-144132.log
+  - packages/docx-workflow-swift/Tests/DocxWorkflowLibTests/VerifierTests.swift
+  - plugins/che-pdf-mcp/.claude-plugin/plugin.json
+  - docs/swift-as-document-source.md
+  - .remember/logs/autonomous/save-095059.log
+  - .remember/logs/autonomous/save-144827.log
+  - .remember/logs/autonomous/save-144003.log
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/Executor.swift
+  - .remember/logs/autonomous/save-092931.log
+  - .remember/logs/autonomous/save-095037.log
+  - .remember/logs/autonomous/save-093149.log
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/Verifier.swift
+  - packages/docx-workflow-swift/Tests/DocxWorkflowLibTests/VerifyAssertionsDecodingTests.swift
+  - plugins/che-pptx-mcp/.mcp.json
+  - .remember/logs/autonomous/save-144334.log
+  - .remember/logs/autonomous/save-095049.log
+  - .remember/logs/autonomous/save-143318.log
+  - scripts/release-cli.sh
+  - .remember/logs/autonomous/save-143856.log
+  - CLAUDE.md
+  - .remember/logs/autonomous/save-144708.log
+  - Tests/MacDocCLITests/Fixtures/README.md
+  - .remember/logs/autonomous/save-092901.log
+  - .remember/logs/autonomous/save-095546.log
+  - .gitmodules
+  - .remember/logs/autonomous/save-094953.log
+  - .remember/logs/autonomous/save-143013.log
+  - .remember/logs/autonomous/save-092944.log
+  - .remember/logs/autonomous/save-090656.log
+  - packages/docx-workflow-swift/README.md
+  - plugins/che-pptx-mcp/CHANGELOG.md
+  - .remember/logs/autonomous/save-051714.log
+  - plugins/che-pdf-mcp/.mcp.json
+  - .remember/logs/autonomous/save-093825.log
+  - Tests/MacDocCLITests/Fixtures/NoteFixtureGenerator.swift
+  - plugins/macdoc/CHANGELOG.md
+  - plugins/che-word-mcp/skills/che-word-mcp/SKILL.md
+  - .remember/logs/autonomous/save-091107.log
+  - docs/edit-algebra-cd-discipline.md
+  - docs/structural-editing-paradigm.md
+  - .remember/logs/autonomous/save-143140.log
+  - .remember/logs/autonomous/save-144448.log
+  - .remember/logs/autonomous/save-131902.log
+  - .github/prompts/spectra-drift.prompt.md
+  - .remember/logs/autonomous/save-071148.log
+  - .remember/logs/autonomous/save-050705.log
+  - docs/docx-libraries-comparison.md
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/ParagraphSnapshot.swift
+  - packages/docx-workflow-swift/Tests/DocxWorkflowLibTests/AnchorResolverTests.swift
+  - docs/stale-triage-chain-batch2-2026-05-25.md
+  - .remember/logs/autonomous/save-144550.log
+  - .remember/logs/autonomous/save-143700.log
+-->
+
+---
+### Requirement: Swift script to operation log import
+
+The library SHALL provide `ScriptImporter.parse(source:)` that reads a Swift source string conforming to the exporter's grammar and returns the equivalent `OperationLog`.
+
+#### Scenario: Hand-written script imports successfully
+
+- **GIVEN** a Swift script (mdocx-grammar canonical form):
+  ```swift
+  import WordDSLSwift
+
+  let document = WordDocument {
+      Section(id: "main") {
+          Paragraph(id: "p-title", style: .heading1) { "Title" }
+          Paragraph(id: "p-intro") { "Body intro" }
+      }
+  }
+  ```
+- **WHEN** `ScriptImporter.parse(source:)` runs
+- **THEN** the returned log contains operations equivalent to `[defineStyle(heading1), appendParagraph(in: nil, "Title", styleId: "Heading1"), insertParagraphAfter(after: p-title, "Body intro")]` (canonical names per `ooxml-operation-log`)
+
+#### Scenario: Malformed script raises structured error
+
+- **WHEN** the import receives a Swift source that does not conform to the exporter grammar (e.g., contains arbitrary side-effecting code)
+- **THEN** `ScriptImporter.parse` throws `TranscodeError.unsupportedSyntax(line:column:reason:)` with a precise location
+
+
+<!-- @trace
+source: word-aligned-state-sync
+updated: 2026-07-06
+code:
+  - .remember/logs/autonomous/save-093124.log
+  - .remember/logs/autonomous/save-144618.log
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/AnchorResolver.swift
+  - .remember/logs/autonomous/save-095118.log
+  - plugins/macdoc/hooks/hooks.json
+  - .remember/logs/autonomous/save-092917.log
+  - .remember/logs/autonomous/save-144617.log
+  - .remember/logs/autonomous/save-143020.log
+  - Sources/MacDocCLI/MacDoc+Word.swift
+  - .remember/logs/autonomous/save-133659.log
+  - .remember/logs/autonomous/save-130140.log
+  - .remember/logs/autonomous/save-050704.log
+  - .remember/logs/autonomous/save-093340.log
+  - mcp/che-word-mcp
+  - .remember/logs/autonomous/save-071551.log
+  - .remember/logs/autonomous/save-095142.log
+  - plugins/che-pdf-mcp/bin/che-pdf-mcp-wrapper.sh
+  - reference/README.md
+  - .remember/logs/autonomous/save-094041.log
+  - .remember/logs/autonomous/save-144433.log
+  - packages/pdf-to-docx-swift/Sources/PDFToDOCX/PDFToDOCXConverter.swift
+  - .remember/logs/autonomous/save-090944.log
+  - packages/docx-workflow-swift/Tests/DocxWorkflowLibTests/ExecutorTests.swift
+  - .remember/logs/autonomous/save-092853.log
+  - Tests/MacDocCLITests/Fixtures/NoteFixtureGeneratorTests.swift
+  - Tests/MacDocCLITests/MacDocDocxIntegrationTests.swift
+  - plugins/che-pptx-mcp/bin/che-pptx-mcp-wrapper.sh
+  - .remember/logs/autonomous/save-095040.log
+  - .remember/logs/autonomous/save-094804.log
+  - .remember/logs/autonomous/save-093223.log
+  - .remember/logs/autonomous/save-125453.log
+  - mcp/che-pdf-mcp
+  - .remember/logs/autonomous/save-070717.log
+  - plugins/che-pptx-mcp/.claude-plugin/plugin.json
+  - .remember/logs/autonomous/save-130011.log
+  - .remember/logs/autonomous/save-093300.log
+  - .remember/logs/autonomous/save-092705.log
+  - .remember/logs/autonomous/save-094627.log
+  - .claude-plugin/marketplace.json
+  - Package.swift
+  - .remember/logs/autonomous/save-053409.log
+  - plugins/che-pptx-mcp/README.md
+  - plugins/macdoc/.claude-plugin/plugin.json
+  - .remember/logs/autonomous/save-092804.log
+  - .remember/logs/autonomous/save-095621.log
+  - README.md
+  - .remember/logs/autonomous/save-093255.log
+  - docs/lossless-conversion.md
+  - packages/docx-workflow-swift/Tests/DocxWorkflowLibTests/AnchorDecodingTests.swift
+  - Package.resolved
+  - packages/md-to-word-swift/Sources/MDToWord/MarkdownToWordConverter.swift
+  - .remember/logs/autonomous/save-091137.log
+  - .remember/logs/autonomous/save-130300.log
+  - Sources/MacDocCLI/MacDoc+Docx.swift
+  - mcp/che-pptx-mcp
+  - .remember/logs/autonomous/save-091219.log
+  - .remember/logs/autonomous/save-093039.log
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/DocxWorkflowLib.swift
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/VerifyAssertions.swift
+  - packages/docx-workflow-swift/Package.swift
+  - .github/PULL_REQUEST_TEMPLATE.md
+  - packages/marker-word-converter-swift/Sources/MarkerWordConverter/MarkerWordConverter.swift
+  - .remember/logs/autonomous/save-143628.log
+  - .remember/logs/autonomous/save-093030.log
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/Manifest.swift
+  - .remember/logs/autonomous/save-093138.log
+  - cli/FastOCR
+  - .remember/logs/autonomous/save-092657.log
+  - .remember/logs/autonomous/save-071130.log
+  - .remember/logs/autonomous/save-095539.log
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/Anchor.swift
+  - plugins/che-word-mcp/CLAUDE.md
+  - plugins/macdoc/skills/macdoc/SKILL.md
+  - .remember/logs/autonomous/save-095047.log
+  - plugins/che-word-mcp/README.md
+  - Tests/MacDocCLITests/CLITestHelper.swift
+  - Tests/MacDocCLITests/NoteHTMLConvertTests.swift
+  - plugins/che-pdf-mcp/skills/che-pdf-mcp/SKILL.md
+  - plugins/che-word-mcp/.claude-plugin/plugin.json
+  - .remember/logs/autonomous/save-125949.log
+  - plugins/che-word-mcp/.mcp.json
+  - .github/skills/spectra-drift/SKILL.md
+  - plugins/che-pdf-mcp/README.md
+  - docs/stale-triage-chain-2026-05-25.md
+  - .remember/logs/autonomous/save-092636.log
+  - .remember/logs/autonomous/save-093312.log
+  - .remember/logs/autonomous/save-125924.log
+  - .remember/logs/autonomous/save-132950.log
+  - plugins/che-pdf-mcp/CHANGELOG.md
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/EditPlanner.swift
+  - plugins/che-word-mcp/bin/che-word-mcp-wrapper.sh
+  - packages/word-to-html-swift/Sources/WordToHTML/WordHTMLConverter.swift
+  - .remember/logs/autonomous/save-092823.log
+  - .remember/logs/autonomous/save-093013.log
+  - packages/docx-workflow-swift/Tests/DocxWorkflowLibTests/ManifestDecodingTests.swift
+  - .remember/logs/autonomous/save-093007.log
+  - .remember/logs/autonomous/save-132859.log
+  - plugins/che-word-mcp/CHANGELOG.md
+  - Sources/MacDocCLI/MacDoc.swift
+  - .remember/logs/autonomous/save-130250.log
+  - .remember/logs/autonomous/save-092843.log
+  - .remember/logs/autonomous/save-094757.log
+  - .remember/logs/autonomous/save-095147.log
+  - .remember/logs/autonomous/save-125131.log
+  - .remember/logs/autonomous/save-143733.log
+  - plugins/macdoc/hooks/session-start.sh
+  - packages/docx-workflow-swift/CHANGELOG.md
+  - .remember/logs/autonomous/save-144132.log
+  - packages/docx-workflow-swift/Tests/DocxWorkflowLibTests/VerifierTests.swift
+  - plugins/che-pdf-mcp/.claude-plugin/plugin.json
+  - docs/swift-as-document-source.md
+  - .remember/logs/autonomous/save-095059.log
+  - .remember/logs/autonomous/save-144827.log
+  - .remember/logs/autonomous/save-144003.log
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/Executor.swift
+  - .remember/logs/autonomous/save-092931.log
+  - .remember/logs/autonomous/save-095037.log
+  - .remember/logs/autonomous/save-093149.log
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/Verifier.swift
+  - packages/docx-workflow-swift/Tests/DocxWorkflowLibTests/VerifyAssertionsDecodingTests.swift
+  - plugins/che-pptx-mcp/.mcp.json
+  - .remember/logs/autonomous/save-144334.log
+  - .remember/logs/autonomous/save-095049.log
+  - .remember/logs/autonomous/save-143318.log
+  - scripts/release-cli.sh
+  - .remember/logs/autonomous/save-143856.log
+  - CLAUDE.md
+  - .remember/logs/autonomous/save-144708.log
+  - Tests/MacDocCLITests/Fixtures/README.md
+  - .remember/logs/autonomous/save-092901.log
+  - .remember/logs/autonomous/save-095546.log
+  - .gitmodules
+  - .remember/logs/autonomous/save-094953.log
+  - .remember/logs/autonomous/save-143013.log
+  - .remember/logs/autonomous/save-092944.log
+  - .remember/logs/autonomous/save-090656.log
+  - packages/docx-workflow-swift/README.md
+  - plugins/che-pptx-mcp/CHANGELOG.md
+  - .remember/logs/autonomous/save-051714.log
+  - plugins/che-pdf-mcp/.mcp.json
+  - .remember/logs/autonomous/save-093825.log
+  - Tests/MacDocCLITests/Fixtures/NoteFixtureGenerator.swift
+  - plugins/macdoc/CHANGELOG.md
+  - plugins/che-word-mcp/skills/che-word-mcp/SKILL.md
+  - .remember/logs/autonomous/save-091107.log
+  - docs/edit-algebra-cd-discipline.md
+  - docs/structural-editing-paradigm.md
+  - .remember/logs/autonomous/save-143140.log
+  - .remember/logs/autonomous/save-144448.log
+  - .remember/logs/autonomous/save-131902.log
+  - .github/prompts/spectra-drift.prompt.md
+  - .remember/logs/autonomous/save-071148.log
+  - .remember/logs/autonomous/save-050705.log
+  - docs/docx-libraries-comparison.md
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/ParagraphSnapshot.swift
+  - packages/docx-workflow-swift/Tests/DocxWorkflowLibTests/AnchorResolverTests.swift
+  - docs/stale-triage-chain-batch2-2026-05-25.md
+  - .remember/logs/autonomous/save-144550.log
+  - .remember/logs/autonomous/save-143700.log
+-->
+
+---
+### Requirement: Build a docx end-to-end from a Swift script
+
+The library SHALL support construction of a complete docx file from a Swift script with no prior docx as input. An empty `WordDocument { }` declaration SHALL initialize an empty document; the script body populates it; `WordDocument.save(to:)` writes the resulting docx (atomic three-file write per `mdocx-grammar`).
+
+#### Scenario: Empty document save produces valid docx
+
+- **WHEN** `WordDocument { }.save(to: url)` runs
+- **THEN** the resulting `url` is a valid docx readable by Word: `[Content_Types].xml`, `_rels/.rels`, `word/_rels/document.xml.rels`, `word/document.xml` are all present and well-formed
+
+#### Scenario: Script-built docx round-trips byte-equal
+
+- **GIVEN** a Swift script that builds a docx and saves to `script_output.docx`
+- **WHEN** the docx is opened in Word, saved without edits, and re-read by ooxml-swift
+- **THEN** the re-read content matches the original script's output for every typed view (no Word-side rejection, no schema warnings)
+
+
+<!-- @trace
+source: word-aligned-state-sync
+updated: 2026-07-06
+code:
+  - .remember/logs/autonomous/save-093124.log
+  - .remember/logs/autonomous/save-144618.log
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/AnchorResolver.swift
+  - .remember/logs/autonomous/save-095118.log
+  - plugins/macdoc/hooks/hooks.json
+  - .remember/logs/autonomous/save-092917.log
+  - .remember/logs/autonomous/save-144617.log
+  - .remember/logs/autonomous/save-143020.log
+  - Sources/MacDocCLI/MacDoc+Word.swift
+  - .remember/logs/autonomous/save-133659.log
+  - .remember/logs/autonomous/save-130140.log
+  - .remember/logs/autonomous/save-050704.log
+  - .remember/logs/autonomous/save-093340.log
+  - mcp/che-word-mcp
+  - .remember/logs/autonomous/save-071551.log
+  - .remember/logs/autonomous/save-095142.log
+  - plugins/che-pdf-mcp/bin/che-pdf-mcp-wrapper.sh
+  - reference/README.md
+  - .remember/logs/autonomous/save-094041.log
+  - .remember/logs/autonomous/save-144433.log
+  - packages/pdf-to-docx-swift/Sources/PDFToDOCX/PDFToDOCXConverter.swift
+  - .remember/logs/autonomous/save-090944.log
+  - packages/docx-workflow-swift/Tests/DocxWorkflowLibTests/ExecutorTests.swift
+  - .remember/logs/autonomous/save-092853.log
+  - Tests/MacDocCLITests/Fixtures/NoteFixtureGeneratorTests.swift
+  - Tests/MacDocCLITests/MacDocDocxIntegrationTests.swift
+  - plugins/che-pptx-mcp/bin/che-pptx-mcp-wrapper.sh
+  - .remember/logs/autonomous/save-095040.log
+  - .remember/logs/autonomous/save-094804.log
+  - .remember/logs/autonomous/save-093223.log
+  - .remember/logs/autonomous/save-125453.log
+  - mcp/che-pdf-mcp
+  - .remember/logs/autonomous/save-070717.log
+  - plugins/che-pptx-mcp/.claude-plugin/plugin.json
+  - .remember/logs/autonomous/save-130011.log
+  - .remember/logs/autonomous/save-093300.log
+  - .remember/logs/autonomous/save-092705.log
+  - .remember/logs/autonomous/save-094627.log
+  - .claude-plugin/marketplace.json
+  - Package.swift
+  - .remember/logs/autonomous/save-053409.log
+  - plugins/che-pptx-mcp/README.md
+  - plugins/macdoc/.claude-plugin/plugin.json
+  - .remember/logs/autonomous/save-092804.log
+  - .remember/logs/autonomous/save-095621.log
+  - README.md
+  - .remember/logs/autonomous/save-093255.log
+  - docs/lossless-conversion.md
+  - packages/docx-workflow-swift/Tests/DocxWorkflowLibTests/AnchorDecodingTests.swift
+  - Package.resolved
+  - packages/md-to-word-swift/Sources/MDToWord/MarkdownToWordConverter.swift
+  - .remember/logs/autonomous/save-091137.log
+  - .remember/logs/autonomous/save-130300.log
+  - Sources/MacDocCLI/MacDoc+Docx.swift
+  - mcp/che-pptx-mcp
+  - .remember/logs/autonomous/save-091219.log
+  - .remember/logs/autonomous/save-093039.log
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/DocxWorkflowLib.swift
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/VerifyAssertions.swift
+  - packages/docx-workflow-swift/Package.swift
+  - .github/PULL_REQUEST_TEMPLATE.md
+  - packages/marker-word-converter-swift/Sources/MarkerWordConverter/MarkerWordConverter.swift
+  - .remember/logs/autonomous/save-143628.log
+  - .remember/logs/autonomous/save-093030.log
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/Manifest.swift
+  - .remember/logs/autonomous/save-093138.log
+  - cli/FastOCR
+  - .remember/logs/autonomous/save-092657.log
+  - .remember/logs/autonomous/save-071130.log
+  - .remember/logs/autonomous/save-095539.log
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/Anchor.swift
+  - plugins/che-word-mcp/CLAUDE.md
+  - plugins/macdoc/skills/macdoc/SKILL.md
+  - .remember/logs/autonomous/save-095047.log
+  - plugins/che-word-mcp/README.md
+  - Tests/MacDocCLITests/CLITestHelper.swift
+  - Tests/MacDocCLITests/NoteHTMLConvertTests.swift
+  - plugins/che-pdf-mcp/skills/che-pdf-mcp/SKILL.md
+  - plugins/che-word-mcp/.claude-plugin/plugin.json
+  - .remember/logs/autonomous/save-125949.log
+  - plugins/che-word-mcp/.mcp.json
+  - .github/skills/spectra-drift/SKILL.md
+  - plugins/che-pdf-mcp/README.md
+  - docs/stale-triage-chain-2026-05-25.md
+  - .remember/logs/autonomous/save-092636.log
+  - .remember/logs/autonomous/save-093312.log
+  - .remember/logs/autonomous/save-125924.log
+  - .remember/logs/autonomous/save-132950.log
+  - plugins/che-pdf-mcp/CHANGELOG.md
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/EditPlanner.swift
+  - plugins/che-word-mcp/bin/che-word-mcp-wrapper.sh
+  - packages/word-to-html-swift/Sources/WordToHTML/WordHTMLConverter.swift
+  - .remember/logs/autonomous/save-092823.log
+  - .remember/logs/autonomous/save-093013.log
+  - packages/docx-workflow-swift/Tests/DocxWorkflowLibTests/ManifestDecodingTests.swift
+  - .remember/logs/autonomous/save-093007.log
+  - .remember/logs/autonomous/save-132859.log
+  - plugins/che-word-mcp/CHANGELOG.md
+  - Sources/MacDocCLI/MacDoc.swift
+  - .remember/logs/autonomous/save-130250.log
+  - .remember/logs/autonomous/save-092843.log
+  - .remember/logs/autonomous/save-094757.log
+  - .remember/logs/autonomous/save-095147.log
+  - .remember/logs/autonomous/save-125131.log
+  - .remember/logs/autonomous/save-143733.log
+  - plugins/macdoc/hooks/session-start.sh
+  - packages/docx-workflow-swift/CHANGELOG.md
+  - .remember/logs/autonomous/save-144132.log
+  - packages/docx-workflow-swift/Tests/DocxWorkflowLibTests/VerifierTests.swift
+  - plugins/che-pdf-mcp/.claude-plugin/plugin.json
+  - docs/swift-as-document-source.md
+  - .remember/logs/autonomous/save-095059.log
+  - .remember/logs/autonomous/save-144827.log
+  - .remember/logs/autonomous/save-144003.log
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/Executor.swift
+  - .remember/logs/autonomous/save-092931.log
+  - .remember/logs/autonomous/save-095037.log
+  - .remember/logs/autonomous/save-093149.log
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/Verifier.swift
+  - packages/docx-workflow-swift/Tests/DocxWorkflowLibTests/VerifyAssertionsDecodingTests.swift
+  - plugins/che-pptx-mcp/.mcp.json
+  - .remember/logs/autonomous/save-144334.log
+  - .remember/logs/autonomous/save-095049.log
+  - .remember/logs/autonomous/save-143318.log
+  - scripts/release-cli.sh
+  - .remember/logs/autonomous/save-143856.log
+  - CLAUDE.md
+  - .remember/logs/autonomous/save-144708.log
+  - Tests/MacDocCLITests/Fixtures/README.md
+  - .remember/logs/autonomous/save-092901.log
+  - .remember/logs/autonomous/save-095546.log
+  - .gitmodules
+  - .remember/logs/autonomous/save-094953.log
+  - .remember/logs/autonomous/save-143013.log
+  - .remember/logs/autonomous/save-092944.log
+  - .remember/logs/autonomous/save-090656.log
+  - packages/docx-workflow-swift/README.md
+  - plugins/che-pptx-mcp/CHANGELOG.md
+  - .remember/logs/autonomous/save-051714.log
+  - plugins/che-pdf-mcp/.mcp.json
+  - .remember/logs/autonomous/save-093825.log
+  - Tests/MacDocCLITests/Fixtures/NoteFixtureGenerator.swift
+  - plugins/macdoc/CHANGELOG.md
+  - plugins/che-word-mcp/skills/che-word-mcp/SKILL.md
+  - .remember/logs/autonomous/save-091107.log
+  - docs/edit-algebra-cd-discipline.md
+  - docs/structural-editing-paradigm.md
+  - .remember/logs/autonomous/save-143140.log
+  - .remember/logs/autonomous/save-144448.log
+  - .remember/logs/autonomous/save-131902.log
+  - .github/prompts/spectra-drift.prompt.md
+  - .remember/logs/autonomous/save-071148.log
+  - .remember/logs/autonomous/save-050705.log
+  - docs/docx-libraries-comparison.md
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/ParagraphSnapshot.swift
+  - packages/docx-workflow-swift/Tests/DocxWorkflowLibTests/AnchorResolverTests.swift
+  - docs/stale-triage-chain-batch2-2026-05-25.md
+  - .remember/logs/autonomous/save-144550.log
+  - .remember/logs/autonomous/save-143700.log
+-->
+
+---
+### Requirement: Stable script formatting for diff readability
+
+The exported Swift script SHALL use a stable, deterministic formatting (consistent indentation, predictable line ordering, deterministic comment placement) so that two logs differing by one operation produce scripts that differ by one localized hunk in `git diff`.
+
+#### Scenario: Adding one operation produces one-hunk diff
+
+- **GIVEN** logs `L1` of length N and `L2 = L1 + [op_new]` of length N+1
+- **WHEN** `exportSwift(L1)` and `exportSwift(L2)` are diffed
+- **THEN** the diff contains exactly one inserted block corresponding to `op_new`; no other lines change
+
+
+<!-- @trace
+source: word-aligned-state-sync
+updated: 2026-07-06
+code:
+  - .remember/logs/autonomous/save-093124.log
+  - .remember/logs/autonomous/save-144618.log
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/AnchorResolver.swift
+  - .remember/logs/autonomous/save-095118.log
+  - plugins/macdoc/hooks/hooks.json
+  - .remember/logs/autonomous/save-092917.log
+  - .remember/logs/autonomous/save-144617.log
+  - .remember/logs/autonomous/save-143020.log
+  - Sources/MacDocCLI/MacDoc+Word.swift
+  - .remember/logs/autonomous/save-133659.log
+  - .remember/logs/autonomous/save-130140.log
+  - .remember/logs/autonomous/save-050704.log
+  - .remember/logs/autonomous/save-093340.log
+  - mcp/che-word-mcp
+  - .remember/logs/autonomous/save-071551.log
+  - .remember/logs/autonomous/save-095142.log
+  - plugins/che-pdf-mcp/bin/che-pdf-mcp-wrapper.sh
+  - reference/README.md
+  - .remember/logs/autonomous/save-094041.log
+  - .remember/logs/autonomous/save-144433.log
+  - packages/pdf-to-docx-swift/Sources/PDFToDOCX/PDFToDOCXConverter.swift
+  - .remember/logs/autonomous/save-090944.log
+  - packages/docx-workflow-swift/Tests/DocxWorkflowLibTests/ExecutorTests.swift
+  - .remember/logs/autonomous/save-092853.log
+  - Tests/MacDocCLITests/Fixtures/NoteFixtureGeneratorTests.swift
+  - Tests/MacDocCLITests/MacDocDocxIntegrationTests.swift
+  - plugins/che-pptx-mcp/bin/che-pptx-mcp-wrapper.sh
+  - .remember/logs/autonomous/save-095040.log
+  - .remember/logs/autonomous/save-094804.log
+  - .remember/logs/autonomous/save-093223.log
+  - .remember/logs/autonomous/save-125453.log
+  - mcp/che-pdf-mcp
+  - .remember/logs/autonomous/save-070717.log
+  - plugins/che-pptx-mcp/.claude-plugin/plugin.json
+  - .remember/logs/autonomous/save-130011.log
+  - .remember/logs/autonomous/save-093300.log
+  - .remember/logs/autonomous/save-092705.log
+  - .remember/logs/autonomous/save-094627.log
+  - .claude-plugin/marketplace.json
+  - Package.swift
+  - .remember/logs/autonomous/save-053409.log
+  - plugins/che-pptx-mcp/README.md
+  - plugins/macdoc/.claude-plugin/plugin.json
+  - .remember/logs/autonomous/save-092804.log
+  - .remember/logs/autonomous/save-095621.log
+  - README.md
+  - .remember/logs/autonomous/save-093255.log
+  - docs/lossless-conversion.md
+  - packages/docx-workflow-swift/Tests/DocxWorkflowLibTests/AnchorDecodingTests.swift
+  - Package.resolved
+  - packages/md-to-word-swift/Sources/MDToWord/MarkdownToWordConverter.swift
+  - .remember/logs/autonomous/save-091137.log
+  - .remember/logs/autonomous/save-130300.log
+  - Sources/MacDocCLI/MacDoc+Docx.swift
+  - mcp/che-pptx-mcp
+  - .remember/logs/autonomous/save-091219.log
+  - .remember/logs/autonomous/save-093039.log
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/DocxWorkflowLib.swift
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/VerifyAssertions.swift
+  - packages/docx-workflow-swift/Package.swift
+  - .github/PULL_REQUEST_TEMPLATE.md
+  - packages/marker-word-converter-swift/Sources/MarkerWordConverter/MarkerWordConverter.swift
+  - .remember/logs/autonomous/save-143628.log
+  - .remember/logs/autonomous/save-093030.log
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/Manifest.swift
+  - .remember/logs/autonomous/save-093138.log
+  - cli/FastOCR
+  - .remember/logs/autonomous/save-092657.log
+  - .remember/logs/autonomous/save-071130.log
+  - .remember/logs/autonomous/save-095539.log
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/Anchor.swift
+  - plugins/che-word-mcp/CLAUDE.md
+  - plugins/macdoc/skills/macdoc/SKILL.md
+  - .remember/logs/autonomous/save-095047.log
+  - plugins/che-word-mcp/README.md
+  - Tests/MacDocCLITests/CLITestHelper.swift
+  - Tests/MacDocCLITests/NoteHTMLConvertTests.swift
+  - plugins/che-pdf-mcp/skills/che-pdf-mcp/SKILL.md
+  - plugins/che-word-mcp/.claude-plugin/plugin.json
+  - .remember/logs/autonomous/save-125949.log
+  - plugins/che-word-mcp/.mcp.json
+  - .github/skills/spectra-drift/SKILL.md
+  - plugins/che-pdf-mcp/README.md
+  - docs/stale-triage-chain-2026-05-25.md
+  - .remember/logs/autonomous/save-092636.log
+  - .remember/logs/autonomous/save-093312.log
+  - .remember/logs/autonomous/save-125924.log
+  - .remember/logs/autonomous/save-132950.log
+  - plugins/che-pdf-mcp/CHANGELOG.md
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/EditPlanner.swift
+  - plugins/che-word-mcp/bin/che-word-mcp-wrapper.sh
+  - packages/word-to-html-swift/Sources/WordToHTML/WordHTMLConverter.swift
+  - .remember/logs/autonomous/save-092823.log
+  - .remember/logs/autonomous/save-093013.log
+  - packages/docx-workflow-swift/Tests/DocxWorkflowLibTests/ManifestDecodingTests.swift
+  - .remember/logs/autonomous/save-093007.log
+  - .remember/logs/autonomous/save-132859.log
+  - plugins/che-word-mcp/CHANGELOG.md
+  - Sources/MacDocCLI/MacDoc.swift
+  - .remember/logs/autonomous/save-130250.log
+  - .remember/logs/autonomous/save-092843.log
+  - .remember/logs/autonomous/save-094757.log
+  - .remember/logs/autonomous/save-095147.log
+  - .remember/logs/autonomous/save-125131.log
+  - .remember/logs/autonomous/save-143733.log
+  - plugins/macdoc/hooks/session-start.sh
+  - packages/docx-workflow-swift/CHANGELOG.md
+  - .remember/logs/autonomous/save-144132.log
+  - packages/docx-workflow-swift/Tests/DocxWorkflowLibTests/VerifierTests.swift
+  - plugins/che-pdf-mcp/.claude-plugin/plugin.json
+  - docs/swift-as-document-source.md
+  - .remember/logs/autonomous/save-095059.log
+  - .remember/logs/autonomous/save-144827.log
+  - .remember/logs/autonomous/save-144003.log
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/Executor.swift
+  - .remember/logs/autonomous/save-092931.log
+  - .remember/logs/autonomous/save-095037.log
+  - .remember/logs/autonomous/save-093149.log
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/Verifier.swift
+  - packages/docx-workflow-swift/Tests/DocxWorkflowLibTests/VerifyAssertionsDecodingTests.swift
+  - plugins/che-pptx-mcp/.mcp.json
+  - .remember/logs/autonomous/save-144334.log
+  - .remember/logs/autonomous/save-095049.log
+  - .remember/logs/autonomous/save-143318.log
+  - scripts/release-cli.sh
+  - .remember/logs/autonomous/save-143856.log
+  - CLAUDE.md
+  - .remember/logs/autonomous/save-144708.log
+  - Tests/MacDocCLITests/Fixtures/README.md
+  - .remember/logs/autonomous/save-092901.log
+  - .remember/logs/autonomous/save-095546.log
+  - .gitmodules
+  - .remember/logs/autonomous/save-094953.log
+  - .remember/logs/autonomous/save-143013.log
+  - .remember/logs/autonomous/save-092944.log
+  - .remember/logs/autonomous/save-090656.log
+  - packages/docx-workflow-swift/README.md
+  - plugins/che-pptx-mcp/CHANGELOG.md
+  - .remember/logs/autonomous/save-051714.log
+  - plugins/che-pdf-mcp/.mcp.json
+  - .remember/logs/autonomous/save-093825.log
+  - Tests/MacDocCLITests/Fixtures/NoteFixtureGenerator.swift
+  - plugins/macdoc/CHANGELOG.md
+  - plugins/che-word-mcp/skills/che-word-mcp/SKILL.md
+  - .remember/logs/autonomous/save-091107.log
+  - docs/edit-algebra-cd-discipline.md
+  - docs/structural-editing-paradigm.md
+  - .remember/logs/autonomous/save-143140.log
+  - .remember/logs/autonomous/save-144448.log
+  - .remember/logs/autonomous/save-131902.log
+  - .github/prompts/spectra-drift.prompt.md
+  - .remember/logs/autonomous/save-071148.log
+  - .remember/logs/autonomous/save-050705.log
+  - docs/docx-libraries-comparison.md
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/ParagraphSnapshot.swift
+  - packages/docx-workflow-swift/Tests/DocxWorkflowLibTests/AnchorResolverTests.swift
+  - docs/stale-triage-chain-batch2-2026-05-25.md
+  - .remember/logs/autonomous/save-144550.log
+  - .remember/logs/autonomous/save-143700.log
+-->
+
+---
+### Requirement: Script export covers all operation types in the log
+
+The exporter SHALL produce a Swift representation for every operation type defined by `ooxml-operation-log`. When an unknown future op_type is encountered, the exporter SHALL emit a comment marker and the raw JSON payload, preserving forward compatibility.
+
+#### Scenario: Unknown op_type round-trips via raw form
+
+- **GIVEN** a log containing an operation with `op_type: "future_op_v2"` not recognized by the current exporter
+- **WHEN** `exportSwift(log:)` runs and the result is parsed back via `ScriptImporter.parse`
+- **THEN** the unknown operation reappears in the resulting log byte-equal in its `payload` field
+
+<!-- @trace
+source: word-aligned-state-sync
+updated: 2026-07-06
+code:
+  - .remember/logs/autonomous/save-093124.log
+  - .remember/logs/autonomous/save-144618.log
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/AnchorResolver.swift
+  - .remember/logs/autonomous/save-095118.log
+  - plugins/macdoc/hooks/hooks.json
+  - .remember/logs/autonomous/save-092917.log
+  - .remember/logs/autonomous/save-144617.log
+  - .remember/logs/autonomous/save-143020.log
+  - Sources/MacDocCLI/MacDoc+Word.swift
+  - .remember/logs/autonomous/save-133659.log
+  - .remember/logs/autonomous/save-130140.log
+  - .remember/logs/autonomous/save-050704.log
+  - .remember/logs/autonomous/save-093340.log
+  - mcp/che-word-mcp
+  - .remember/logs/autonomous/save-071551.log
+  - .remember/logs/autonomous/save-095142.log
+  - plugins/che-pdf-mcp/bin/che-pdf-mcp-wrapper.sh
+  - reference/README.md
+  - .remember/logs/autonomous/save-094041.log
+  - .remember/logs/autonomous/save-144433.log
+  - packages/pdf-to-docx-swift/Sources/PDFToDOCX/PDFToDOCXConverter.swift
+  - .remember/logs/autonomous/save-090944.log
+  - packages/docx-workflow-swift/Tests/DocxWorkflowLibTests/ExecutorTests.swift
+  - .remember/logs/autonomous/save-092853.log
+  - Tests/MacDocCLITests/Fixtures/NoteFixtureGeneratorTests.swift
+  - Tests/MacDocCLITests/MacDocDocxIntegrationTests.swift
+  - plugins/che-pptx-mcp/bin/che-pptx-mcp-wrapper.sh
+  - .remember/logs/autonomous/save-095040.log
+  - .remember/logs/autonomous/save-094804.log
+  - .remember/logs/autonomous/save-093223.log
+  - .remember/logs/autonomous/save-125453.log
+  - mcp/che-pdf-mcp
+  - .remember/logs/autonomous/save-070717.log
+  - plugins/che-pptx-mcp/.claude-plugin/plugin.json
+  - .remember/logs/autonomous/save-130011.log
+  - .remember/logs/autonomous/save-093300.log
+  - .remember/logs/autonomous/save-092705.log
+  - .remember/logs/autonomous/save-094627.log
+  - .claude-plugin/marketplace.json
+  - Package.swift
+  - .remember/logs/autonomous/save-053409.log
+  - plugins/che-pptx-mcp/README.md
+  - plugins/macdoc/.claude-plugin/plugin.json
+  - .remember/logs/autonomous/save-092804.log
+  - .remember/logs/autonomous/save-095621.log
+  - README.md
+  - .remember/logs/autonomous/save-093255.log
+  - docs/lossless-conversion.md
+  - packages/docx-workflow-swift/Tests/DocxWorkflowLibTests/AnchorDecodingTests.swift
+  - Package.resolved
+  - packages/md-to-word-swift/Sources/MDToWord/MarkdownToWordConverter.swift
+  - .remember/logs/autonomous/save-091137.log
+  - .remember/logs/autonomous/save-130300.log
+  - Sources/MacDocCLI/MacDoc+Docx.swift
+  - mcp/che-pptx-mcp
+  - .remember/logs/autonomous/save-091219.log
+  - .remember/logs/autonomous/save-093039.log
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/DocxWorkflowLib.swift
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/VerifyAssertions.swift
+  - packages/docx-workflow-swift/Package.swift
+  - .github/PULL_REQUEST_TEMPLATE.md
+  - packages/marker-word-converter-swift/Sources/MarkerWordConverter/MarkerWordConverter.swift
+  - .remember/logs/autonomous/save-143628.log
+  - .remember/logs/autonomous/save-093030.log
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/Manifest.swift
+  - .remember/logs/autonomous/save-093138.log
+  - cli/FastOCR
+  - .remember/logs/autonomous/save-092657.log
+  - .remember/logs/autonomous/save-071130.log
+  - .remember/logs/autonomous/save-095539.log
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/Anchor.swift
+  - plugins/che-word-mcp/CLAUDE.md
+  - plugins/macdoc/skills/macdoc/SKILL.md
+  - .remember/logs/autonomous/save-095047.log
+  - plugins/che-word-mcp/README.md
+  - Tests/MacDocCLITests/CLITestHelper.swift
+  - Tests/MacDocCLITests/NoteHTMLConvertTests.swift
+  - plugins/che-pdf-mcp/skills/che-pdf-mcp/SKILL.md
+  - plugins/che-word-mcp/.claude-plugin/plugin.json
+  - .remember/logs/autonomous/save-125949.log
+  - plugins/che-word-mcp/.mcp.json
+  - .github/skills/spectra-drift/SKILL.md
+  - plugins/che-pdf-mcp/README.md
+  - docs/stale-triage-chain-2026-05-25.md
+  - .remember/logs/autonomous/save-092636.log
+  - .remember/logs/autonomous/save-093312.log
+  - .remember/logs/autonomous/save-125924.log
+  - .remember/logs/autonomous/save-132950.log
+  - plugins/che-pdf-mcp/CHANGELOG.md
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/EditPlanner.swift
+  - plugins/che-word-mcp/bin/che-word-mcp-wrapper.sh
+  - packages/word-to-html-swift/Sources/WordToHTML/WordHTMLConverter.swift
+  - .remember/logs/autonomous/save-092823.log
+  - .remember/logs/autonomous/save-093013.log
+  - packages/docx-workflow-swift/Tests/DocxWorkflowLibTests/ManifestDecodingTests.swift
+  - .remember/logs/autonomous/save-093007.log
+  - .remember/logs/autonomous/save-132859.log
+  - plugins/che-word-mcp/CHANGELOG.md
+  - Sources/MacDocCLI/MacDoc.swift
+  - .remember/logs/autonomous/save-130250.log
+  - .remember/logs/autonomous/save-092843.log
+  - .remember/logs/autonomous/save-094757.log
+  - .remember/logs/autonomous/save-095147.log
+  - .remember/logs/autonomous/save-125131.log
+  - .remember/logs/autonomous/save-143733.log
+  - plugins/macdoc/hooks/session-start.sh
+  - packages/docx-workflow-swift/CHANGELOG.md
+  - .remember/logs/autonomous/save-144132.log
+  - packages/docx-workflow-swift/Tests/DocxWorkflowLibTests/VerifierTests.swift
+  - plugins/che-pdf-mcp/.claude-plugin/plugin.json
+  - docs/swift-as-document-source.md
+  - .remember/logs/autonomous/save-095059.log
+  - .remember/logs/autonomous/save-144827.log
+  - .remember/logs/autonomous/save-144003.log
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/Executor.swift
+  - .remember/logs/autonomous/save-092931.log
+  - .remember/logs/autonomous/save-095037.log
+  - .remember/logs/autonomous/save-093149.log
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/Verifier.swift
+  - packages/docx-workflow-swift/Tests/DocxWorkflowLibTests/VerifyAssertionsDecodingTests.swift
+  - plugins/che-pptx-mcp/.mcp.json
+  - .remember/logs/autonomous/save-144334.log
+  - .remember/logs/autonomous/save-095049.log
+  - .remember/logs/autonomous/save-143318.log
+  - scripts/release-cli.sh
+  - .remember/logs/autonomous/save-143856.log
+  - CLAUDE.md
+  - .remember/logs/autonomous/save-144708.log
+  - Tests/MacDocCLITests/Fixtures/README.md
+  - .remember/logs/autonomous/save-092901.log
+  - .remember/logs/autonomous/save-095546.log
+  - .gitmodules
+  - .remember/logs/autonomous/save-094953.log
+  - .remember/logs/autonomous/save-143013.log
+  - .remember/logs/autonomous/save-092944.log
+  - .remember/logs/autonomous/save-090656.log
+  - packages/docx-workflow-swift/README.md
+  - plugins/che-pptx-mcp/CHANGELOG.md
+  - .remember/logs/autonomous/save-051714.log
+  - plugins/che-pdf-mcp/.mcp.json
+  - .remember/logs/autonomous/save-093825.log
+  - Tests/MacDocCLITests/Fixtures/NoteFixtureGenerator.swift
+  - plugins/macdoc/CHANGELOG.md
+  - plugins/che-word-mcp/skills/che-word-mcp/SKILL.md
+  - .remember/logs/autonomous/save-091107.log
+  - docs/edit-algebra-cd-discipline.md
+  - docs/structural-editing-paradigm.md
+  - .remember/logs/autonomous/save-143140.log
+  - .remember/logs/autonomous/save-144448.log
+  - .remember/logs/autonomous/save-131902.log
+  - .github/prompts/spectra-drift.prompt.md
+  - .remember/logs/autonomous/save-071148.log
+  - .remember/logs/autonomous/save-050705.log
+  - docs/docx-libraries-comparison.md
+  - packages/docx-workflow-swift/Sources/DocxWorkflowLib/ParagraphSnapshot.swift
+  - packages/docx-workflow-swift/Tests/DocxWorkflowLibTests/AnchorResolverTests.swift
+  - docs/stale-triage-chain-batch2-2026-05-25.md
+  - .remember/logs/autonomous/save-144550.log
+  - .remember/logs/autonomous/save-143700.log
+-->
