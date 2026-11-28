@@ -201,7 +201,7 @@ code:
 - A character from a text node SHALL map to its own position when the source bytes of the node equal the node's text, and to the start of the node otherwise.
 - A character from an inline code node or a raw HTML node SHALL map to the start of the node.
 - A character from a code block SHALL map to column 1 of the source line it came from.
-- A character the styler generated (list markers, task boxes, paragraph separators, table structure, the thematic break) SHALL map to nothing.
+- A character the styler generated (list markers, task boxes, paragraph separators, table structure, the thematic break, the space of a soft break, the line separator of a hard break, the attachment of an image, and the text laid out in place of an image that is not embedded) SHALL map to nothing.
 - `characterIndex(notBefore:)` SHALL return the lowest character index whose position is not before the given position, comparing line first and column second, and nothing when no character qualifies.
 
 #### Scenario: Forward lookup
@@ -251,28 +251,24 @@ The source is the one of the example "heading, strong text and inline code".
 
 
 <!-- @trace
-source: idd-305-md-to-pdf-paged-layout
+source: idd-305-fix1
 updated: 2026-11-29
 code:
-  - packages/md-to-pdf-swift/Sources/MDToPDF/MarkdownStyler.swift
-  - packages/md-to-pdf-swift/Sources/MDToPDF/SourceMap.swift
-  - packages/md-to-pdf-swift/Sources/MDToPDF/Theme.swift
   - packages/md-to-pdf-swift/Sources/MDToPDF/ImageLoader.swift
+  - packages/md-to-pdf-swift/Sources/MDToPDF/MarkdownStyler.swift
   - packages/md-to-pdf-swift/Sources/MDToPDF/MarkdownPDFConverter.swift
-  - packages/md-to-pdf-swift/Sources/MDToPDF/ConversionWarning.swift
   - Sources/MacDocCLI/MacDoc+Convert.swift
-  - Sources/CLISpec/MacDocCLIMetadata.swift
   - packages/md-to-pdf-swift/Tests/MDToPDFTests/MarkdownStylerTests.swift
-  - packages/md-to-pdf-swift/Tests/MDToPDFTests/SourceMapTests.swift
   - packages/md-to-pdf-swift/Tests/MDToPDFTests/MarkdownPDFConverterTests.swift
   - packages/md-to-pdf-swift/Tests/MDToPDFTests/BenchmarkTests.swift
+  - packages/md-to-pdf-swift/Tests/MDToPDFTests/FixtureChecks.swift
   - Tests/MacDocCLITests/MarkdownPDFRouteTests.swift
 -->
 
 ---
 ### Requirement: Image handling
 
-An image destination SHALL be resolved against the directory of the Markdown file; absolute paths and file URLs SHALL be accepted. A readable local image SHALL become an attachment whose size in points is its pixel size times 72 divided by its resolution (72 when the file states none), scaled down proportionally, never up, until it fits both the content width and the content height. Scaling changes the size at which the image is placed, not its pixels: the PDF SHALL store the image with the pixel size of the file, whatever display the converting machine has. An image whose destination has the scheme http or https SHALL NOT be fetched. A destination that leads, through any symbolic links, to something other than a regular file (a directory, a device, a named pipe) SHALL be treated as unreadable and SHALL NOT be opened. When an image is not embedded — network destination, file not found, or file unreadable as an image — its alternative text SHALL be laid out in its place (the destination when the alternative text is empty) and one warning SHALL be recorded. None of these cases SHALL fail the conversion.
+An image destination SHALL be resolved against the directory of the Markdown file, or against the current directory of the process when the Markdown text is converted without a file; absolute paths and file URLs SHALL be accepted. The scheme of the destination decides, whatever its letter case: http and https are network destinations, and file is a file URL with or without the two slashes. A path SHALL be tried as written first and percent-decoded only when no file has that name. An empty destination names no file: it SHALL be treated as an image that is not found, with an empty path. A readable local image SHALL become an attachment whose size in points is its pixel size times 72 divided by its resolution (72 when the file states none), scaled down proportionally, never up, until it fits both the width left for its line and the content height. The width left for a line is the content width less the indent of the list item or block quote the image is in; inside a table cell it is the width of the cell without its padding and borders. Scaling changes the size at which the image is placed, not its pixels: the PDF SHALL store the image with the pixel size of the file, whatever display the converting machine has. An image whose destination has the scheme http or https SHALL NOT be fetched. A destination that leads, through any symbolic links, to something other than a regular file (a directory, a device, a named pipe) SHALL be treated as unreadable and SHALL NOT be opened. Only raster images are embedded: a file the system cannot decode as a raster image, which includes SVG and PDF files, is unreadable as an image. When an image is not embedded — network destination, file not found, or file unreadable as an image — its alternative text SHALL be laid out in its place (the destination when the alternative text is empty) and one warning SHALL be recorded. None of these cases SHALL fail the conversion.
 
 #### Scenario: Local image
 
@@ -328,23 +324,53 @@ An image destination SHALL be resolved against the directory of the Markdown fil
 - **WHEN** it is converted with the default theme and page setup, and the text of every page is extracted with PDFKit and stripped of whitespace
 - **THEN** no warning is recorded, the PDF has 3 pages, the first page contains 前言, and the last page contains 段落1 to 段落5
 
+#### Scenario: Image inside an indented block
+
+- **WHEN** a wide image is inside a list item, a block quote or a table cell
+- **THEN** it is scaled to the width left for its line and no ink passes the right edge of the content area
+
+##### Example: wide image inside a list item, a block quote and a table cell
+
+| Source holding wide.png (2000 × 1000 pixels) | After layout with the default page setup |
+| --- | --- |
+| a list item 項目 with the image as its second paragraph | the rightmost ink of page 0 is at most 523.78 pt, and no page overflows |
+| a block quote holding only the image | the same |
+| a two-column table whose first header cell holds the image | the same |
+
+#### Scenario: Destination forms
+
+- **WHEN** a destination is percent-encoded, empty, or a file URL
+- **THEN** it resolves as the requirement states
+
+##### Example: literal and percent-encoded file names
+
+| Files beside the source | Destination | Result |
+| --- | --- | --- |
+| a file named a%20b.png, 10 pixels wide | a%20b.png | embedded, 10 pt wide, no warning |
+| a file named c d.png, 20 pixels wide | c%20d.png | embedded, 20 pt wide, no warning |
+| neither e%20f.png nor e f.png | e%20f.png | image not found, carrying the resolved path that ends in e f.png |
+
+##### Example: empty destination and file URL without slashes
+
+| Destination | Result |
+| --- | --- |
+| empty, with the alternative text 圖 | 圖 is laid out, no attachment, one image-not-found warning with an empty path |
+| file: followed by the absolute path of p.png (30 pixels wide), no base directory | embedded, 30 pt wide, no warning |
+| FILE:// followed by the same absolute path | embedded, 30 pt wide, no warning |
+
 
 <!-- @trace
-source: idd-305-md-to-pdf-paged-layout
+source: idd-305-fix1
 updated: 2026-11-29
 code:
-  - packages/md-to-pdf-swift/Sources/MDToPDF/MarkdownStyler.swift
-  - packages/md-to-pdf-swift/Sources/MDToPDF/SourceMap.swift
-  - packages/md-to-pdf-swift/Sources/MDToPDF/Theme.swift
   - packages/md-to-pdf-swift/Sources/MDToPDF/ImageLoader.swift
+  - packages/md-to-pdf-swift/Sources/MDToPDF/MarkdownStyler.swift
   - packages/md-to-pdf-swift/Sources/MDToPDF/MarkdownPDFConverter.swift
-  - packages/md-to-pdf-swift/Sources/MDToPDF/ConversionWarning.swift
   - Sources/MacDocCLI/MacDoc+Convert.swift
-  - Sources/CLISpec/MacDocCLIMetadata.swift
   - packages/md-to-pdf-swift/Tests/MDToPDFTests/MarkdownStylerTests.swift
-  - packages/md-to-pdf-swift/Tests/MDToPDFTests/SourceMapTests.swift
   - packages/md-to-pdf-swift/Tests/MDToPDFTests/MarkdownPDFConverterTests.swift
   - packages/md-to-pdf-swift/Tests/MDToPDFTests/BenchmarkTests.swift
+  - packages/md-to-pdf-swift/Tests/MDToPDFTests/FixtureChecks.swift
   - Tests/MacDocCLITests/MarkdownPDFRouteTests.swift
 -->
 
@@ -472,7 +498,7 @@ code:
 ---
 ### Requirement: Convert route for Markdown to PDF
 
-The convert command SHALL convert an input with the extension md or markdown to the target pdf. The output is a file: the path given by the output option, or the input path with the extension replaced by pdf. The route SHALL print the path written to stderr in the form used by the other binary routes. It SHALL refuse the stdout flag with the message of the binary-output helper. Before converting, it SHALL refuse these options when given, naming each in this order: css, full, frontmatter, hard-breaks, html-extensions, math, profile, document-config, model, allow-network; nothing is written in that case. Each warning of the converter SHALL be printed as one stderr line and SHALL leave the exit code at 0:
+The convert command SHALL convert an input with the extension md or markdown to the target pdf. The output is a file: the path given by the output option, or the input path with the extension replaced by pdf. The route SHALL print the path written to stderr in the form used by the other binary routes. It SHALL refuse the stdout flag with the message of the binary-output helper. Before converting, it SHALL refuse these options when given, naming each in this order: css, full, frontmatter, hard-breaks, html-extensions, math, profile, document-config, model, allow-network; nothing is written in that case. Each warning of the converter SHALL be printed as one stderr line and SHALL leave the exit code at 0. A control character in a path or URL (U+0000 to U+001F and U+007F to U+009F) SHALL be printed as a backslash, the letter u and its hexadecimal code point in braces, never as the character itself:
 
 - network image not fetched: 警告：不下載網路圖片，改顯示替代文字： followed by the URL
 - image not found: 警告：找不到圖片： followed by the path
@@ -519,23 +545,30 @@ The convert command SHALL convert an input with the extension md or markdown to 
 - **WHEN** the route runs with target pdf
 - **THEN** the exit code is 0, note.pdf exists, and stderr contains 警告：不下載網路圖片，改顯示替代文字：https://example.com/a.png
 
+#### Scenario: Control characters in a warning
+
+- **WHEN** an image destination holds control characters
+- **THEN** the warning is one line and holds them in escaped form
+
+##### Example: destination with an escape sequence and a newline
+
+- **GIVEN** an input note.md holding an image whose destination is a%1B[31mb%0Ac.png, which names no file
+- **WHEN** the route runs with target pdf
+- **THEN** the exit code is 0, stderr holds exactly one line starting with 警告：, that line ends with /a\u{1B}[31mb\u{A}c.png, and stderr holds no escape character
+
 
 <!-- @trace
-source: idd-305-md-to-pdf-paged-layout
+source: idd-305-fix1
 updated: 2026-11-29
 code:
-  - packages/md-to-pdf-swift/Sources/MDToPDF/MarkdownStyler.swift
-  - packages/md-to-pdf-swift/Sources/MDToPDF/SourceMap.swift
-  - packages/md-to-pdf-swift/Sources/MDToPDF/Theme.swift
   - packages/md-to-pdf-swift/Sources/MDToPDF/ImageLoader.swift
+  - packages/md-to-pdf-swift/Sources/MDToPDF/MarkdownStyler.swift
   - packages/md-to-pdf-swift/Sources/MDToPDF/MarkdownPDFConverter.swift
-  - packages/md-to-pdf-swift/Sources/MDToPDF/ConversionWarning.swift
   - Sources/MacDocCLI/MacDoc+Convert.swift
-  - Sources/CLISpec/MacDocCLIMetadata.swift
   - packages/md-to-pdf-swift/Tests/MDToPDFTests/MarkdownStylerTests.swift
-  - packages/md-to-pdf-swift/Tests/MDToPDFTests/SourceMapTests.swift
   - packages/md-to-pdf-swift/Tests/MDToPDFTests/MarkdownPDFConverterTests.swift
   - packages/md-to-pdf-swift/Tests/MDToPDFTests/BenchmarkTests.swift
+  - packages/md-to-pdf-swift/Tests/MDToPDFTests/FixtureChecks.swift
   - Tests/MacDocCLITests/MarkdownPDFRouteTests.swift
 -->
 
@@ -578,9 +611,9 @@ code:
 ---
 ### Requirement: Timing measurement
 
-The package SHALL contain a fixed GFM document, ten-pages.md, that the default theme and page setup lay out on exactly 10 pages, and a measurement that converts it from a string in memory to PDF data in memory eleven times in one process and reports the first time and the median of the other ten. The measurement SHALL fail only when a conversion fails or the page count is not 10; it SHALL NOT fail on a time. The reported times, the machine, the date and the command SHALL be recorded in docs/md-to-pdf-benchmark.md.
+The package SHALL contain a fixed GFM document, ten-pages.md, that the default theme and page setup lay out on exactly 10 pages, and a measurement that converts it from a string in memory to PDF data in memory eleven times in one process and reports the first time and the median of the other ten. The measurement SHALL fail only when a conversion fails or the page count is not 10; it SHALL NOT fail on a time or on a warning. The measurement SHALL be the only test of its suite, and the recorded numbers SHALL come from running that suite by itself, so that its first conversion is the first use of fonts and layout in the process. That the fixture records no warning SHALL be checked by a separate test. The reported times, the machine, the date, the commit and the command SHALL be recorded in docs/md-to-pdf-benchmark.md.
 
-No executable check: the 100 ms target for the recorded median is judged on the recorded number, because a timing assertion is unstable on shared test machines and the repository's own check does not run package tests.
+No executable check: the 100 ms target for the recorded first time is judged on the recorded number, because a timing assertion is unstable on shared test machines and the repository's own check does not run package tests.
 
 #### Scenario: Fixture page count
 
@@ -591,23 +624,73 @@ No executable check: the 100 ms target for the recorded median is judged on the 
 
 - **GIVEN** the fixture ten-pages.md of the package's test resources
 - **WHEN** it is converted with the default theme and page setup
-- **THEN** the PDF has 10 pages and the conversion records no warning
+- **THEN** every one of the eleven conversions gives a PDF of 10 pages
+
+#### Scenario: Fixture without warnings
+
+- **WHEN** the fixture is converted with the defaults
+- **THEN** no warning is recorded
+
+##### Example: ten-page fixture without warnings
+
+- **GIVEN** the fixture ten-pages.md of the package's test resources
+- **WHEN** it is converted once with the default theme and page setup
+- **THEN** the conversion records no warning and the PDF has 10 pages
+
 
 <!-- @trace
-source: idd-305-md-to-pdf-paged-layout
+source: idd-305-fix1
 updated: 2026-11-29
 code:
-  - packages/md-to-pdf-swift/Sources/MDToPDF/MarkdownStyler.swift
-  - packages/md-to-pdf-swift/Sources/MDToPDF/SourceMap.swift
-  - packages/md-to-pdf-swift/Sources/MDToPDF/Theme.swift
   - packages/md-to-pdf-swift/Sources/MDToPDF/ImageLoader.swift
+  - packages/md-to-pdf-swift/Sources/MDToPDF/MarkdownStyler.swift
   - packages/md-to-pdf-swift/Sources/MDToPDF/MarkdownPDFConverter.swift
-  - packages/md-to-pdf-swift/Sources/MDToPDF/ConversionWarning.swift
   - Sources/MacDocCLI/MacDoc+Convert.swift
-  - Sources/CLISpec/MacDocCLIMetadata.swift
   - packages/md-to-pdf-swift/Tests/MDToPDFTests/MarkdownStylerTests.swift
-  - packages/md-to-pdf-swift/Tests/MDToPDFTests/SourceMapTests.swift
   - packages/md-to-pdf-swift/Tests/MDToPDFTests/MarkdownPDFConverterTests.swift
   - packages/md-to-pdf-swift/Tests/MDToPDFTests/BenchmarkTests.swift
+  - packages/md-to-pdf-swift/Tests/MDToPDFTests/FixtureChecks.swift
+  - Tests/MacDocCLITests/MarkdownPDFRouteTests.swift
+-->
+
+---
+### Requirement: Input encoding
+
+The converter SHALL read a Markdown file as UTF-8. A file that is not valid UTF-8 SHALL fail the conversion with an error that names the file; nothing is written. A byte order mark at the start of the file SHALL be dropped before parsing, and source positions SHALL count from the character after it, so that line 1 has the same columns with and without the mark.
+
+#### Scenario: File that is not UTF-8
+
+- **WHEN** a file holds bytes that are not valid UTF-8
+- **THEN** the conversion fails with an error naming the file
+
+##### Example: Latin-1 file
+
+- **GIVEN** a file latin1.md holding the five bytes 63 61 66 E9 0A
+- **WHEN** it is converted
+- **THEN** the converter throws the not-UTF-8 error carrying the path of latin1.md
+
+#### Scenario: Byte order mark
+
+- **WHEN** a file starts with a byte order mark
+- **THEN** the mark is not part of the text and does not shift source positions
+
+##### Example: file with a byte order mark
+
+- **GIVEN** a file holding the bytes EF BB BF followed by a level-one heading 標題
+- **WHEN** it is converted and the text of the PDF is extracted and stripped of whitespace
+- **THEN** the text is exactly 標題, and in the styled text of the same source without the mark the character 標 maps to line 1, column 3
+
+<!-- @trace
+source: idd-305-fix1
+updated: 2026-11-29
+code:
+  - packages/md-to-pdf-swift/Sources/MDToPDF/ImageLoader.swift
+  - packages/md-to-pdf-swift/Sources/MDToPDF/MarkdownStyler.swift
+  - packages/md-to-pdf-swift/Sources/MDToPDF/MarkdownPDFConverter.swift
+  - Sources/MacDocCLI/MacDoc+Convert.swift
+  - packages/md-to-pdf-swift/Tests/MDToPDFTests/MarkdownStylerTests.swift
+  - packages/md-to-pdf-swift/Tests/MDToPDFTests/MarkdownPDFConverterTests.swift
+  - packages/md-to-pdf-swift/Tests/MDToPDFTests/BenchmarkTests.swift
+  - packages/md-to-pdf-swift/Tests/MDToPDFTests/FixtureChecks.swift
   - Tests/MacDocCLITests/MarkdownPDFRouteTests.swift
 -->
