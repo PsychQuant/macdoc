@@ -537,7 +537,7 @@ private struct StyledTextBuilder: MarkupWalker {
                 emit(replacement)
                 return
             }
-            guard let loaded = ImageLoader.load(fileURL) else {
+            guard ImageLoader.isRegularFile(fileURL), let loaded = ImageLoader.load(fileURL) else {
                 warnings.append(.imageUnreadable(path: fileURL.path))
                 emit(replacement)
                 return

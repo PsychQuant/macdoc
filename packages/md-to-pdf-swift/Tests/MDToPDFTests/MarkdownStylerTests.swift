@@ -268,4 +268,29 @@ struct MarkdownStylerTests {
         #expect(unreadable.text.firstAttachment == nil)
         #expect(unreadable.warnings == [.imageUnreadable(path: broken.standardizedFileURL.path)])
     }
+
+    /// spec-example: md-to-pdf-conversion / named pipe as an image
+    ///
+    /// Without the check for a regular file this test does not fail, it never ends:
+    /// opening a pipe that has no writer blocks.
+    @Test("a destination that is not a regular file is reported as unreadable without being opened")
+    func namedPipeIsNotOpened() throws {
+        let directory = try TemporaryDirectory()
+        let pipe = directory.url.appendingPathComponent("pipe.png")
+        #expect(mkfifo(pipe.path, 0o600) == 0)
+        try FileManager.default.createDirectory(
+            at: directory.url.appendingPathComponent("folder.png"), withIntermediateDirectories: false
+        )
+
+        let fromPipe = styler.style("![管線](pipe.png)\n", baseDirectory: directory.url)
+        #expect(fromPipe.text.string.contains("管線"))
+        #expect(fromPipe.text.firstAttachment == nil)
+        #expect(fromPipe.warnings == [.imageUnreadable(path: pipe.standardizedFileURL.path)])
+
+        let fromFolder = styler.style("![資料夾](folder.png)\n", baseDirectory: directory.url)
+        #expect(fromFolder.text.firstAttachment == nil)
+        #expect(fromFolder.warnings == [
+            .imageUnreadable(path: directory.url.appendingPathComponent("folder.png").standardizedFileURL.path),
+        ])
+    }
 }

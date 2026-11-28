@@ -72,6 +72,8 @@ Conventions for every task below.
 
 - [x] 8.5 Requirement "Error handling coverage": the end-to-end suite used Markdown to PDF as its example of an unsupported pair, which the new route makes wrong; the case now converts the SRT fixture to the target md and checks the message of the dispatch default. Failing test first for the Example "subtitle fixture to Markdown" in Tests/MacDocCLITests/ErrorHandlingTests.swift (it fails while the test still asks for Markdown to PDF). Verified by that test passing.
 
+- [x] 8.6 Requirement "Image handling", destinations that are not regular files, per the decision "Images without network access": ImageLoader refuses to open a destination that is not a regular file after resolving symbolic links, and the styler records it as unreadable. Test for the Example "named pipe as an image" in packages/md-to-pdf-swift/Tests/MDToPDFTests/MarkdownStylerTests.swift; it cannot be seen failing first, because without the check the call blocks on opening the pipe. Also two sweeps beyond the examples in packages/md-to-pdf-swift/Tests/MDToPDFTests/MarkdownPDFConverterTests.swift: a table and a thematic break ending at 96 different heights near the bottom of a page, with no warning, every row on one page and all text present. Verified by those tests passing.
+
 ## 9. Completion check
 
 - [x] 9.1 Run both test commands in full after the last change: the package tests and the repository tests. Verified by both exiting 0, by every Example title of the three delta specs appearing in exactly one spec-example marker under packages/md-to-pdf-swift/Tests or Tests/MacDocCLITests, and by the convert command turning the fixture ten-pages.md into a 10-page PDF whose first page, read with PDFKit, holds no code point of U+2E80 to U+2FDF.
