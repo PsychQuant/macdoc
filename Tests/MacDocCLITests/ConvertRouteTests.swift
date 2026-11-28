@@ -122,6 +122,18 @@ struct ConvertRouteTests {
         #expect(FileManager.default.fileExists(atPath: outputPath), "output file should exist")
     }
 
+    /// spec-example: e2e-conversion-routes / shared Markdown fixture to PDF
+    @Test("md → pdf")
+    func mdToPdf() throws {
+        let input = FixtureManager.markdownFile()
+        let outputPath = FixtureManager.outputPath("output-md.pdf")
+        let result = try CLITestHelper.convert(to: "pdf", input: input, flags: ["--output", outputPath])
+        #expect(result.succeeded, "md → pdf should succeed\nstderr: \(result.stderr)")
+        let data = FileManager.default.contents(atPath: outputPath) ?? Data()
+        #expect(data.count > 0, "output file should be non-empty")
+        #expect(data.prefix(4) == Data("%PDF".utf8), "output file should begin with %PDF")
+    }
+
     @Test("pdf → docx")
     func pdfToDocx() throws {
         let input = FixtureManager.pdfFile()
