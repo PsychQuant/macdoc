@@ -279,11 +279,10 @@ public final class TextKit1PagedLayout: PagedLayout {
         let string = storage.string as NSString
 
         let lastParagraph = string.paragraphRange(for: NSRange(location: NSMaxRange(characters) - 1, length: 0))
-        // The rule concerns a paragraph that ends on this page; one that continues on
-        // the next page is already "with" what follows.
-        guard NSMaxRange(lastParagraph) <= NSMaxRange(characters), isKeptWithNext(lastParagraph) else {
-            return glyphs
-        }
+        // A marked paragraph that ends this page moves to the next one. So does a marked
+        // paragraph the page end cuts in two (a heading long enough to wrap): its first
+        // lines would otherwise stay behind, away from what the heading introduces.
+        guard isKeptWithNext(lastParagraph) else { return glyphs }
 
         var runStart = lastParagraph.location
         while runStart > characters.location {
