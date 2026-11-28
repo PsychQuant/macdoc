@@ -45,7 +45,7 @@ macdoc/                        # Monorepo 根目錄（同時也是 CLI 專案）
 ├── Sources/
 │   ├── MacDocCLI/             # CLI 入口點
 │       ├── MacDoc.swift       # 主命令（Convert + PDF + Bib + Config + OCR + Docx + Word 子命令群）
-│       ├── MacDoc+Convert.swift # Convert 統一轉換入口（17 種轉換，textutil-compatible）
+│       ├── MacDoc+Convert.swift # Convert 統一轉換入口（18 種轉換，textutil-compatible）
 │       ├── MacDoc+PDF.swift   # PDF 子命令群（Phase 1 pipeline）
 │       ├── MacDoc+PDFForm.swift / MacDoc+PDFFormSupport.swift  # pdf form-skeleton / form-fill / visual-diff（#240）
 │       ├── MacDoc+PDF+Phase2.swift # PDF Phase 2 consolidation 子命令
@@ -60,6 +60,7 @@ macdoc/                        # Monorepo 根目錄（同時也是 CLI 專案）
 │   ├── word-to-md-swift/      # Layer 3: Word → Markdown
 │   ├── html-to-md-swift/      # Layer 3: HTML → Markdown
 │   ├── md-to-html-swift/      # Layer 3: Markdown → HTML
+│   ├── md-to-pdf-swift/       # Layer 3: Markdown → PDF（PagedLayout 分頁排版引擎 + MDToPDF）
 │   ├── word-to-html-swift/    # Layer 3: Word → HTML
 │   ├── html-to-word-swift/    # Layer 3: HTML → Word
 │   ├── md-to-word-swift/      # Layer 3: Markdown → Word
@@ -97,6 +98,7 @@ che-word-mcp ────────┘                       ├──→ ooxm
 macdoc CLI ──→ pdf-to-latex-swift (PDFToLaTeXCore)                      pdf-to-latex-swift
 macdoc CLI ──→ pdf-form-fill-swift ──→ pdf-visual-diff-swift (form overlay + pixel verification, #240)
 pdf-to-latex-swift ──→ pdf-visual-diff-swift (page geometry in compare)
+macdoc CLI ──→ md-to-pdf-swift (MDToPDF ──→ PagedLayout; swift-markdown + TextKit 1 + CoreText + CoreGraphics, #305)
 macdoc CLI ──→ bib-apa-to-html-swift ──→ bib-apa-swift ──→ biblatex-apa-swift
 macdoc CLI ──→ bib-apa-to-md-swift  ──→ bib-apa-swift ──→ biblatex-apa-swift
 macdoc CLI ──→ word-builder-swift ──→ ooxml-swift (fluent Swift API for .docx, 1:1 mirror of docx.js)
@@ -127,13 +129,14 @@ macdoc --version
 ```
 
 ```bash
-# 執行 CLI — 統一轉換入口（textutil-compatible，17 種轉換 + tokens 測量路由）
+# 執行 CLI — 統一轉換入口（textutil-compatible，18 種轉換 + tokens 測量路由）
 swift run macdoc convert --to md file.docx          # Word → Markdown
 swift run macdoc convert --to md file.docx --frontmatter  # Word → Markdown（含 YAML frontmatter）
 swift run macdoc convert --to html file.docx         # Word → HTML
 swift run macdoc convert --to marker file.docx       # Word → Marker 目錄（.md + _meta.json + images/）
 swift run macdoc convert --to html file.md [--full]  # Markdown → HTML
 swift run macdoc convert --to docx file.md           # Markdown → Word
+swift run macdoc convert --to pdf file.md            # Markdown → PDF（內建分頁排版，A4；不需要外部工具）
 swift run macdoc convert --to md file.html           # HTML → Markdown
 swift run macdoc convert --to md file.html --html-extensions  # HTML → Markdown（保留 <u>/<sup>/<sub>/<mark> 為 raw HTML）
 swift run macdoc convert --to docx file.html         # HTML → Word
@@ -273,11 +276,11 @@ swift package clean && swift build
 
 #### macdoc (CLI)
 - **用途**：CLI 工具，整合各套件功能
-- **Convert**：統一轉換入口（`macdoc convert --to <format> <file>`），textutil-compatible 語法，17 種轉換
+- **Convert**：統一轉換入口（`macdoc convert --to <format> <file>`），textutil-compatible 語法，18 種轉換
 - **PDF**：簡化 pipeline（init → render → ocr → chapters → assemble）+ Phase 2（normalize → fix-envs → compile-check → consolidate）。舊的 block-level transcribe 已 deprecated，改用整頁 GLM-OCR。另有表單疊印與逐像素比對（form-skeleton → form-fill，visual-diff；#240），compare 會列頁面幾何。
 - **Bib**：BibLaTeX → APA 7 HTML/Markdown（to-html, to-md, list，支援 --key 過濾）
 - **Config**：AI 後端設定管理
-- **依賴**：word-to-md-swift + marker-word-converter-swift + word-to-html-swift + html-to-word-swift + md-to-word-swift + pdf-to-md-swift + pdf-to-docx-swift + marker-swift + pdf-to-latex-swift + html-to-md-swift + md-to-html-swift + srt-to-html-swift + bib-apa-to-html-swift + bib-apa-to-json-swift + bib-apa-to-md-swift + pdf-visual-diff-swift + pdf-form-fill-swift + ArgumentParser
+- **依賴**：word-to-md-swift + marker-word-converter-swift + word-to-html-swift + html-to-word-swift + md-to-word-swift + md-to-pdf-swift + pdf-to-md-swift + pdf-to-docx-swift + marker-swift + pdf-to-latex-swift + html-to-md-swift + md-to-html-swift + srt-to-html-swift + bib-apa-to-html-swift + bib-apa-to-json-swift + bib-apa-to-md-swift + pdf-visual-diff-swift + pdf-form-fill-swift + ArgumentParser
 
 #### che-word-mcp（248 工具，binary 4.10.0 實測）
 - **用途**：Word 文件處理 MCP，讓 Claude 能讀取和分析 Word 文件
@@ -445,7 +448,7 @@ swift build
 - `Sources/MacDocCLI/MacDoc+Word+Render.swift` - `macdoc word render <script.mdocx.swift|.mdocx> --to-docx <out> [--verify-against <ref.docx>] [--force]`（腳本 → docx；`word reverse` 的反向半邊，補實 `mdocx-grammar` 早已具名卻從未實作的命令）。與 che-word-mcp 的 `execute_script` **呼叫同一個** shared entry point（ooxml-swift `Transcode/ScriptPipelineExecute.swift` 的 `scriptPipelineExecute`，v2.1.0 起），兩面因此由結構保證一致而非靠慣例。**`--verify-against` 是 opt-in**：不給就不驗、也不印任何驗證結論——沉默永遠不等於通過；給了則不符時 exit 非零並列出不符的 part。ordering contract：參考檔在**任何寫入之前**先讀進記憶體，因此 `--to-docx` 與 `--verify-against` 指向同一路徑時比對的是寫入前的位元組，不會自我比對出假通過。
 - `Sources/MacDocCLI/MacDoc+Word.swift` - `macdoc word reverse <docx> --to-mdocx <out> [--from-oplog] [--force] [--coverage] [--paragraphs-only] [--slot name=paraId]…`（docx → `.mdocx.swift` 腳本反向轉換；transcoder 本體在 ooxml-swift 的 `ScriptExporter`/`ScriptImporter`）。**預設 full-fidelity**（format-alignment-engine Phase C #130）：全 parts 騎在腳本上（raw channel byte-equal floor）+ typed DSL 升級（`ReverseExtractor` 的 trial-rebuild byte-equal gate 通過才升級，涵蓋 run rPr / paragraph pPr / sections / canonical tables 五層）；執行腳本重建出 Stage B byte-equal 的 docx。**真實 Word 文件的 document.xml 現在會升級**（word-canonical-forms #131，ooxml-swift v1.4.0）：新增 Word-canonical 詞彙（root namespace 雲、rsid 家族、`xml:space`、inline passthrough markers（bookmark/proofErr）、pPr/rPr 長尾、docGrid/section-type/pgSz、CRLF prolog）後，`90_template_ja.docx`（JPA 日文學術 template）的 document.xml 由 0% 升到 **per-part 100%**（aggregate 53.5%，餘量為尚無 typed 表示的 sibling parts）。`--paragraphs-only` 退回舊的段落 text+styleId 反向（無 byte-equal 保證）；有 oplog sidecar 時仍優先匯出現況 log。`--coverage` 印出 dual-track 覆蓋率報告：每個 part 的 DSL/raw split + aggregate %（DSL 份額 = byte-equal 證明過的 typed 重建；raw = 逐字搬運；基線數字見 [docs/format-alignment-baselines.md](docs/format-alignment-baselines.md)）。`--slot name=paraId`（可重複，Phase D + #131）：指定段落的文字成為腳本的 Swift 函式參數；**DSL-spellable 段落**走 script-text 參數，**raw-form 格式化段落**（真實 template 常見）走 op-level 替換（`// @slot` directive + 替換 `setRuns` run text；**多 run 段落**自 ooxml-swift v3.8.0 起也可指定（#131 / ooxml-swift PR #92）：新文字放進第一個非空白的 carrier run、其餘 run 文字清空但保留格式，呼叫端無法指定 carrier），**raw-channel 文件**（整個 document.xml 落 raw，如含表格的官方表單）走 carried XML 內 paraId 定位的 run 級手術（`// @slot-raw` directive；#171，ooxml-swift v3.5.0——結構感知定位、identity-shortcut default、fail-loud import＋術後 well-formedness 驗證；fail-loud 涵蓋格式錯誤的 `// @slot-raw`、找不到／重複／不在段落上的 paraId、缺 call-site 值——但 directive 被刪掉、或寫成 importer 不認得的 `// @` 關鍵字時，對應參數沒被綁定，render 仍沉默輸出預設值，見 PsychQuant/ooxml-swift#95；CLI 需 0.8.0+，0.7.0 會把 `// @slot-raw` 當註解，見 #198），三者都 strict mode 明確指定、不推斷；無 slot 時腳本逐字重建 byte-equal。**能拼寫 ≠ 理解渲染效果**（render-effect-semantics 第三層）：typed 欄位對排版的實際效果由 [docs/render-effect-registry.md](docs/render-effect-registry.md) 台帳記錄——每條 entry 須經 gated perturbation probe（`RUN_WORD_INTEGRATION=1 swift test --filter RenderEffectProbeTests`，真實 Word 渲染 + PDFKit 幾何量測）驗證方標 `verified`（no probe, no claim）；slot 換內容另有渲染驗收（RealTemplateUpgradeTests scenario (d)：頁數/頁框/被替換頁行距結構不變、未動頁 pixel-equal）
 - `Sources/MacDocCLI/MacDoc+Word+Form.swift` - `macdoc word form classify <in.docx> [--grid]`（列出帶 `w14:paraId` 的段落與類型 `list-checkbox`／`checkbox-line`／`table-field`／`body`；`--grid` 多印儲存格的格線位置）與 `macdoc word form apply <in.docx> --to-docx <out> [--field <paraId>]… [--table-defaults <paraId>=col:<欄>/row:<列>]… [--field-size <pt>] [--checkbox-font <font>] [--tick-list <paraId>]… [--insert-after <paraId>=<text>]… [--remove <paraId>]… [--remove-table <paraId>]… [--truncate-from <paraId>] [--force]`（render 之後整理填好的表單，#249；`--remove-table`、本文層的結構規則與 `--table-defaults`，#250）；也提供 `word reverse --slot` 的整理提示（`SlotFollowUp`）。library 是 ooxml-swift 的 `DocxForm` product（見下方 DocxForm 一節，#274），規格在 openspec change `docx-form-normalization`
-- `Sources/MacDocCLI/MacDoc+Convert.swift` - Convert 統一轉換入口（17 種轉換，textutil-compatible）
+- `Sources/MacDocCLI/MacDoc+Convert.swift` - Convert 統一轉換入口（18 種轉換，textutil-compatible）
 - `Sources/MacDocCLI/MacDoc+PDF.swift` - PDF 子命令（簡化 pipeline: ocr + Phase 2 consolidation）
 - `Sources/MacDocCLI/MacDoc+PDFForm.swift`、`MacDoc+PDFFormSupport.swift` - `pdf form-skeleton` / `form-fill` / `visual-diff`（#240；核心在 pdf-visual-diff-swift、pdf-form-fill-swift）
 - `Sources/MacDocCLI/MacDoc+OCR.swift` - deprecation shim（#145）：`macdoc ocr` 已移除，印遷移訊息指向 bestocr 並以 exit 2 結束。通用文字辨識歸 PsychQuant/bestOCR 單點；pdf-to-latex 內部頁級 OCR（PageOCRRunner）不受影響，其委派屬第二期（bestOCR#55 介面定案後）
@@ -462,6 +465,12 @@ swift build
 - `Sources/PDFToLaTeXCore/LaTeXEnvChecker.swift` - 環境配對檢查
 - `Sources/PDFToLaTeXCore/TexCompileChecker.swift` - 編譯錯誤解析
 - `Sources/PDFToLaTeXCore/Consolidator.swift` - consolidation orchestrator
+
+### md-to-pdf-swift
+- `Sources/PagedLayout/` - 分頁排版引擎，不認得 Markdown：`PagedLayout` protocol（頁數、字元 ↔ 頁面位置、畫某一頁）、`TextKit1PagedLayout`（TextKit 1 排版，每頁一個 text container；CoreText 逐行繪字，PDF 文字層才不會把漢字存成康熙部首相容字）、`PDFWriter`（每頁一個 PDF 頁，連結寫成 annotation）
+- `Sources/MDToPDF/` - `MarkdownStyler`（GFM → 帶樣式的文字 + `SourceMap`：字元 ↔ 原始檔行與 UTF-8 欄）、`Theme`、`MarkdownPDFConverter`（唯一的接合點：樣式 → 排版 → PDF，回傳資料與警告，自己不印任何東西）
+- 規格在 `openspec/specs/paged-layout/` 與 `openspec/specs/md-to-pdf-conversion/`；量測數字在 `docs/md-to-pdf-benchmark.md`
+- 字型一律經 descriptor 解析（家族名稱放 family 屬性）。把家族名稱傳給 `NSFont(name:size:)` 時，程序裡第一次呼叫會拿到系統介面用的字型檔，同一份文件會混用兩個字型檔
 
 ### srt-to-html-swift
 - `Sources/SRTToHTML/SRTConverter.swift` - SRT → HTML 轉換器

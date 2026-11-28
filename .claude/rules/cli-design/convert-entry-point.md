@@ -14,11 +14,11 @@
 5. 支援 `--full` 和 `--css`（如果輸出 HTML）
 6. Error messages 用中文（`找不到輸入檔案:`）
 
-## 已接線的路由（17 種轉換，24 個副檔名／目標組合；另有不做格式轉換的 tokens 測量路由）
+## 已接線的路由（18 種轉換，26 個副檔名／目標組合；另有不做格式轉換的 tokens 測量路由）
 
 `switch (ext, target)` 裡每個 case 算一種轉換；一個 case 常接受多個副檔名別名
 （如 `("html", "md"), ("htm", "md")`），每個別名各算一組副檔名／目標組合。
-17 種轉換 + tokens = `macdoc convert` 目前總共處理的 18 種輸出。與 `cli-spec.yaml`
+18 種轉換 + tokens = `macdoc convert` 目前總共處理的 19 種輸出。與 `cli-spec.yaml`
 的 `conversions`（`macdoc convert` 底下那些）對得上就是對的，這裡只是給人看的摘要，
 改路由時兩邊要一起改（見上面「新增轉換路由的步驟」）。
 
@@ -31,6 +31,7 @@
 (html, docx), (htm, docx)      → HTMLToWordConverter（二進位輸出，不支援 stdout）
 (md, html), (markdown, html)   → MarkdownConverter（支援 --full）
 (md, docx), (markdown, docx)   → MarkdownToWordConverter（二進位輸出，不支援 stdout；支援 --math）
+(md, pdf), (markdown, pdf)     → MarkdownPDFConverter（二進位輸出，不支援 stdout；內建分頁排版引擎，不需要外部工具；不接受格式轉換選項，給了會點名拒絕）
 (srt, html)                    → SRTConverter（支援 --full + --css dark|light；沒帶 --css 時這條路由自己預設 dark，見 #216）
 (bib, html)                    → BibToAPAHTMLFormatter（支援 --full + --css minimal|web；沒帶 --css 時預設 web）
 (bib, md)                      → BibToAPAFormatter
