@@ -98,6 +98,8 @@ struct ConvertRouteTests {
         }
         #expect(result.succeeded, "html → pdf should succeed")
         #expect(FileManager.default.fileExists(atPath: outputPath), "output file should exist")
+        let size = (try? FileManager.default.attributesOfItem(atPath: outputPath)[.size] as? Int) ?? 0
+        #expect(size > 0, "output file should be non-empty")
     }
 
     // MARK: - Binary Output Routes (Group 3)
@@ -120,6 +122,8 @@ struct ConvertRouteTests {
         let result = try CLITestHelper.convert(to: "docx", input: input, flags: ["--output", outputPath])
         #expect(result.succeeded, "md → docx should succeed")
         #expect(FileManager.default.fileExists(atPath: outputPath), "output file should exist")
+        let size = (try? FileManager.default.attributesOfItem(atPath: outputPath)[.size] as? Int) ?? 0
+        #expect(size > 0, "output file should be non-empty")
     }
 
     /// spec-example: e2e-conversion-routes / shared Markdown fixture to PDF
@@ -141,6 +145,8 @@ struct ConvertRouteTests {
         let result = try CLITestHelper.convert(to: "docx", input: input, flags: ["--output", outputPath])
         #expect(result.succeeded, "pdf → docx should succeed")
         #expect(FileManager.default.fileExists(atPath: outputPath), "output file should exist")
+        let size = (try? FileManager.default.attributesOfItem(atPath: outputPath)[.size] as? Int) ?? 0
+        #expect(size > 0, "output file should be non-empty")
     }
 
     @Test("tex → docx")
@@ -150,6 +156,8 @@ struct ConvertRouteTests {
         let result = try CLITestHelper.convert(to: "docx", input: input, flags: ["--output", outputPath])
         #expect(result.succeeded, "tex → docx should succeed")
         #expect(FileManager.default.fileExists(atPath: outputPath), "output file should exist")
+        let size = (try? FileManager.default.attributesOfItem(atPath: outputPath)[.size] as? Int) ?? 0
+        #expect(size > 0, "output file should be non-empty")
     }
 
     // MARK: - #223: stdout as a real OS pipe

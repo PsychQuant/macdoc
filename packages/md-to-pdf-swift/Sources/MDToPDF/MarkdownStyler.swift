@@ -110,6 +110,8 @@ private struct StyledTextBuilder: MarkupWalker {
     private var blockFont: NSFont
     private var strongDepth = 0
     private var emphasisDepth = 0
+    /// The width a line has inside the table cell being emitted; nil outside a table.
+    private var availableWidth: CGFloat?
     /// The bars of the block quotes around the current paragraph, outermost first.
     private var bars: [ParagraphDecoration.Bar] = []
     /// Left edge of the text of the current list level.
@@ -372,6 +374,8 @@ private struct StyledTextBuilder: MarkupWalker {
             style.paragraphSpacing = max(style.paragraphSpacing, spacing)
             output.addAttribute(.paragraphStyle, value: style, range: range)
         }
+        // A quote that ended inside the list measured its bars against the old spacing.
+        if bars.isEmpty { endBarsAtLastParagraph() }
     }
 
     mutating func visitListItem(_ item: ListItem) {
@@ -438,12 +442,16 @@ private struct StyledTextBuilder: MarkupWalker {
                 // A table inside a block quote is not decorated: its cells sit side by
                 // side, and a bar painted per line would be broken at every row.
                 let undecorated = ParagraphDecoration()
+                // Columns share the content width equally; a cell loses its padding and
+                // its borders on both sides (4 pt and 0.5 pt each).
+                availableWidth = contentSize.width / CGFloat(columns) - 2 * (4 + 0.5)
                 with([.font: blockFont, .paragraphStyle: style, PagedLayoutAttribute.paragraphDecoration: undecorated]) { builder in
                     if column < cells.count {
                         builder.descendInto(cells[column])
                     }
                     builder.emit("\n")
                 }
+                availableWidth = nil
                 blockFont = savedFont
             }
         }
@@ -528,6 +536,10 @@ private struct StyledTextBuilder: MarkupWalker {
         let replacement = alternative.isEmpty ? destination : alternative
 
         switch ImageLoader.resolve(destination, baseDirectory: baseDirectory) {
+        case nil:
+            // An empty destination names no file.
+            warnings.append(.imageNotFound(path: ""))
+            emit(replacement)
         case .network(let url):
             warnings.append(.networkImageNotFetched(url: url))
             emit(replacement)
@@ -543,7 +555,10 @@ private struct StyledTextBuilder: MarkupWalker {
                 return
             }
             // Scaled down, never up, until it fits the content area both ways.
-            let scale = min(1, contentSize.width / loaded.size.width, contentSize.height / loaded.size.height)
+            // The width is what is left of the line: the content width less the indent
+            // of a list item or a block quote, or the inside of a table cell.
+            let width = max(availableWidth ?? (contentSize.width - indent), 1)
+            let scale = min(1, width / loaded.size.width, contentSize.height / loaded.size.height)
             let size = CGSize(width: loaded.size.width * scale, height: loaded.size.height * scale)
             // The image goes in as a bitmap representation, which keeps the decoded image
             // itself. `NSImage(cgImage:size:)` keeps a snapshot instead: once the original

@@ -249,7 +249,7 @@ struct MarkdownPDFConverterTests {
 
     // MARK: Files
 
-    /// Beyond the spec examples: the failure mode of the Implementation Contract.
+    /// spec-example: md-to-pdf-conversion / Latin-1 file
     @Test("a file that is not valid UTF-8 fails with an error naming the file")
     func notUTF8() throws {
         let directory = try TemporaryDirectory()
@@ -259,6 +259,24 @@ struct MarkdownPDFConverterTests {
         #expect(throws: MarkdownPDFError.notUTF8(path: file.path)) {
             try converter.convert(input: file)
         }
+    }
+
+    /// spec-example: md-to-pdf-conversion / file with a byte order mark
+    @Test("a leading byte order mark is dropped, and positions count from the character after it")
+    func byteOrderMark() throws {
+        let directory = try TemporaryDirectory()
+        let file = directory.url.appendingPathComponent("bom.md")
+        try (Data([0xEF, 0xBB, 0xBF]) + Data("# 標題\n".utf8)).write(to: file)
+
+        let output = try converter.convert(input: file)
+        let extracted = try #require(extractedText(of: output.data))
+        #expect(extracted == "標題")
+
+        // The same text through the styler, as the converter hands it over: 標 is at
+        // column 3 of line 1, as it is in a file without the mark.
+        let styled = MarkdownStyler().style("# 標題\n")
+        let index = try #require(styled.text.firstIndex(of: "標題"))
+        #expect(styled.sourceMap.position(ofCharacterAt: index) == SourcePosition(line: 1, column: 3))
     }
 
     /// Beyond the spec examples: `convert(input:)` resolves images against the file's directory.

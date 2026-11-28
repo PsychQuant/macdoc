@@ -216,7 +216,7 @@ public enum MacDocCLIMetadata {
             converter: "md-to-pdf-swift", output: .file,
             notes: [
                 "GitHub Flavored Markdown laid out on A4 pages by the built-in paged layout engine; no external tool is needed.",
-                "Local images are embedded; an image with an http or https destination is not fetched and its alternative text is shown instead, with a warning on stderr.",
+                "Local raster images are embedded (SVG and PDF files are not); an image with an http or https destination is not fetched and its alternative text is shown instead, with a warning on stderr.",
                 "Refuses --css, --full, --frontmatter, --hard-breaks, --html-extensions, --math, --profile, --document-config, --model and --allow-network.",
             ]
         ),

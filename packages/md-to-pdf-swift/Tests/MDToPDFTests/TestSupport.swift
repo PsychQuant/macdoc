@@ -45,9 +45,26 @@ func weightTrait(of font: NSFont) -> CGFloat {
     return (traits[kCTFontWeightTrait] as? NSNumber).map { CGFloat(truncating: $0) } ?? 0
 }
 
-/// The name of the file a font was loaded from.
+/// The full path of the file a font was loaded from. The whole path, not the file name:
+/// two fonts in different folders can share a name.
 func fontFile(of font: NSFont) -> String? {
-    (CTFontCopyAttribute(font as CTFont, kCTFontURLAttribute) as? URL)?.lastPathComponent
+    (CTFontCopyAttribute(font as CTFont, kCTFontURLAttribute) as? URL)?.standardizedFileURL.path
+}
+
+/// The greatest x, in points, of a pixel of a page that is not white.
+func rightmostInk(ofPage page: Int, of layout: any PagedLayout) -> CGFloat {
+    let map = bitmap(ofPage: page, of: layout)
+    var greatest = 0
+    for y in 0..<map.height {
+        for x in stride(from: map.width - 1, to: greatest, by: -1) {
+            let offset = (y * map.width + x) * 4
+            if map.bytes[offset] != 255 || map.bytes[offset + 1] != 255 || map.bytes[offset + 2] != 255 {
+                greatest = x
+                break
+            }
+        }
+    }
+    return CGFloat(greatest + 1) / 2
 }
 
 /// The text of a PDF page as PDFKit extracts it, with all whitespace removed.

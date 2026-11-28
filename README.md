@@ -99,6 +99,9 @@ macdoc convert --to docx file.md --math omath
 macdoc convert --to html file.docx
 macdoc convert --to docx file.html
 
+# Markdown → PDF（內建分頁排版，A4；不需要外部工具）
+macdoc convert --to pdf file.md
+
 # HTML ↔ Markdown
 macdoc convert --to md file.html
 macdoc convert --to html file.md

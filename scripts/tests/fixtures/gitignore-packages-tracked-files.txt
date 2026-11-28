@@ -92,11 +92,13 @@ packages/md-to-pdf-swift/Sources/PagedLayout/PagedLayout.swift
 packages/md-to-pdf-swift/Sources/PagedLayout/ParagraphDecoration.swift
 packages/md-to-pdf-swift/Sources/PagedLayout/TextKit1PagedLayout.swift
 packages/md-to-pdf-swift/Tests/MDToPDFTests/BenchmarkTests.swift
+packages/md-to-pdf-swift/Tests/MDToPDFTests/FixtureChecks.swift
 packages/md-to-pdf-swift/Tests/MDToPDFTests/Fixtures/ten-pages.md
 packages/md-to-pdf-swift/Tests/MDToPDFTests/MarkdownPDFConverterTests.swift
 packages/md-to-pdf-swift/Tests/MDToPDFTests/MarkdownStylerTests.swift
 packages/md-to-pdf-swift/Tests/MDToPDFTests/SourceMapTests.swift
 packages/md-to-pdf-swift/Tests/MDToPDFTests/TestSupport.swift
+packages/md-to-pdf-swift/Tests/PagedLayoutTests/BidiAndTabTests.swift
 packages/md-to-pdf-swift/Tests/PagedLayoutTests/PDFWriterTests.swift
 packages/md-to-pdf-swift/Tests/PagedLayoutTests/PagedLayoutTests.swift
 packages/md-to-pdf-swift/Tests/PagedLayoutTests/ParagraphDecorationTests.swift
