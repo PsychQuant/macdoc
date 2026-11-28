@@ -137,7 +137,7 @@ What stays a text block: table cells (rows are units on purpose, see "Oversized 
 
 PingFangUI.ttc is the system's private interface font. With the first row, the body text of a document came from one file and every later lookup (list markers, table headers) from the other; the two files draw the same character differently (1,875 bytes of a 400 × 410 pixel bitmap of two characters). It showed as a test that failed on one run in three, whenever that test was the first in its process to look the font up. Bold and heavier faces derived from a correctly resolved font stay in the same file.
 
-Still from the interface font: ideographs inside code, because the system monospaced font names it as its fallback. That is the system font's own cascade and is the same on every call.
+Still from the interface font: ideographs inside code, because the system monospaced font names it as its fallback. That is the system font's own cascade and is the same on every call (issue #316).
 
 ### Images keep their pixels
 
@@ -181,7 +181,7 @@ Why: no convert route touches the network unless asked (token counting requires 
 
 A destination that leads to something other than a regular file (a directory, a device, a named pipe) is treated as unreadable and is never opened: opening a pipe without a writer does not return, and a device such as the zero device never ends.
 
-What is not restricted: the destination may lie outside the directory of the Markdown file. An automated review of the first commit of this change proposed accepting only images inside that directory unless a flag allows more. That is not done here, because a relative path into a sibling directory is the ordinary way a Markdown file refers to its images, and because the specification the change was approved with accepts absolute paths and file URLs. It stays a decision for the maintainer, recorded as a follow-up issue; the exposure is described under Risks.
+What is not restricted: the destination may lie outside the directory of the Markdown file. An automated review of the first commit of this change proposed accepting only images inside that directory unless a flag allows more. That is not done here, because a relative path into a sibling directory is the ordinary way a Markdown file refers to its images, and because the specification the change was approved with accepts absolute paths and file URLs. It stays a decision for the maintainer, recorded as issue #317; the exposure is described under Risks.
 
 ### Link annotations in the PDF writer
 
@@ -255,12 +255,12 @@ The pixel comparison of this proposal was made with a throwaway program. Once `d
 - [TextKit and CoreText could measure a line differently, so a line TextKit considers full overflows the margin when CoreText draws it] → a test lays out long Latin and CJK paragraphs and asserts that no drawn line ends more than 0.5 pt beyond the content width.
 - [A decoration the engine must draw itself is forgotten and silently missing] → the supported attributes are a closed list and each has a test that fails when the decoration is absent.
 - [AppKit text classes used from a test runner thread] → engine tests run on the main actor; the convert route already runs on the main thread.
-- [A large image that is not a JPEG is stored losslessly at full size and inflates the file: a 4000 × 3000 photograph as a PNG of 12.2 MB gives a PDF of 18.2 MB] → accepted for this change; the benchmark record states the sizes, and reducing them (storing a resampled or re-encoded copy on request) is left to a follow-up issue. A JPEG is stored as it is.
+- [A large image that is not a JPEG is stored losslessly at full size and inflates the file: a 4000 × 3000 photograph as a PNG of 12.2 MB gives a PDF of 18.2 MB] → accepted for this change; the benchmark record states the sizes, and reducing them (storing a resampled or re-encoded copy on request) is left to issue #314. A JPEG is stored as it is.
 - [The keep-with-next loop re-lays out pages and could be slow for documents with many headings] → the benchmark fixture has a heading on every page; the recorded time includes this cost.
 - [`NSTextTable` column widths, cell alignment and inline styles inside cells are only measured for simple tables] → the specification states only what was measured (cells are not split, header first, alignment honored); anything else is implementation detail that later issues may tighten.
-- [A Markdown file names any local image path, also outside its own directory, and the image is embedded in the PDF; someone who converts a file from an untrusted source and passes the PDF on can hand over a picture they did not mean to] → only files that decode as images are embedded, only regular files are opened, and network destinations are never fetched; restricting destinations to the directory of the Markdown file is left to a follow-up issue, see "Images without network access".
-- [An image's orientation tag is not applied, so a photograph stored sideways is embedded sideways] → not handled in this change; recorded as a known limitation in the benchmark record's notes and left to a follow-up issue.
-- [A table inside a block quote loses the quote's bar] → accepted for this change, see "Code blocks and block quotes are decorated paragraphs".
+- [A Markdown file names any local image path, also outside its own directory, and the image is embedded in the PDF; someone who converts a file from an untrusted source and passes the PDF on can hand over a picture they did not mean to] → only files that decode as images are embedded, only regular files are opened, and network destinations are never fetched; restricting destinations to the directory of the Markdown file is left to issue #317, see "Images without network access".
+- [An image's orientation tag is not applied, so a photograph stored sideways is embedded sideways] → not handled in this change; recorded as a known limitation in the benchmark record's notes and left to issue #313.
+- [A table inside a block quote loses the quote's bar] → accepted for this change, see "Code blocks and block quotes are decorated paragraphs"; issue #315.
 - [The benchmark numbers come from one fast machine] → the record names the machine; the target is not presented as a guarantee for other hardware.
 - [The first measurement of screen versus PDF rasters could be an artifact of the throwaway program] → it is repeated with the real engine and recorded before anyone relies on it.
 
