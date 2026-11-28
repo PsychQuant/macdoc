@@ -1,0 +1,603 @@
+import AppKit
+import CoreText
+import Markdown
+import PagedLayout
+
+/// The result of styling a Markdown document.
+public struct StyledMarkdown {
+    /// Styled text that uses only the attributes the paged layout engine supports.
+    public let text: NSAttributedString
+    public let sourceMap: SourceMap
+    public let warnings: [ConversionWarning]
+}
+
+/// Turns GitHub Flavored Markdown into styled text for the paged layout engine.
+///
+/// The page setup is needed for one thing: an image is scaled down to its content size.
+public struct MarkdownStyler {
+    public var theme: Theme
+    public var pageSetup: PageSetup
+
+    public init(theme: Theme = .default, pageSetup: PageSetup = .a4) {
+        self.theme = theme
+        self.pageSetup = pageSetup
+    }
+
+    /// Styles a Markdown document. Relative image paths are resolved against
+    /// `baseDirectory`, or against the current directory when it is nil.
+    public func style(_ markdown: String, baseDirectory: URL? = nil) -> StyledMarkdown {
+        let document = Document(parsing: markdown, options: [])
+        var builder = StyledTextBuilder(
+            theme: theme,
+            contentSize: pageSetup.contentSize,
+            baseDirectory: baseDirectory,
+            source: SourceLines(markdown)
+        )
+        builder.visit(document)
+        return StyledMarkdown(
+            text: builder.output,
+            sourceMap: SourceMap(segments: builder.segments),
+            warnings: builder.warnings
+        )
+    }
+}
+
+/// The Markdown source as lines of UTF-8 bytes, addressed the way swift-markdown
+/// addresses it: lines and columns counted from 1, columns in bytes.
+struct SourceLines {
+    private let lines: [[UInt8]]
+
+    init(_ source: String) {
+        lines = source.utf8
+            .split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
+            .map { line in
+                var bytes = Array(line)
+                if bytes.last == UInt8(ascii: "\r") { bytes.removeLast() }
+                return bytes
+            }
+    }
+
+    /// Bytes of one line from `column` up to, not including, `endColumn`; all of the
+    /// rest of the line when `endColumn` is nil.
+    private func bytes(line: Int, from column: Int, to endColumn: Int? = nil) -> ArraySlice<UInt8>? {
+        guard lines.indices.contains(line - 1) else { return nil }
+        let bytes = lines[line - 1]
+        let lower = column - 1
+        let upper = (endColumn ?? bytes.count + 1) - 1
+        guard lower >= 0, lower <= upper, upper <= bytes.count else { return nil }
+        return bytes[lower..<upper]
+    }
+
+    /// Where the characters of a text node come from: each from its own column when the
+    /// source bytes of the node equal its text, all from the start of the node otherwise
+    /// (escapes and entities make the two differ).
+    func origin(ofText text: String, range: SourceRange?) -> SourceMap.Origin? {
+        guard let range else { return nil }
+        let start = range.lowerBound
+        let end = range.upperBound
+        if start.line == end.line,
+           let source = bytes(line: start.line, from: start.column, to: end.column),
+           source.elementsEqual(text.utf8) {
+            return .exact(line: start.line, column: start.column, utf8Offsets: SourceMap.utf8Offsets(of: text))
+        }
+        return .fixed(SourcePosition(line: start.line, column: start.column))
+    }
+
+    /// Whether a code block that starts at `location` opens with a fence, in which case
+    /// its first line of code is on the next source line.
+    func startsWithFence(at location: SourceLocation) -> Bool {
+        guard let rest = bytes(line: location.line, from: location.column) else { return false }
+        return rest.starts(with: Array("```".utf8)) || rest.starts(with: Array("~~~".utf8))
+    }
+}
+
+/// Walks the swift-markdown tree and appends styled text.
+private struct StyledTextBuilder: MarkupWalker {
+    typealias Attributes = [NSAttributedString.Key: Any]
+
+    let theme: Theme
+    let contentSize: CGSize
+    let baseDirectory: URL?
+    let source: SourceLines
+
+    private(set) var output = NSMutableAttributedString()
+    private(set) var segments: [SourceMap.Segment] = []
+    private(set) var warnings: [ConversionWarning] = []
+
+    /// Attributes of the text being emitted.
+    private var attributes: Attributes
+    /// The font of the current block before strong and emphasis are applied.
+    private var blockFont: NSFont
+    private var strongDepth = 0
+    private var emphasisDepth = 0
+    /// The bars of the block quotes around the current paragraph, outermost first.
+    private var bars: [ParagraphDecoration.Bar] = []
+    /// Left edge of the text of the current list level.
+    private var indent: CGFloat = 0
+    /// The marker of a list item whose first paragraph has not been emitted yet.
+    private var pendingMarker: (text: String, indent: CGFloat)?
+    /// One entry per open list: the next number of an ordered list, nil for an unordered one.
+    private var listCounters: [Int?] = []
+
+    // Fixed sRGB colors, not system colors: a system color changes with the appearance
+    // of the machine that runs the conversion, and the output is paper.
+    private static let textColor = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)
+    private static let quoteColor = NSColor(srgbRed: 0.35, green: 0.35, blue: 0.35, alpha: 1)
+    private static let ruleColor = NSColor(srgbRed: 0.6, green: 0.6, blue: 0.6, alpha: 1)
+    private static let codeBackground = NSColor(srgbRed: 0.94, green: 0.94, blue: 0.94, alpha: 1)
+    private static let headerBackground = NSColor(srgbRed: 0.9, green: 0.9, blue: 0.9, alpha: 1)
+
+    private static let quoteBarWidth: CGFloat = 3
+    private static let quotePadding: CGFloat = 10
+    private static let codePadding: CGFloat = 6
+
+    init(theme: Theme, contentSize: CGSize, baseDirectory: URL?, source: SourceLines) {
+        self.theme = theme
+        self.contentSize = contentSize
+        self.baseDirectory = baseDirectory
+        self.source = source
+        blockFont = theme.bodyFont()
+        attributes = [.font: blockFont, .foregroundColor: Self.textColor]
+    }
+
+    // MARK: - Emitting
+
+    private mutating func with(_ extra: Attributes, _ body: (inout StyledTextBuilder) -> Void) {
+        let saved = attributes
+        attributes.merge(extra) { _, new in new }
+        body(&self)
+        attributes = saved
+    }
+
+    /// Appends text with the current attributes. `origin` says where in the source the
+    /// characters come from; nil marks them as generated.
+    private mutating func emit(_ string: String, origin: SourceMap.Origin? = nil, extra: Attributes = [:]) {
+        guard !string.isEmpty else { return }
+        let start = output.length
+        output.append(NSAttributedString(string: string, attributes: attributes.merging(extra) { _, new in new }))
+        if let origin {
+            segments.append(SourceMap.Segment(range: start..<output.length, origin: origin))
+        }
+    }
+
+    private func fixedOrigin(_ range: SourceRange?) -> SourceMap.Origin? {
+        range.map { .fixed(SourcePosition(line: $0.lowerBound.line, column: $0.lowerBound.column)) }
+    }
+
+    private var currentFont: NSFont {
+        (attributes[.font] as? NSFont) ?? blockFont
+    }
+
+    private func paragraphStyle(
+        spacing: CGFloat? = nil,
+        alignment: NSTextAlignment = .natural,
+        extraBlocks: [NSTextBlock] = [],
+        usesIndent: Bool = true
+    ) -> NSMutableParagraphStyle {
+        let style = NSMutableParagraphStyle()
+        style.paragraphSpacing = spacing ?? (listCounters.isEmpty ? theme.paragraphSpacing : 2)
+        style.alignment = alignment
+        if usesIndent {
+            style.firstLineHeadIndent = pendingMarker?.indent ?? indent
+            style.headIndent = indent
+        }
+        style.textBlocks = extraBlocks
+        return style
+    }
+
+    /// Emits the marker of the current list item in front of its first paragraph.
+    private mutating func emitPendingMarker() {
+        guard let marker = pendingMarker else { return }
+        pendingMarker = nil
+        emit(marker.text, extra: [.font: theme.bodyFont(), .foregroundColor: Self.textColor])
+    }
+
+    /// Emits a pending marker on a line of its own, for an item that does not start
+    /// with a paragraph (an empty item, or one that starts with a code block or a list).
+    private mutating func flushPendingMarker() {
+        guard pendingMarker != nil else { return }
+        let style = paragraphStyle()
+        with([.paragraphStyle: style]) { builder in
+            builder.emitPendingMarker()
+            builder.emit("\n")
+        }
+    }
+
+    // MARK: - Blocks
+
+    /// A text block as wide as the content area.
+    ///
+    /// TextKit lays a plain text block out, and draws its background and borders, only
+    /// when the block states a width; without one the block is silently ignored (a
+    /// table cell block gets its width from its table).
+    private static func fullWidthBlock() -> NSTextBlock {
+        let block = NSTextBlock()
+        block.setValue(100, type: .percentageValueType, for: .width)
+        return block
+    }
+
+    mutating func visitParagraph(_ paragraph: Paragraph) {
+        let style = paragraphStyle()
+        with([.paragraphStyle: style]) { builder in
+            builder.emitPendingMarker()
+            builder.descendInto(paragraph)
+            builder.emit("\n")
+        }
+    }
+
+    mutating func visitHeading(_ heading: Heading) {
+        let style = paragraphStyle(spacing: theme.paragraphSpacing)
+        style.paragraphSpacingBefore = theme.paragraphSpacing
+        let savedFont = blockFont
+        blockFont = theme.headingFont(level: heading.level)
+        // The engine keeps a marked paragraph on the same page as the start of what
+        // follows it, so a heading never ends a page.
+        with([.font: blockFont, .paragraphStyle: style, PagedLayoutAttribute.keepWithNext: true]) { builder in
+            builder.emitPendingMarker()
+            builder.descendInto(heading)
+            builder.emit("\n")
+        }
+        blockFont = savedFont
+    }
+
+    // A block quote and a code block are ordinary paragraphs, and the layout engine paints
+    // the bar and the background behind their lines (`ParagraphDecoration`). They are not
+    // text blocks: TextKit 1 does not break a text block of several paragraphs across
+    // pages. It moves such a block to the next page as a whole, and when the block is
+    // taller than a page its lines are lost.
+
+    mutating func visitBlockQuote(_ blockQuote: BlockQuote) {
+        flushPendingMarker()
+        let savedIndent = indent
+        let isOutermost = bars.isEmpty
+        bars.append(ParagraphDecoration.Bar(x: indent, width: Self.quoteBarWidth, color: Self.ruleColor))
+        indent += Self.quoteBarWidth + Self.quotePadding
+        let decoration = ParagraphDecoration(bars: bars)
+        with([.foregroundColor: Self.quoteColor, PagedLayoutAttribute.paragraphDecoration: decoration]) { builder in
+            builder.descendInto(blockQuote)
+        }
+        bars.removeLast()
+        indent = savedIndent
+        if isOutermost { endBarsAtLastParagraph() }
+    }
+
+    /// Ends the bars of a quote at the bottom of its last paragraph, not below the
+    /// paragraph spacing that follows it.
+    private mutating func endBarsAtLastParagraph() {
+        guard output.length > 0 else { return }
+        let output = self.output
+        let last = output.mutableString.paragraphRange(for: NSRange(location: output.length - 1, length: 0))
+        let key = PagedLayoutAttribute.paragraphDecoration
+        guard var decoration = output.attribute(key, at: last.location, effectiveRange: nil) as? ParagraphDecoration,
+              !decoration.bars.isEmpty else { return }
+        let style = output.attribute(.paragraphStyle, at: last.location, effectiveRange: nil) as? NSParagraphStyle
+        // Beside a filled paragraph (a code block) the bars end where the fill ends.
+        decoration.barsGapBelow = decoration.fill == nil ? (style?.paragraphSpacing ?? 0) : decoration.fillGapBelow
+        output.addAttribute(key, value: decoration, range: last)
+    }
+
+    mutating func visitCodeBlock(_ codeBlock: CodeBlock) {
+        flushPendingMarker()
+        var lines = codeBlock.code.components(separatedBy: "\n")
+        if lines.last == "" { lines.removeLast() }
+        if lines.isEmpty { lines = [""] }
+        // A fenced block starts on the fence line; its code starts on the next line.
+        let firstLine = codeBlock.range.map { range in
+            range.lowerBound.line + (source.startsWithFence(at: range.lowerBound) ? 1 : 0)
+        }
+
+        // One paragraph per line of code. The padding above the first line and below the
+        // last one is paragraph spacing, which the fill covers; the distance to what
+        // follows the block is the part of the last line's spacing the fill leaves out.
+        let padding = Self.codePadding
+        let left = indent
+        let gap = theme.paragraphSpacing
+        func attributes(first: Bool, last: Bool) -> Attributes {
+            let style = NSMutableParagraphStyle()
+            style.firstLineHeadIndent = left + padding
+            style.headIndent = left + padding
+            style.tailIndent = -padding
+            style.paragraphSpacingBefore = first ? padding : 0
+            style.paragraphSpacing = last ? padding + gap : 0
+            let decoration = ParagraphDecoration(
+                fill: Self.codeBackground, fillLeft: left, fillGapBelow: last ? gap : 0, bars: bars
+            )
+            return [.font: theme.codeFont(), .paragraphStyle: style, PagedLayoutAttribute.paragraphDecoration: decoration]
+        }
+        let middle = attributes(first: false, last: false)
+        for (offset, line) in lines.enumerated() {
+            let first = offset == 0
+            let last = offset == lines.count - 1
+            with(first || last ? attributes(first: first, last: last) : middle) { builder in
+                builder.emit(line, origin: firstLine.map { .fixed(SourcePosition(line: $0 + offset, column: 1)) })
+                builder.emit("\n")
+            }
+        }
+    }
+
+    mutating func visitHTMLBlock(_ html: HTMLBlock) {
+        flushPendingMarker()
+        // Raw HTML is shown literally, not interpreted.
+        var lines = html.rawHTML.components(separatedBy: "\n")
+        while lines.last == "" { lines.removeLast() }
+        let style = paragraphStyle()
+        let origin = fixedOrigin(html.range)
+        with([.font: theme.codeFont(), .paragraphStyle: style]) { builder in
+            for line in lines {
+                builder.emit(line, origin: origin)
+                builder.emit("\n")
+            }
+        }
+    }
+
+    mutating func visitThematicBreak(_ thematicBreak: ThematicBreak) {
+        flushPendingMarker()
+        // A nearly empty paragraph in a block whose only border is at the bottom. The
+        // block holds one paragraph, which TextKit places like a line.
+        let block = Self.fullWidthBlock()
+        block.setWidth(0.5, type: .absoluteValueType, for: .border, edge: .maxY)
+        block.setBorderColor(Self.ruleColor, for: .maxY)
+        block.setWidth(theme.paragraphSpacing, type: .absoluteValueType, for: .margin, edge: .maxY)
+        let style = paragraphStyle(spacing: 0, extraBlocks: [block])
+        emit("\n", extra: [.font: NSFont.systemFont(ofSize: 4), .paragraphStyle: style])
+    }
+
+    mutating func visitUnorderedList(_ list: UnorderedList) {
+        flushPendingMarker()
+        listCounters.append(nil)
+        descendInto(list)
+        endList()
+    }
+
+    mutating func visitOrderedList(_ list: OrderedList) {
+        flushPendingMarker()
+        listCounters.append(Int(list.startIndex))
+        descendInto(list)
+        endList()
+    }
+
+    /// Closes the innermost list. Items are set closer together than paragraphs, so the
+    /// paragraph that ends an outermost list gets the normal paragraph spacing back;
+    /// without it the list would touch whatever follows.
+    private mutating func endList() {
+        listCounters.removeLast()
+        guard listCounters.isEmpty, output.length > 0 else { return }
+        let output = self.output
+        let spacing = theme.paragraphSpacing
+        let lastParagraph = output.mutableString.paragraphRange(
+            for: NSRange(location: output.length - 1, length: 0)
+        )
+        output.enumerateAttribute(.paragraphStyle, in: lastParagraph) { value, range, _ in
+            guard let style = (value as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle else { return }
+            style.paragraphSpacing = max(style.paragraphSpacing, spacing)
+            output.addAttribute(.paragraphStyle, value: style, range: range)
+        }
+    }
+
+    mutating func visitListItem(_ item: ListItem) {
+        var marker = "•"
+        if let counter = listCounters.last, let number = counter {
+            marker = "\(number)."
+            listCounters[listCounters.count - 1] = number + 1
+        }
+        if let checkbox = item.checkbox {
+            marker = checkbox == .checked ? "☑" : "☐"
+        }
+        let text = marker + " "
+        let width = ceil(NSAttributedString(string: text, attributes: [.font: theme.bodyFont()]).size().width)
+
+        // The marker hangs to the left of the item's text.
+        let savedIndent = indent
+        pendingMarker = (text, indent)
+        indent += width
+        descendInto(item)
+        flushPendingMarker()
+        indent = savedIndent
+    }
+
+    mutating func visitTable(_ table: Markdown.Table) {
+        flushPendingMarker()
+        let textTable = NSTextTable()
+        let columns = max(table.maxColumnCount, 1)
+        textTable.numberOfColumns = columns
+        textTable.setContentWidth(100, type: .percentageValueType)
+
+        let alignments = table.columnAlignments
+        let bodyRows = Array(table.body.rows)
+        var rows: [[Markdown.Table.Cell]] = [Array(table.head.cells)]
+        rows.append(contentsOf: bodyRows.map { Array($0.cells) })
+
+        for (rowIndex, cells) in rows.enumerated() {
+            for column in 0..<columns {
+                let block = NSTextTableBlock(
+                    table: textTable, startingRow: rowIndex, rowSpan: 1,
+                    startingColumn: column, columnSpan: 1
+                )
+                block.setWidth(0.5, type: .absoluteValueType, for: .border)
+                block.setBorderColor(Self.ruleColor)
+                block.setWidth(4, type: .absoluteValueType, for: .padding)
+                if rowIndex == rows.count - 1 {
+                    block.setWidth(theme.paragraphSpacing, type: .absoluteValueType, for: .margin, edge: .maxY)
+                }
+                if rowIndex == 0 {
+                    block.backgroundColor = Self.headerBackground
+                }
+
+                let alignment: NSTextAlignment
+                switch column < alignments.count ? alignments[column] : nil {
+                case .center: alignment = .center
+                case .right: alignment = .right
+                default: alignment = .left
+                }
+                let style = paragraphStyle(spacing: 0, alignment: alignment, extraBlocks: [block], usesIndent: false)
+
+                let savedFont = blockFont
+                if rowIndex == 0 {
+                    blockFont = Self.heavier(theme.bodyFont())
+                }
+                // A table inside a block quote is not decorated: its cells sit side by
+                // side, and a bar painted per line would be broken at every row.
+                let undecorated = ParagraphDecoration()
+                with([.font: blockFont, .paragraphStyle: style, PagedLayoutAttribute.paragraphDecoration: undecorated]) { builder in
+                    if column < cells.count {
+                        builder.descendInto(cells[column])
+                    }
+                    builder.emit("\n")
+                }
+                blockFont = savedFont
+            }
+        }
+    }
+
+    // MARK: - Inlines
+
+    mutating func visitText(_ text: Markdown.Text) {
+        emit(text.string, origin: source.origin(ofText: text.string, range: text.range))
+    }
+
+    mutating func visitSoftBreak(_ softBreak: SoftBreak) {
+        emit(" ")
+    }
+
+    mutating func visitLineBreak(_ lineBreak: LineBreak) {
+        emit("\u{2028}")
+    }
+
+    /// The block font with strong and emphasis applied, in that order, so that nesting
+    /// them either way gives the same font.
+    private func inlineFont() -> NSFont {
+        var font = blockFont
+        if strongDepth > 0 { font = Self.heavier(font) }
+        if emphasisDepth > 0 { font = Self.slanted(font) }
+        return font
+    }
+
+    mutating func visitStrong(_ strong: Strong) {
+        strongDepth += 1
+        with([.font: inlineFont()]) { builder in
+            builder.descendInto(strong)
+        }
+        strongDepth -= 1
+    }
+
+    mutating func visitEmphasis(_ emphasis: Emphasis) {
+        emphasisDepth += 1
+        with([.font: inlineFont()]) { builder in
+            builder.descendInto(emphasis)
+        }
+        emphasisDepth -= 1
+    }
+
+    mutating func visitStrikethrough(_ strikethrough: Strikethrough) {
+        with([.strikethroughStyle: NSUnderlineStyle.single.rawValue]) { builder in
+            builder.descendInto(strikethrough)
+        }
+    }
+
+    /// The code font, scaled with the surrounding text (a heading has larger code).
+    private var inlineCodeFont: NSFont {
+        theme.codeFont(size: currentFont.pointSize * theme.codeSize / max(theme.bodySize, 1))
+    }
+
+    mutating func visitInlineCode(_ inlineCode: InlineCode) {
+        emit(
+            inlineCode.code,
+            origin: fixedOrigin(inlineCode.range),
+            extra: [.font: inlineCodeFont, .backgroundColor: Self.codeBackground]
+        )
+    }
+
+    mutating func visitInlineHTML(_ inlineHTML: InlineHTML) {
+        // Raw HTML is shown literally, not interpreted.
+        emit(inlineHTML.rawHTML, origin: fixedOrigin(inlineHTML.range), extra: [.font: inlineCodeFont])
+    }
+
+    mutating func visitLink(_ link: Markdown.Link) {
+        var extra: Attributes = [.foregroundColor: theme.linkColor]
+        if let destination = link.destination, let url = Self.url(from: destination) {
+            extra[.link] = url
+        }
+        with(extra) { builder in
+            builder.descendInto(link)
+        }
+    }
+
+    mutating func visitImage(_ image: Markdown.Image) {
+        let destination = image.source ?? ""
+        let alternative = image.plainText
+        let replacement = alternative.isEmpty ? destination : alternative
+
+        switch ImageLoader.resolve(destination, baseDirectory: baseDirectory) {
+        case .network(let url):
+            warnings.append(.networkImageNotFetched(url: url))
+            emit(replacement)
+        case .file(let fileURL):
+            guard FileManager.default.fileExists(atPath: fileURL.path) else {
+                warnings.append(.imageNotFound(path: fileURL.path))
+                emit(replacement)
+                return
+            }
+            guard let loaded = ImageLoader.load(fileURL) else {
+                warnings.append(.imageUnreadable(path: fileURL.path))
+                emit(replacement)
+                return
+            }
+            // Scaled down, never up, until it fits the content area both ways.
+            let scale = min(1, contentSize.width / loaded.size.width, contentSize.height / loaded.size.height)
+            let size = CGSize(width: loaded.size.width * scale, height: loaded.size.height * scale)
+            // The image goes in as a bitmap representation, which keeps the decoded image
+            // itself. `NSImage(cgImage:size:)` keeps a snapshot instead: once the original
+            // is released, what it hands back is a copy resampled for the main display of
+            // the machine (twice the point size, 16 bits per channel, on the machine this
+            // was measured on), and that copy would be what the PDF stores.
+            let representation = NSBitmapImageRep(cgImage: loaded.image)
+            representation.size = size
+            let picture = NSImage(size: size)
+            picture.addRepresentation(representation)
+            let attachment = NSTextAttachment()
+            attachment.image = picture
+            attachment.bounds = CGRect(origin: .zero, size: size)
+            let piece = NSMutableAttributedString(attachment: attachment)
+            piece.addAttributes(attributes, range: NSRange(location: 0, length: piece.length))
+            output.append(piece)
+        }
+    }
+
+    // MARK: - Fonts and links
+
+    private static func weight(of font: NSFont) -> CGFloat {
+        let traits = CTFontCopyTraits(font as CTFont) as NSDictionary
+        return (traits[kCTFontWeightTrait] as? NSNumber).map { CGFloat(truncating: $0) } ?? 0
+    }
+
+    /// A heavier face of the same family, or the font itself when the family has none.
+    static func heavier(_ font: NSFont) -> NSFont {
+        let manager = NSFontManager.shared
+        let base = weight(of: font)
+        let bold = manager.convert(font, toHaveTrait: .boldFontMask)
+        if weight(of: bold) > base { return bold }
+        var candidate = font
+        for _ in 0..<4 {
+            candidate = manager.convertWeight(true, of: candidate)
+            if weight(of: candidate) > base { return candidate }
+        }
+        return font
+    }
+
+    /// The italic face of the family; when the family has none (CJK fonts), the same
+    /// font sheared by 12 degrees. CoreText ignores the obliqueness attribute, so the
+    /// slant has to be part of the font.
+    static func slanted(_ font: NSFont) -> NSFont {
+        let italic = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
+        if italic.fontDescriptor.symbolicTraits.contains(.italic) { return italic }
+        var shear = CGAffineTransform(a: 1, b: 0, c: tan(12 * .pi / 180), d: 1, tx: 0, ty: 0)
+        return CTFontCreateCopyWithAttributes(font as CTFont, font.pointSize, &shear, nil) as NSFont
+    }
+
+    private static func url(from destination: String) -> URL? {
+        if let url = URL(string: destination) { return url }
+        return destination
+            .addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed)
+            .flatMap { URL(string: $0) }
+    }
+}
