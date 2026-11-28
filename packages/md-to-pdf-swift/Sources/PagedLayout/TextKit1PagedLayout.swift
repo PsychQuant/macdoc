@@ -330,7 +330,9 @@ public final class TextKit1PagedLayout: PagedLayout {
             // first one. The baseline is the same for every glyph of the fragment.
             let first = self.layoutManager.location(forGlyphAt: glyphRange.location)
             var left = first.x
-            if drawnLength > 0 {
+            // Asking for every glyph is slow, and only needed when the line holds
+            // right-to-left characters; in any other line the first glyph is the leftmost.
+            if drawnLength > 0, Self.holdsRightToLeftCharacters(string, in: drawn) {
                 let drawnGlyphs = self.layoutManager.glyphRange(forCharacterRange: drawn, actualCharacterRange: nil)
                 for glyph in drawnGlyphs.location..<NSMaxRange(drawnGlyphs) {
                     left = min(left, self.layoutManager.location(forGlyphAt: glyph).x)
@@ -371,6 +373,23 @@ public final class TextKit1PagedLayout: PagedLayout {
             NSTextTab(textAlignment: .left, location: $0, options: [:])
         }
         lineText.addAttribute(.paragraphStyle, value: style, range: whole)
+    }
+
+    /// Whether a range holds a character of a right-to-left script or a directional
+    /// control: Hebrew to Thaana and the following right-to-left blocks (U+0590–U+08FF),
+    /// the embedding and isolate controls, the presentation forms, or a surrogate (the
+    /// supplementary right-to-left scripts; a few false positives only cost time).
+    private static func holdsRightToLeftCharacters(_ string: NSString, in range: NSRange) -> Bool {
+        for index in range.location..<NSMaxRange(range) {
+            let unit = string.character(at: index)
+            if unit < 0x0590 { continue }
+            if unit <= 0x08FF || (0x200F...0x202E).contains(unit) || (0x2066...0x2069).contains(unit)
+                || (0xD800...0xDFFF).contains(unit) || (0xFB1D...0xFDFF).contains(unit)
+                || (0xFE70...0xFEFF).contains(unit) {
+                return true
+            }
+        }
+        return false
     }
 
     private static func isLineEnding(_ unit: unichar) -> Bool {
