@@ -153,7 +153,8 @@ extension MacDoc {
                 try convertMDToWord(inputURL: inputURL)
 
             case ("md", "pdf"), ("markdown", "pdf"):
-                try convertMDToPDF(inputURL: inputURL)
+                // 排版用的是 AppKit 的文字類別，在主執行緒上跑；async 的 run() 本身不保證在主執行緒。
+                try await convertMDToPDF(inputURL: inputURL)
 
             case ("srt", "html"):
                 try convertSRTToHTML(inputURL: inputURL)
@@ -549,6 +550,7 @@ extension MacDoc {
 
         // MARK: - Markdown → PDF
 
+        @MainActor
         private func convertMDToPDF(inputURL: URL) throws {
             // 先決定輸出路徑：--stdout 在這裡被拒絕，轉換還沒開始。
             let outputURL = try resolveBinaryOutputURL(inputURL: inputURL, ext: "pdf")

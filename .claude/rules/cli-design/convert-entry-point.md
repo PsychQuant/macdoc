@@ -53,7 +53,7 @@
 ### 二進位格式（docx, pdf）
 - docx/pdf 是二進位格式，不支援 stdout 輸出
 - 未指定 `--output` 時自動生成輸出路徑（同目錄，改副檔名）
-- pdf 輸出需要外部 `playwright` CLI（`pip install playwright && playwright install chromium`）
+- HTML → PDF 需要外部 `playwright` CLI（`pip install playwright && playwright install chromium`）；Markdown → PDF 與舊版 Note → PDF 不需要外部工具
 
 ### 目錄格式（marker）
 - marker 是目錄結構輸出（`.md` + `_meta.json` + `images/`）

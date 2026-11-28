@@ -53,6 +53,29 @@ struct PagedLayoutTests {
         return Sample.fixedLines(paragraphs, marked: marked ? [9] : [])
     }
 
+    /// Beyond the spec examples: a marked paragraph long enough to wrap. Its first line
+    /// fits at the foot of the page and its second does not; left alone, the heading
+    /// would start on one page and what it introduces would be on the next.
+    @Test("a keep-with-next paragraph that would be cut by the page end moves as a whole")
+    func wrappedMarkedParagraph() throws {
+        let text = Sample.fixedLines((1...9).map { "行\($0)" })
+        var marked = Sample.fixedLineAttributes()
+        marked[PagedLayoutAttribute.keepWithNext] = true
+        text.append(NSAttributedString(string: "\n" + String(repeating: "標題很長", count: 8) + "\n", attributes: marked))
+        text.append(NSAttributedString(string: "內文", attributes: Sample.fixedLineAttributes()))
+        let layout = TextKit1PagedLayout(text: text, pageSetup: Sample.smallPage)
+
+        let headingStart = text.index(of: "標題很長")
+        let first = try #require(layout.position(ofCharacterAt: headingStart))
+        let last = try #require(layout.position(ofCharacterAt: text.index(of: "內文") - 2))
+        #expect(first.rect.minY < last.rect.minY, "the heading does not wrap, so the test checks nothing")
+        #expect(first.page == 1)
+        #expect(last.page == 1)
+        #expect(layout.position(ofCharacterAt: text.index(of: "內文"))?.page == 1)
+        #expect(layout.characterRange(onPage: 0) == 0..<headingStart)
+        #expect(layout.overflowPages.isEmpty)
+    }
+
     /// spec-example: paged-layout / marked paragraph on the tenth line
     @Test("a keep-with-next paragraph on the last line moves to the next page")
     func markedParagraphOnTenthLine() throws {

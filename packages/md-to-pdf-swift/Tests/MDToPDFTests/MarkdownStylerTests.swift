@@ -288,6 +288,7 @@ struct MarkdownStylerTests {
         #expect(fromPipe.warnings == [.imageUnreadable(path: pipe.standardizedFileURL.path)])
 
         let fromFolder = styler.style("![資料夾](folder.png)\n", baseDirectory: directory.url)
+        #expect(fromFolder.text.string.contains("資料夾"))
         #expect(fromFolder.text.firstAttachment == nil)
         #expect(fromFolder.warnings == [
             .imageUnreadable(path: directory.url.appendingPathComponent("folder.png").standardizedFileURL.path),

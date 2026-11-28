@@ -95,6 +95,10 @@ The engine honors exactly these attributes and ignores every other one: font; fo
 
 Why a custom key: `NSParagraphStyle` has no keep-with-next setting, and the engine must not know what a heading is.
 
+The rule also covers a marked paragraph that the page end cuts in two, such as a heading long enough to wrap: it moves to the next page as a whole.
+
+In Swift the two keys are `PagedLayoutAttribute.keepWithNext` and `PagedLayoutAttribute.paragraphDecoration`: `PagedLayout` is the protocol, and a protocol cannot hold stored constants. Their key strings are `PagedLayout.keepWithNext` and `PagedLayout.paragraphDecoration`, the names the specifications use.
+
 ### Oversized content is reported
 
 TextKit 1 does not end a page cleanly around text blocks (see the measurements above), so after TextKit fills a page the engine corrects where the page ends, by shortening the page's container and laying out again:
@@ -254,7 +258,7 @@ The pixel comparison of this proposal was made with a throwaway program. Once `d
 
 - [TextKit and CoreText could measure a line differently, so a line TextKit considers full overflows the margin when CoreText draws it] → a test lays out long Latin and CJK paragraphs and asserts that no drawn line ends more than 0.5 pt beyond the content width.
 - [A decoration the engine must draw itself is forgotten and silently missing] → the supported attributes are a closed list and each has a test that fails when the decoration is absent.
-- [AppKit text classes used from a test runner thread] → engine tests run on the main actor; the convert route already runs on the main thread.
+- [AppKit text classes used off the main thread] → engine tests run on the main actor, and the route's conversion function is isolated to the main actor (the convert command's asynchronous run method does not by itself run there).
 - [A large image that is not a JPEG is stored losslessly at full size and inflates the file: a 4000 × 3000 photograph as a PNG of 12.2 MB gives a PDF of 18.2 MB] → accepted for this change; the benchmark record states the sizes, and reducing them (storing a resampled or re-encoded copy on request) is left to issue #314. A JPEG is stored as it is.
 - [The keep-with-next loop re-lays out pages and could be slow for documents with many headings] → the benchmark fixture has a heading on every page; the recorded time includes this cost.
 - [`NSTextTable` column widths, cell alignment and inline styles inside cells are only measured for simple tables] → the specification states only what was measured (cells are not split, header first, alignment honored); anything else is implementation detail that later issues may tighten.
