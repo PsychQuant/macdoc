@@ -32,6 +32,14 @@ enum ImageLoader {
         return .file(base.appendingPathComponent(path).standardizedFileURL)
     }
 
+    /// Whether a path leads, through any symbolic links, to a regular file. A directory,
+    /// a device or a named pipe is not opened: opening a pipe without a writer never
+    /// returns, and a device such as /dev/zero never ends.
+    static func isRegularFile(_ url: URL) -> Bool {
+        let resolved = url.resolvingSymlinksInPath()
+        return (try? resolved.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
+    }
+
     /// The first image of a file and its size in points: the pixel size times 72 divided
     /// by the resolution the file states, 72 when it states none. Nil when the file
     /// cannot be decoded as an image.

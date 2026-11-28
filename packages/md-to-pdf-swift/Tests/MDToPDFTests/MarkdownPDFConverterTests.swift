@@ -172,6 +172,50 @@ struct MarkdownPDFConverterTests {
         }
     }
 
+    /// Beyond the spec examples: the same sweep for a table, the one construct that is
+    /// still a TextKit text block, with the padding and borders the styler gives it. A
+    /// row that the page-end correction fails to move would be cut in two without any
+    /// warning, so every row is checked for being on one page.
+    @Test("a table near the bottom of a page keeps every row whole, with no warning")
+    func tableNearThePageBottom() throws {
+        let long = String(repeating: "這一格的文字比較長，會換到第二行。", count: 3)
+        for paragraphCount in 20...31 {
+            for rowCount in 1...8 {
+                let paragraphs = (1...paragraphCount).map { "段落\($0)" }.joined(separator: "\n\n")
+                let rows = (1...rowCount).map { "| 列\($0)甲\(long)列\($0)尾 | 列\($0)乙 |" }
+                let output = try converter.convert(
+                    markdown: "\(paragraphs)\n\n| 表頭甲 | 表頭乙 |\n|---|---|\n\(rows.joined(separator: "\n"))\n\n結尾\n"
+                )
+                let pages = extractedPages(of: output.data)
+                let label = "\(paragraphCount) paragraphs, \(rowCount) rows"
+                #expect(output.warnings.isEmpty, "\(label): \(output.warnings)")
+                #expect(pages.joined().contains("結尾"), "\(label): the text after the table is missing")
+                #expect(pages.contains { $0.contains("表頭甲") && $0.contains("表頭乙") }, "\(label): header row is split or missing")
+                for row in 1...rowCount {
+                    let whole = pages.contains { page in
+                        ["列\(row)甲", "列\(row)尾", "列\(row)乙"].allSatisfy { page.contains($0) }
+                    }
+                    #expect(whole, "\(label): row \(row) is split across pages or missing")
+                }
+            }
+        }
+    }
+
+    /// Beyond the spec examples: the thematic break is the one remaining text block that
+    /// is not a table cell. Code lines of 12 pt in front of it shift it in small steps.
+    @Test("a thematic break near the bottom of a page never causes a warning")
+    func thematicBreakNearThePageBottom() throws {
+        for paragraphCount in 24...31 {
+            for lineCount in 1...12 {
+                let paragraphs = (1...paragraphCount).map { "段落\($0)" }.joined(separator: "\n\n")
+                let code = (1...lineCount).map { "code\($0)x" }.joined(separator: "\n")
+                let output = try converter.convert(markdown: "\(paragraphs)\n\n```\n\(code)\n```\n\n---\n\n結尾\n")
+                #expect(output.warnings.isEmpty, "\(paragraphCount) paragraphs, \(lineCount) lines: \(output.warnings)")
+                #expect(extractedPages(of: output.data).joined().contains("結尾"))
+            }
+        }
+    }
+
     /// spec-example: md-to-pdf-conversion / portrait image as tall as the page
     @Test("an image scaled to the full content height takes one page and the text goes on after it")
     func portraitImage() throws {

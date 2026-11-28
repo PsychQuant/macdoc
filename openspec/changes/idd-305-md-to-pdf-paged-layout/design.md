@@ -21,7 +21,7 @@ Measurements taken while diagnosing and proposing (Apple M5 Max, release build, 
 | Same, CoreText line drawing at the TextKit positions | 0 |
 | One table row with several cells, taller than the content area | pagination ends; the row stays on one page and what does not fit is squeezed into a line of height zero |
 | One table row with a single cell, taller than the content area | TextKit continues it on the next page |
-| A line inside a text block (table cell, code block) at the foot of a page | TextKit places it as long as its top is inside the page, so it can hang over the bottom edge |
+| A line inside a table cell at the foot of a page | TextKit places it as long as its top is inside the page, so it can hang over the bottom edge |
 | A table row that fits on a page but not in the space left | TextKit keeps it on the current page, hanging over the bottom edge |
 | Page drawn straight into a bitmap vs. the same page written to PDF and rasterized, 72 dpi | 63,699 of 2,003,960 bytes differ |
 | Same comparison, 144 dpi | 12,780 of 8,015,840 bytes differ |
@@ -179,6 +179,10 @@ An image destination is resolved against the directory of the Markdown file (abs
 
 Why: no convert route touches the network unless asked (token counting requires an explicit flag), and a PDF route that downloads would be slow and unpredictable.
 
+A destination that leads to something other than a regular file (a directory, a device, a named pipe) is treated as unreadable and is never opened: opening a pipe without a writer does not return, and a device such as the zero device never ends.
+
+What is not restricted: the destination may lie outside the directory of the Markdown file. An automated review of the first commit of this change proposed accepting only images inside that directory unless a flag allows more. That is not done here, because a relative path into a sibling directory is the ordinary way a Markdown file refers to its images, and because the specification the change was approved with accepts absolute paths and file URLs. It stays a decision for the maintainer, recorded as a follow-up issue; the exposure is described under Risks.
+
 ### Link annotations in the PDF writer
 
 `PDFWriter` writes pages by calling `draw(page:in:)` and then, for every range carrying a link attribute, asks the layout for the rectangles and registers a URL for each rectangle with the PDF context. Annotations are written by the writer, not by `draw(page:in:)`, because they exist only in PDF contexts.
@@ -254,7 +258,7 @@ The pixel comparison of this proposal was made with a throwaway program. Once `d
 - [A large image that is not a JPEG is stored losslessly at full size and inflates the file: a 4000 × 3000 photograph as a PNG of 12.2 MB gives a PDF of 18.2 MB] → accepted for this change; the benchmark record states the sizes, and reducing them (storing a resampled or re-encoded copy on request) is left to a follow-up issue. A JPEG is stored as it is.
 - [The keep-with-next loop re-lays out pages and could be slow for documents with many headings] → the benchmark fixture has a heading on every page; the recorded time includes this cost.
 - [`NSTextTable` column widths, cell alignment and inline styles inside cells are only measured for simple tables] → the specification states only what was measured (cells are not split, header first, alignment honored); anything else is implementation detail that later issues may tighten.
-- [A Markdown file names any local image path, and the image is embedded in the PDF] → the same as every other Markdown renderer; a file from an untrusted source is converted with that in mind. Network destinations are never fetched.
+- [A Markdown file names any local image path, also outside its own directory, and the image is embedded in the PDF; someone who converts a file from an untrusted source and passes the PDF on can hand over a picture they did not mean to] → only files that decode as images are embedded, only regular files are opened, and network destinations are never fetched; restricting destinations to the directory of the Markdown file is left to a follow-up issue, see "Images without network access".
 - [An image's orientation tag is not applied, so a photograph stored sideways is embedded sideways] → not handled in this change; recorded as a known limitation in the benchmark record's notes and left to a follow-up issue.
 - [A table inside a block quote loses the quote's bar] → accepted for this change, see "Code blocks and block quotes are decorated paragraphs".
 - [The benchmark numbers come from one fast machine] → the record names the machine; the target is not presented as a guarantee for other hardware.

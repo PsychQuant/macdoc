@@ -186,7 +186,7 @@ The source is the one of the example "heading, strong text and inline code".
 
 ### Requirement: Image handling
 
-An image destination SHALL be resolved against the directory of the Markdown file; absolute paths and file URLs SHALL be accepted. A readable local image SHALL become an attachment whose size in points is its pixel size times 72 divided by its resolution (72 when the file states none), scaled down proportionally, never up, until it fits both the content width and the content height. Scaling changes the size at which the image is placed, not its pixels: the PDF SHALL store the image with the pixel size of the file, whatever display the converting machine has. An image whose destination has the scheme http or https SHALL NOT be fetched. When an image is not embedded — network destination, file not found, or file unreadable as an image — its alternative text SHALL be laid out in its place (the destination when the alternative text is empty) and one warning SHALL be recorded. None of these cases SHALL fail the conversion.
+An image destination SHALL be resolved against the directory of the Markdown file; absolute paths and file URLs SHALL be accepted. A readable local image SHALL become an attachment whose size in points is its pixel size times 72 divided by its resolution (72 when the file states none), scaled down proportionally, never up, until it fits both the content width and the content height. Scaling changes the size at which the image is placed, not its pixels: the PDF SHALL store the image with the pixel size of the file, whatever display the converting machine has. An image whose destination has the scheme http or https SHALL NOT be fetched. A destination that leads, through any symbolic links, to something other than a regular file (a directory, a device, a named pipe) SHALL be treated as unreadable and SHALL NOT be opened. When an image is not embedded — network destination, file not found, or file unreadable as an image — its alternative text SHALL be laid out in its place (the destination when the alternative text is empty) and one warning SHALL be recorded. None of these cases SHALL fail the conversion.
 
 #### Scenario: Local image
 
@@ -213,6 +213,12 @@ An image destination SHALL be resolved against the directory of the Markdown fil
 | https://example.com/a.png | 示意圖 | 示意圖 | network image not fetched, carrying the URL |
 | missing.png, which does not exist | empty | missing.png | image not found, carrying the resolved path |
 | broken.png, a file holding the text not an image | 壞圖 | 壞圖 | image unreadable, carrying the resolved path |
+
+##### Example: named pipe as an image
+
+- **GIVEN** a directory holding pipe.png, a named pipe with no writer, and folder.png, a directory, beside a Markdown source
+- **WHEN** a source holding only the image pipe.png with the alternative text 管線 is styled, and a source holding only the image folder.png with the alternative text 資料夾
+- **THEN** each call returns without opening the destination, lays out the alternative text, embeds no attachment, and records exactly one image-unreadable warning carrying the resolved path
 
 #### Scenario: Pixels of an embedded image
 
