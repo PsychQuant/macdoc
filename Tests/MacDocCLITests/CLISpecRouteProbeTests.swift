@@ -166,6 +166,8 @@ struct CLISpecRouteProbeTests {
         ("docx", "md", true),
         ("htm", "pdf", true),
         ("ntb", "pdf", true),
+        ("md", "pdf", true),
+        ("markdown", "pdf", true),
         ("srt", "md", false),
         ("tex", "html", false),
         ("bib", "docx", false),
@@ -184,7 +186,7 @@ struct CLISpecRouteProbeTests {
         #expect(extensions == Set(Self.vocabularyExtensions))
         #expect(targets == Set(Self.vocabularyTargets))
         #expect(Self.pairs.count == extensions.count * targets.count)
-        #expect(Self.pairs.filter(\.listed).count == 24)
+        #expect(Self.pairs.filter(\.listed).count == 26)
         // `tex` is a target only through the `macdoc pdf` pipeline, never `convert`.
         #expect(Self.pairs.first { $0.ext == "pdf" && $0.target == "tex" }?.listed == false)
         // Styled routes get a style they accept.

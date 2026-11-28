@@ -6,6 +6,7 @@ import WordToHTML
 import HTMLToMD
 import HTMLToWord
 import MDToHTML
+import MDToPDF
 import MDToWord
 import SRTToHTML
 import PDFToMD
@@ -93,6 +94,13 @@ extension MacDoc {
             let ext = inputURL.pathExtension.lowercased()
             let target = to.lowercased()
 
+            // Markdown → PDF 自己列出不適用的選項，而且要排在下面幾個通用檢查之前：
+            // 那些檢查各自只報一個選項，會讓使用者改一個、再被擋一個。
+            let isMarkdownToPDF = ["md", "markdown"].contains(ext) && target == "pdf"
+            if isMarkdownToPDF {
+                try validateMarkdownPDFOptions()
+            }
+
             if (profile != nil || documentConfig != nil) && target != "docx" {
                 throw ValidationError("--profile 與 --document-config 只支援轉換為 DOCX")
             }
@@ -143,6 +151,9 @@ extension MacDoc {
 
             case ("md", "docx"), ("markdown", "docx"):
                 try convertMDToWord(inputURL: inputURL)
+
+            case ("md", "pdf"), ("markdown", "pdf"):
+                try convertMDToPDF(inputURL: inputURL)
 
             case ("srt", "html"):
                 try convertSRTToHTML(inputURL: inputURL)
@@ -534,6 +545,55 @@ extension MacDoc {
 
             try pdfData.write(to: outputURL)
             FileHandle.standardError.write(Data("已寫入: \(outputURL.path)\n".utf8))
+        }
+
+        // MARK: - Markdown → PDF
+
+        private func convertMDToPDF(inputURL: URL) throws {
+            // 先決定輸出路徑：--stdout 在這裡被拒絕，轉換還沒開始。
+            let outputURL = try resolveBinaryOutputURL(inputURL: inputURL, ext: "pdf")
+            let converted = try MarkdownPDFConverter().convert(input: inputURL)
+            try converted.data.write(to: outputURL)
+            FileHandle.standardError.write(Data("已寫入: \(outputURL.path)\n".utf8))
+            for warning in converted.warnings {
+                FileHandle.standardError.write(Data("警告：\(Self.message(for: warning))\n".utf8))
+            }
+        }
+
+        /// 轉換器只回報發生了什麼；怎麼對使用者說由這裡決定。
+        private static func message(for warning: ConversionWarning) -> String {
+            switch warning {
+            case .networkImageNotFetched(let url):
+                return "不下載網路圖片，改顯示替代文字：\(url)"
+            case .imageNotFound(let path):
+                return "找不到圖片：\(path)"
+            case .imageUnreadable(let path):
+                return "無法讀取圖片：\(path)"
+            case .pageOverflow(let page):
+                // 排版引擎的頁碼從 0 起算，給人看的從 1 起算。
+                return "第 \(page + 1) 頁有表格列超過一頁的高度，內容可能沒有完整顯示"
+            }
+        }
+
+        /// Markdown → PDF 用不到的選項一律拒絕並點名，不默默忽略：被忽略的選項看起來
+        /// 會像是輸出有 bug。
+        private func validateMarkdownPDFOptions() throws {
+            var unsupported: [String] = []
+            if css != nil { unsupported.append("--css") }
+            if full { unsupported.append("--full") }
+            if frontmatter { unsupported.append("--frontmatter") }
+            if hardBreaks { unsupported.append("--hard-breaks") }
+            if htmlExtensions { unsupported.append("--html-extensions") }
+            if math != nil { unsupported.append("--math") }
+            if profile != nil { unsupported.append("--profile") }
+            if documentConfig != nil { unsupported.append("--document-config") }
+            if model != nil { unsupported.append("--model") }
+            if allowNetwork { unsupported.append("--allow-network") }
+            guard unsupported.isEmpty else {
+                throw ValidationError(
+                    "Markdown → PDF 不支援這些選項：\(unsupported.joined(separator: ", "))"
+                )
+            }
         }
 
         // MARK: - Helpers
