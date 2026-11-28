@@ -47,9 +47,11 @@ public final class TextKit1PagedLayout: PagedLayout {
     private static let unboundedHeight: CGFloat = 10_000_000
 
     public init(text: NSAttributedString, pageSetup: PageSetup) {
-        self.text = text
+        // An immutable copy: the caller may hand in a mutable string and change it later,
+        // and queries, drawing and the PDF writer must all see the text that was laid out.
+        self.text = NSAttributedString(attributedString: text)
         self.pageSetup = pageSetup
-        storage = NSTextStorage(attributedString: Self.keepingSupportedAttributes(of: text))
+        storage = NSTextStorage(attributedString: Self.keepingSupportedAttributes(of: self.text))
         layoutManager = NSLayoutManager()
         storage.addLayoutManager(layoutManager)
         layOut()
@@ -323,17 +325,52 @@ public final class TextKit1PagedLayout: PagedLayout {
             let lineText = NSMutableAttributedString(attributedString: self.storage.attributedSubstring(from: drawn))
             self.reserveAttachmentWidths(in: lineText, lineStart: drawn.location)
 
-            let location = self.layoutManager.location(forGlyphAt: glyphRange.location)
+            // A CoreText line is drawn from its visual left edge. That is the leftmost
+            // glyph of the drawn characters, which in a right-to-left line is not the
+            // first one. The baseline is the same for every glyph of the fragment.
+            let first = self.layoutManager.location(forGlyphAt: glyphRange.location)
+            var left = first.x
+            if drawnLength > 0 {
+                let drawnGlyphs = self.layoutManager.glyphRange(forCharacterRange: drawn, actualCharacterRange: nil)
+                for glyph in drawnGlyphs.location..<NSMaxRange(drawnGlyphs) {
+                    left = min(left, self.layoutManager.location(forGlyphAt: glyph).x)
+                }
+            }
+            Self.alignTabStops(of: lineText, lineStart: left)
             lines.append(Line(
                 characterRange: characters,
                 fragmentRect: rect,
-                origin: CGPoint(x: rect.minX + location.x, y: rect.minY + location.y),
+                origin: CGPoint(x: rect.minX + left, y: rect.minY + first.y),
                 ctLine: CTLineCreateWithAttributedString(lineText),
                 drawnLength: drawnLength
             ))
         }
         lineCache[page] = lines
         return lines
+    }
+
+    /// Makes CoreText put tabs where TextKit put them. TextKit measures tab stops from
+    /// the left edge of the line fragment, CoreText from the start of the line it is
+    /// given, which lies `lineStart` further right (the head indent). The stops are
+    /// therefore handed to CoreText moved left by that distance.
+    private static func alignTabStops(of lineText: NSMutableAttributedString, lineStart: CGFloat) {
+        guard lineStart != 0, lineText.length > 0, lineText.string.contains("\t") else { return }
+        let whole = NSRange(location: 0, length: lineText.length)
+        let source = (lineText.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
+            ?? NSParagraphStyle.default
+        guard let style = source.mutableCopy() as? NSMutableParagraphStyle else { return }
+        let interval = source.defaultTabInterval > 0 ? source.defaultTabInterval : 28
+        // The paragraph's own stops, then the default ones, far enough to cover any line.
+        var stops = source.tabStops.map(\.location)
+        var next = ((stops.last ?? 0) / interval).rounded(.down) * interval + interval
+        while next < lineStart + 4_000, stops.count < 1_024 {
+            stops.append(next)
+            next += interval
+        }
+        style.tabStops = stops.map { $0 - lineStart }.filter { $0 > 0 }.map {
+            NSTextTab(textAlignment: .left, location: $0, options: [:])
+        }
+        lineText.addAttribute(.paragraphStyle, value: style, range: whole)
     }
 
     private static func isLineEnding(_ unit: unichar) -> Bool {
@@ -422,18 +459,28 @@ public final class TextKit1PagedLayout: PagedLayout {
         }
         guard let line = lines.min(by: { distance($0) < distance($1) }) else { return nil }
 
+        // The character whose rectangle contains the point, else the horizontally nearest
+        // one. Rectangles come from the same CoreText line as `position(ofCharacterAt:)`,
+        // so the answer holds for right-to-left runs as well, where the order of the
+        // characters on the line is not the order of their indices.
         let x = local.x - line.origin.x
-        var offset = CTLineGetStringIndexForPosition(line.ctLine, CGPoint(x: x, y: 0))
-        if offset == kCFNotFound { offset = 0 }
-        // CoreText answers with the nearest caret position. The character whose
-        // rectangle contains the point is the one before a caret that lies to its right.
-        if offset > 0, CTLineGetOffsetForStringIndex(line.ctLine, offset, nil) > x {
-            offset -= 1
+        let string = storage.string as NSString
+        var index = line.characterRange.location
+        var best = CGFloat.greatestFiniteMagnitude
+        var cursor = 0
+        while cursor < max(line.drawnLength, 1) {
+            let composed = string.rangeOfComposedCharacterSequence(at: line.characterRange.location + cursor)
+            let start = composed.location - line.characterRange.location
+            let end = min(NSMaxRange(composed) - line.characterRange.location, line.drawnLength)
+            let a = CTLineGetOffsetForStringIndex(line.ctLine, max(start, 0), nil)
+            let b = CTLineGetOffsetForStringIndex(line.ctLine, max(end, 0), nil)
+            let distance = max(min(a, b) - x, x - max(a, b), 0)
+            if distance < best {
+                best = distance
+                index = composed.location
+            }
+            cursor = max(NSMaxRange(composed) - line.characterRange.location, cursor + 1)
         }
-        offset = min(max(offset, 0), max(line.characterRange.length - 1, 0))
-
-        var index = line.characterRange.location + offset
-        index = (storage.string as NSString).rangeOfComposedCharacterSequence(at: index).location
         return min(max(index, range.lowerBound), range.upperBound - 1)
     }
 

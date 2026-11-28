@@ -566,15 +566,29 @@ extension MacDoc {
         private static func message(for warning: ConversionWarning) -> String {
             switch warning {
             case .networkImageNotFetched(let url):
-                return "不下載網路圖片，改顯示替代文字：\(url)"
+                return "不下載網路圖片，改顯示替代文字：\(printable(url))"
             case .imageNotFound(let path):
-                return "找不到圖片：\(path)"
+                return "找不到圖片：\(printable(path))"
             case .imageUnreadable(let path):
-                return "無法讀取圖片：\(path)"
+                return "無法讀取圖片：\(printable(path))"
             case .pageOverflow(let page):
                 // 排版引擎的頁碼從 0 起算，給人看的從 1 起算。
                 return "第 \(page + 1) 頁有表格列超過一頁的高度，內容可能沒有完整顯示"
             }
+        }
+
+        /// 路徑與網址來自 Markdown 檔，可能含換行或終端機的控制序列。印出前把控制字元
+        /// 換成 `\u{XX}` 的寫法，一則警告就維持一行，也不會改動終端機的狀態。
+        private static func printable(_ text: String) -> String {
+            var result = ""
+            for scalar in text.unicodeScalars {
+                if scalar.value < 0x20 || (0x7F...0x9F).contains(scalar.value) {
+                    result += "\\u{" + String(scalar.value, radix: 16, uppercase: true) + "}"
+                } else {
+                    result.unicodeScalars.append(scalar)
+                }
+            }
+            return result
         }
 
         /// Markdown → PDF 用不到的選項一律拒絕並點名，不默默忽略：被忽略的選項看起來

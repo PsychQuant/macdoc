@@ -294,4 +294,72 @@ struct MarkdownStylerTests {
             .imageUnreadable(path: directory.url.appendingPathComponent("folder.png").standardizedFileURL.path),
         ])
     }
+
+    /// spec-example: md-to-pdf-conversion / wide image inside a list item, a block quote and a table cell
+    @Test("an image is scaled to the width left after the indent, so it never passes the right edge")
+    func imageInsideIndentedBlocks() throws {
+        let directory = try TemporaryDirectory()
+        try directory.writePNG(named: "wide.png", width: 2000, height: 1000)
+        // The content area ends at 72 + 451.28 = 523.28 pt.
+        for source in ["- 項目\n\n  ![圖](wide.png)\n", "> ![圖](wide.png)\n", "| ![圖](wide.png) | 乙 |\n|---|---|\n| 甲 | 丙 |\n"] {
+            let styled = styler.style(source, baseDirectory: directory.url)
+            #expect(styled.text.firstAttachment != nil, "\(source)")
+            let layout = TextKit1PagedLayout(text: styled.text, pageSetup: .a4)
+            let right = rightmostInk(ofPage: 0, of: layout)
+            #expect(right <= 523.78, "ink reaches x = \(right) for \(source)")
+            #expect(layout.overflowPages.isEmpty)
+        }
+    }
+
+    /// spec-example: md-to-pdf-conversion / literal and percent-encoded file names
+    @Test("a destination is tried as written first, and percent-decoded only when that file does not exist")
+    func literalAndEncodedNames() throws {
+        let directory = try TemporaryDirectory()
+        try directory.writePNG(named: "a%20b.png", width: 10, height: 10)
+        try directory.writePNG(named: "c d.png", width: 20, height: 10)
+
+        let literal = styler.style("![圖](a%20b.png)\n", baseDirectory: directory.url)
+        #expect(literal.warnings.isEmpty)
+        #expect(literal.text.firstAttachment?.bounds.width == 10)
+
+        let decoded = styler.style("![圖](c%20d.png)\n", baseDirectory: directory.url)
+        #expect(decoded.warnings.isEmpty)
+        #expect(decoded.text.firstAttachment?.bounds.width == 20)
+
+        let missing = styler.style("![圖](e%20f.png)\n", baseDirectory: directory.url)
+        #expect(missing.warnings == [
+            .imageNotFound(path: directory.url.appendingPathComponent("e f.png").standardizedFileURL.path),
+        ])
+    }
+
+    /// spec-example: md-to-pdf-conversion / empty destination and file URL without slashes
+    @Test("an empty destination names no file; a file URL is recognised by its scheme")
+    func emptyDestinationAndFileScheme() throws {
+        let directory = try TemporaryDirectory()
+        let picture = try directory.writePNG(named: "p.png", width: 30, height: 10)
+
+        let empty = styler.style("![圖]()\n", baseDirectory: directory.url)
+        #expect(empty.text.string.contains("圖"))
+        #expect(empty.text.firstAttachment == nil)
+        #expect(empty.warnings == [.imageNotFound(path: "")])
+
+        for destination in ["file:\(picture.path)", "FILE://\(picture.path)"] {
+            let styled = styler.style("![圖](\(destination))\n", baseDirectory: nil)
+            #expect(styled.warnings.isEmpty, "\(destination): \(styled.warnings)")
+            #expect(styled.text.firstAttachment?.bounds.width == 30, "\(destination)")
+        }
+    }
+
+    /// Beyond the spec examples: a quote that ends a list item ends its bar at the bottom
+    /// of its text, like any other quote, although the list widens the spacing below it.
+    @Test("the bar of a quote that ends a list stops at the paragraph spacing")
+    func quoteBarAtTheEndOfAList() throws {
+        let text = styler.style("- > 引言\n\n後面\n").text
+        let index = try #require(text.firstIndex(of: "引言"))
+        let decoration = try #require(
+            text.attribute(PagedLayoutAttribute.paragraphDecoration, at: index, effectiveRange: nil) as? ParagraphDecoration
+        )
+        let style = try #require(text.attribute(.paragraphStyle, at: index, effectiveRange: nil) as? NSParagraphStyle)
+        #expect(decoration.barsGapBelow == style.paragraphSpacing)
+    }
 }

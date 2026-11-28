@@ -142,6 +142,21 @@ struct MarkdownPDFRouteTests {
         #expect(lines.contains { $0.hasPrefix("警告：無法讀取圖片：") && $0.hasSuffix("/broken.png") }, "stderr: \(result.stderr)")
     }
 
+    /// spec-example: md-to-pdf-conversion / destination with an escape sequence and a newline
+    @Test("control characters of a destination are printed escaped, and the warning stays on one line")
+    func controlCharactersInWarnings() throws {
+        // %1B is ESC and %0A a newline once the destination is percent-decoded.
+        let workspace = try Workspace(markdown: "![圖](a%1B[31mb%0Ac.png)\n")
+        defer { workspace.remove() }
+        let result = try CLITestHelper.convert(to: "pdf", input: workspace.input.path)
+
+        #expect(result.exitCode == 0, "stderr: \(result.stderr)")
+        let warnings = result.stderr.components(separatedBy: "\n").filter { $0.hasPrefix("警告：") }
+        #expect(warnings.count == 1, "stderr: \(result.stderr)")
+        #expect(warnings.first?.hasSuffix("/a\\u{1B}[31mb\\u{A}c.png") == true, "stderr: \(result.stderr)")
+        #expect(!result.stderr.unicodeScalars.contains { $0.value == 0x1B })
+    }
+
     // MARK: Route documentation
 
     /// spec-example: md-to-pdf-conversion / committed files

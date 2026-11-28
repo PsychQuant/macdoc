@@ -12,24 +12,43 @@ enum ImageLoader {
         case file(URL)
     }
 
-    /// Resolves a destination as written in the Markdown source. A relative path is
-    /// resolved against `baseDirectory`, or against the current directory when it is
-    /// nil. Absolute paths and file URLs are accepted; a tilde is not expanded.
-    static func resolve(_ destination: String, baseDirectory: URL?) -> Destination {
-        let lowercased = destination.lowercased()
-        if lowercased.hasPrefix("http://") || lowercased.hasPrefix("https://") {
+    /// Resolves a destination as written in the Markdown source; nil for an empty one,
+    /// which names no file.
+    ///
+    /// - The scheme decides: http and https are network destinations, file is a file
+    ///   URL (with or without the two slashes), whatever the letter case.
+    /// - Anything else is a path, relative to `baseDirectory`, or to the current
+    ///   directory when that is nil, unless it starts with a slash. A tilde is not
+    ///   expanded.
+    /// - A path is tried as written first. Only when no file has that name is it
+    ///   percent-decoded, so `a%20b.png` finds a file of exactly that name and, failing
+    ///   that, `a b.png`.
+    static func resolve(_ destination: String, baseDirectory: URL?) -> Destination? {
+        guard !destination.isEmpty else { return nil }
+        let scheme = destination.firstIndex(of: ":").map { destination[..<$0].lowercased() }
+        if scheme == "http" || scheme == "https" {
             return .network(destination)
         }
-        if lowercased.hasPrefix("file://"), let url = URL(string: destination), url.isFileURL {
-            return .file(url.standardizedFileURL)
-        }
-        let path = destination.removingPercentEncoding ?? destination
-        if path.hasPrefix("/") {
-            return .file(URL(fileURLWithPath: path).standardizedFileURL)
+        if scheme == "file" {
+            let rest = String(destination[destination.index(after: destination.firstIndex(of: ":")!)...])
+            if let url = URL(string: "file:" + rest), url.isFileURL, !url.path.isEmpty {
+                return .file(url.standardizedFileURL)
+            }
+            let path = rest.hasPrefix("//") ? String(rest.dropFirst(2)) : rest
+            return .file(URL(fileURLWithPath: path.removingPercentEncoding ?? path).standardizedFileURL)
         }
         let base = baseDirectory
             ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
-        return .file(base.appendingPathComponent(path).standardizedFileURL)
+        func fileURL(_ path: String) -> URL {
+            path.hasPrefix("/")
+                ? URL(fileURLWithPath: path).standardizedFileURL
+                : base.appendingPathComponent(path).standardizedFileURL
+        }
+        let literal = fileURL(destination)
+        if FileManager.default.fileExists(atPath: literal.path) {
+            return .file(literal)
+        }
+        return .file(fileURL(destination.removingPercentEncoding ?? destination))
     }
 
     /// Whether a path leads, through any symbolic links, to a regular file. A directory,

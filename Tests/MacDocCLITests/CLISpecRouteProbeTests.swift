@@ -166,8 +166,6 @@ struct CLISpecRouteProbeTests {
         ("docx", "md", true),
         ("htm", "pdf", true),
         ("ntb", "pdf", true),
-        ("md", "pdf", true),
-        ("markdown", "pdf", true),
         ("srt", "md", false),
         ("tex", "html", false),
         ("bib", "docx", false),
