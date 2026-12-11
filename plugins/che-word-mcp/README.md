@@ -206,6 +206,18 @@ close_document:   { "doc_id": "mydoc" }
 
 v3.0.0+ session state 追蹤：dirty tracking、autosave、`finalize_document`、disk drift 偵測。
 
+### 帶 `source_path` 的工具分三類
+
+binary 4.10.0 有 38 個工具帶 `source_path` 參數，用法不同：
+
+- **唯讀直接存取（33 個）**：`source_path` 與 `doc_id` 擇一，讀磁碟上的檔案、不改任何東西。
+- **file-to-file（3 個）**：`classify_form`、`apply_form`、`export_script` 只吃 `source_path`（`apply_form`、`export_script` 另寫到 `output_path`），不用 `doc_id`。它們讀的是磁碟上的檔案，session 裡還沒存檔的編輯看不到，要先 `save_document`。
+- **需要 session、另以 `source_path` 指來源（2 個）**：`splice_omath_from_source`、`splice_paragraph_omath_from_source` 的目標文件仍要 `doc_id`；`source_path` 只是拼接來源（也可改用 `source_doc_id`）。
+
+完整清單見下方「Direct Mode 支援的工具」。
+
+不帶 `doc_id` 的工具有 11 個：`list_open_documents`、`get_text`、`get_document_text`、`export_markdown`、`export_script`、`get_script_coverage`、`compare_documents`、`compare_documents_markdown`、`execute_script`、`classify_form`、`apply_form`。其餘工具都要 `doc_id`（唯讀直接存取的 33 個可改帶 `source_path`）。
+
 binary 4.0.6+（4.0.10 定型）：存檔前 **image-consistency gate**——會寫出本 session 新產生的孤兒 image relationship 時回 `E_IMAGE_CONSISTENCY` 拒絕（`allow_orphan_images: true` 放行；autosave / shutdown flush / 顯式 path 的 checkpoint 同樣過 gate）。細節見 CLAUDE.md「Save-time image-consistency gate」。
 
 ## Round-trip Fidelity（v3.5.0 true byte-preservation）
@@ -242,12 +254,36 @@ get_revisions / accept_revision / reject_revision / accept_all_revisions / rejec
 
 ## Direct Mode 支援的工具
 
+以 binary 4.10.0 為準，共 38 個工具帶 `source_path`，分三類。
+
+### 唯讀直接存取（33 個，`source_path` 或 `doc_id` 擇一）
+
 | 類別 | 工具 |
 |------|------|
-| 讀取內容 | `get_text`, `get_document_text`, `get_paragraphs`, `get_document_info`, `search_text` |
-| 列出元素 | `list_images`, `list_styles`, `get_tables`, `list_comments`, `list_hyperlinks`, `list_bookmarks`, `list_footnotes`, `list_endnotes`, `get_revisions`, `list_content_controls` |
+| 讀取內容 | `get_text`, `get_document_text`, `get_paragraphs`, `get_document_info`, `search_text`, `search_text_batch`, `estimate_paragraph_for_page`, `find_inline_math_gaps` |
+| 列出元素 | `list_images`, `list_styles`, `get_tables`, `get_cell_paragraphs`, `list_comments`, `find_unresolved_comments`, `list_hyperlinks`, `list_bookmarks`, `list_footnotes`, `list_endnotes`, `get_revisions`, `list_content_controls`, `get_content_control`, `list_custom_xml_parts`, `list_numbering_definitions` |
+| 樣式與區段 | `get_style_inheritance_chain`, `get_all_sections`, `get_section_header_map` |
 | 屬性 | `get_document_properties`, `get_section_properties`, `get_word_count_by_section` |
-| 匯出 | `export_markdown` |
+| 匯出與報告 | `export_markdown`, `export_revision_summary_markdown`, `export_comment_threads_markdown`, `get_script_coverage` |
+
+`get_text`、`get_document_text`、`export_markdown`、`get_script_coverage` 不帶 `doc_id`，只能用 `source_path`。
+
+### file-to-file（3 個，只吃 `source_path`，不用 `doc_id`）
+
+| 工具 | 讀 | 寫 |
+|------|----|----|
+| `classify_form` | `source_path` | 不寫檔，回傳段落清單 |
+| `apply_form` | `source_path` | `output_path`（新的 .docx） |
+| `export_script` | `source_path` | `output_path`（.mdocx.swift 腳本） |
+
+三者都讀磁碟上的檔案，session 裡還沒存檔的編輯看不到，要先 `save_document`。
+
+### 需要 session、另以 `source_path` 指來源（2 個）
+
+| 工具 | 說明 |
+|------|------|
+| `splice_omath_from_source` | 目標段落在 `doc_id` 的文件裡；`source_path`（或 `source_doc_id`）是 OMath 的來源文件 |
+| `splice_paragraph_omath_from_source` | 同上，整段的 OMath 一次拼接 |
 
 ## 工具總覽
 
@@ -259,7 +295,8 @@ get_revisions / accept_revision / reject_revision / accept_all_revisions / rejec
 
 ### 內容操作
 
-- `get_text` ⚡, `get_document_text` ⚡, `get_paragraphs` ⚡, `search_text` ⚡, `search_text_batch`
+- `get_text` ⚡, `get_document_text` ⚡, `get_paragraphs` ⚡, `search_text` ⚡, `search_text_batch` ⚡
+- `estimate_paragraph_for_page` ⚡ — 估算 Word 第 N 頁大約落在哪些段落索引（OOXML 不存頁面邊界，是啟發式估計）
 - `insert_paragraph`, `update_paragraph`, `delete_paragraph`
 - `replace_text`, `replace_text_batch`, `insert_text`
 
@@ -272,19 +309,19 @@ get_revisions / accept_revision / reject_revision / accept_all_revisions / rejec
 ### 樣式管理（v3.10.0+ 強化，#48）
 
 - `list_styles` ⚡, `apply_style`, `create_style`, `update_style`, `delete_style`
-- v3.10.0 新增：`get_style_inheritance_chain`（含 cycle detection）, `link_styles`（`<w:link>` 段落+字元 pair）, `set_latent_styles`, `add_style_name_alias`（BCP 47 多語）
+- v3.10.0 新增：`get_style_inheritance_chain` ⚡（含 cycle detection）, `link_styles`（`<w:link>` 段落+字元 pair）, `set_latent_styles`, `add_style_name_alias`（BCP 47 多語）
 - `create_style` / `update_style` 新增 6 個 args：`based_on`, `linked_style_id`, `next_style_id`, `q_format`, `hidden`, `semi_hidden`
 
 ### Numbering / 編號清單（v3.10.0+ 完整補完，#46）
 
 - 入門：`insert_bullet_list`, `insert_numbered_list`, `set_list_level`, `set_outline_level`
-- 定義管理（v3.10.0 新增 8 個）：`list_numbering_definitions`, `get_numbering_definition`, `create_numbering_definition`（max 9 levels）, `override_numbering_level`, `assign_numbering_to_paragraph`, `continue_list`, `start_new_list`, `gc_orphan_numbering`
+- 定義管理（v3.10.0 新增 8 個）：`list_numbering_definitions` ⚡, `get_numbering_definition`, `create_numbering_definition`（max 9 levels）, `override_numbering_level`, `assign_numbering_to_paragraph`, `continue_list`, `start_new_list`, `gc_orphan_numbering`
 
 ### 區段 / 頁面設定（v3.10.0+ 強化，#47）
 
 - 基礎：`set_page_size`, `set_page_margins`, `set_page_orientation`, `set_page_borders`, `set_columns`, `set_line_numbers`, `set_text_direction`
 - 區段斷點：`insert_page_break`, `insert_section_break`, `insert_continuous_section_break`, `insert_column_break`
-- v3.10.0 新增 7 個：`set_line_numbers_for_section`（legal docs `<w:lnNumType>`）, `set_section_vertical_alignment`（封面置中）, `set_page_number_format`（羅馬數字等）, `set_section_break_type`, `set_title_page_distinct`, `set_section_header_footer_references`, `get_all_sections`
+- v3.10.0 新增 7 個：`set_line_numbers_for_section`（legal docs `<w:lnNumType>`）, `set_section_vertical_alignment`（封面置中）, `set_page_number_format`（羅馬數字等）, `set_section_break_type`, `set_title_page_distinct`, `set_section_header_footer_references`, `get_all_sections` ⚡
 
 ### 表格（v3.11.0+ 強化，#49）
 
@@ -299,6 +336,7 @@ get_revisions / accept_revision / reject_revision / accept_all_revisions / rejec
 
 - 基礎：`insert_hyperlink`, `update_hyperlink`, `delete_hyperlink`, `list_hyperlinks` ⚡
 - 內部連結：`insert_internal_link`, `insert_cross_reference`
+- 書籤：`insert_bookmark`, `delete_bookmark`, `list_bookmarks` ⚡
 - v3.11.0 新增 3 個 typed：`insert_url_hyperlink`（外部 URL + tooltip + history flag），`insert_bookmark_hyperlink`（`w:anchor`，無 rId），`insert_email_hyperlink`（`mailto:` + URL-encoded subject）— 三者自動建 Hyperlink character style
 
 ### 頁首頁尾 + 浮水印（v3.3.0+ → v3.11.0+ 強化，#51）
@@ -306,13 +344,13 @@ get_revisions / accept_revision / reject_revision / accept_all_revisions / rejec
 - 寫入：`add_header`, `update_header`, `add_footer`, `update_footer`, `insert_page_number`
 - 列舉與讀取：`list_headers`, `get_header`, `list_footers`, `get_footer`
 - 刪除：`delete_header`, `delete_footer`
-- v3.11.0 新增 4 個：`enable_even_odd_headers`（`<w:evenAndOddHeaders/>`），`link_section_header_to_previous` / `unlink_section_header_from_previous`（Word-compat clone），`get_section_header_map`
+- v3.11.0 新增 4 個：`enable_even_odd_headers`（`<w:evenAndOddHeaders/>`），`link_section_header_to_previous` / `unlink_section_header_from_previous`（Word-compat clone），`get_section_header_map` ⚡
 - 浮水印（只有讀取）：`list_watermarks`, `get_watermark`。寫入工具 `insert_watermark`、`insert_image_watermark`、`remove_watermark` 目前未實作，呼叫會回 `isError`（PsychQuant/che-word-mcp#208）
 
 ### Content Controls / SDT（v3.9.0+ 完整 read/write，#44）
 
 - 寫入：`insert_content_control`（12 type discrimination：richText / plainText / picture / date / dropDownList / comboBox / checkBox / bibliography / citation / group / repeatingSection / repeatingSectionItem）
-- 讀取：`list_content_controls` ⚡（flat 或 nested tree mode），`get_content_control`（by id / tag / alias，回 metadata + `<w:sdtContent>` XML）
+- 讀取：`list_content_controls` ⚡（flat 或 nested tree mode），`get_content_control` ⚡（by id / tag / alias，回 metadata + `<w:sdtContent>` XML）
 - 修改：`update_content_control_text`（preserves `<w:sdtPr>` byte-identical），`replace_content_control_content`（whitelist validation，拒絕含 `<w:sdt>` / `<w:body>` / `<w:sectPr>` 的 input）
 - 刪除：`delete_content_control`（`keep_content: true` 預設 unwrap children）
 - Repeating sections：`insert_repeating_section`, `list_repeating_section_items`, `update_repeating_section_item`
@@ -336,16 +374,17 @@ get_revisions / accept_revision / reject_revision / accept_all_revisions / rejec
 
 - `insert_equation` — 透過 [`latex-math-swift`](https://github.com/PsychQuant/latex-math-swift)：`\frac`, `\sqrt`, `\hat`/`\bar`/`\tilde`, `\left/\right`, `\sum`/`\int`/`\prod`（with bounds），`\ln`/`\sin`/`\cos`/`\tan`/`\log`/`\exp`/`\max`/`\min`/`\det`，`\sup`/`\inf`/`\lim`，`\text{}`，全部希臘字母（含 `\varepsilon` 變體）+ 常用運算子
 - `list_equations`, `get_equation`, `update_equation`, `delete_equation`
+- `find_inline_math_gaps` ⚡ — 找段落裡疑似少了 inline 數學符號的連續空白
 - `splice_omath_from_source`, `splice_paragraph_omath_from_source` — 跨 doc verbatim copy `<m:oMath>` XML（v3.20.0+，#160；wraps ooxml-swift v0.24.0 `spliceOMath` API）
 
 ### 匯出
 
-- `export_text`, `export_markdown` ⚡, `export_revision_summary_markdown`, `export_comment_threads_markdown`
+- `export_text`, `export_markdown` ⚡, `export_revision_summary_markdown` ⚡, `export_comment_threads_markdown` ⚡
 
 ### 註解（v3.4.0+ thread 管理）
 
-- 寫入：`insert_comment`, `update_comment`, `delete_comment`, `reply_to_comment`, `resolve_comment`
-- 讀取：`list_comments` ⚡
+- 寫入：`insert_comment`, `update_comment`, `delete_comment`, `reply_to_comment`, `add_comment_reply`, `resolve_comment`, `bulk_resolve_comments`
+- 讀取：`list_comments` ⚡, `find_unresolved_comments` ⚡
 - Thread 管理：`list_comment_threads`, `get_comment_thread`, `sync_extended_comments`
 
 ### People / Comment Authors（v3.4.0+，v3.5.0 dual identity #34）
@@ -378,11 +417,12 @@ get_revisions / accept_revision / reject_revision / accept_all_revisions / rejec
 - `insert_caption`, `list_captions`, `get_caption`, `update_caption`, `delete_caption`（v3.1.0+）
 - `insert_table_of_figures`, `insert_index`, `insert_index_entry`, `insert_toc`
 - `update_all_fields`（v3.1.0+，#19）— F9 等價，全文 SEQ 重算
+- `wrap_caption_seq`（v3.17.0+）— 把內文裡純文字的圖表編號批次包成 SEQ 欄位
 - `insert_cross_reference`
 
 ### Custom XML / Web Settings
 
-- `list_custom_xml_parts`（v3.9.0+ stub，real impl 待 Change B）
+- `list_custom_xml_parts` ⚡（v3.9.0+ stub，real impl 待 Change B）
 - `get_web_settings`, `update_web_settings`（v3.4.0+，#31）— `relyOnVML` / `optimizeForBrowser` / `allowPNG` / `doNotSaveAsSingleFile`
 
 ### 屬性與保護
@@ -408,13 +448,22 @@ get_revisions / accept_revision / reject_revision / accept_all_revisions / rejec
 
 與 `macdoc word form classify`／`apply` 用同一個函式庫（ooxml-swift 的 `DocxForm`）。兩個工具都直接讀寫磁碟上的檔案、不用 `doc_id`：session 裡還沒存檔的編輯看不到，要先 `save_document`。
 
-- `classify_form`：讀 `source_path`，列出帶 `w14:paraId` 的段落與類型（`list-checkbox`、`checkbox-line`、`table-field`、`body`）；`include_grid: true` 時附上表格內段落的格線位置
-- `apply_form`：讀 `source_path`、寫到 `output_path`。
+- `classify_form` 📄：讀 `source_path`，列出帶 `w14:paraId` 的段落與類型（`list-checkbox`、`checkbox-line`、`table-field`、`body`）；`include_grid: true` 時附上表格內段落的格線位置
+- `apply_form` 📄：讀 `source_path`、寫到 `output_path`。
   - 以 `classify_form` 列出的 paraId 點名要整理的段落：`fields`、`table_defaults`、`tick_list`、`insertions`、`removals`、`removed_tables`、`truncate_from`
   - 不點名 paraId 的選項：`checkbox_font` 改本文所有方框字元的字型；`field_size` 設填寫欄的字級，只能搭配 `fields` 或 `table_defaults`
   - `output_path` 已存在時要帶 `overwrite`。`output_path` 與 `source_path` 是同一個檔案且帶 `overwrite` 時，會取代原檔
 
-⚡ = 支援 Direct Mode
+### 腳本管線
+
+與 `macdoc word reverse`／`render` 同一條 transcoder code path。
+
+- `export_script` 📄：讀 `source_path`，把 .docx 寫成 `.mdocx.swift` 重建腳本到 `output_path`
+- `get_script_coverage` ⚡：每個 XML part 走 DSL 還是 raw、位元組數與 DSL 比例（只吃 `source_path`）
+- `execute_script`：執行 `.mdocx.swift` 腳本產生 .docx，可選與參考檔做 byte-equal 驗證
+
+⚡ = 可用 `source_path` 唯讀直接存取（免 `open_document`）
+📄 = file-to-file：只吃 `source_path`、不用 `doc_id`，讀磁碟上的檔案
 
 ## 技術細節
 

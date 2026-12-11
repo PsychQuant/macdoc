@@ -45,8 +45,11 @@ MCP namespace: `mcp__che-word-mcp__<tool>`.
 
 | Mode | Param | Tools | Use when |
 |------|-------|-------|----------|
-| Direct | `source_path` | 18 | 快速 read-only 檢查（list/search/info），不需 open/close lifecycle |
-| Session | `doc_id` | All 248 | 任何寫入或多步驟編輯都要走這個 |
+| Direct | `source_path` | 33 | 快速 read-only 檢查（list/search/info），不需 open/close lifecycle；`source_path` 與 `doc_id` 擇一 |
+| File-to-file | `source_path`（+ `output_path`） | 3 | `classify_form`、`apply_form`、`export_script`：讀磁碟上的檔案、不用 `doc_id`，session 裡未存檔的編輯看不到 |
+| Session | `doc_id` | 237 | 任何寫入或多步驟編輯都要走這個 |
+
+帶 `source_path` 的 38 個工具＝Direct 33 個＋File-to-file 3 個＋`splice_omath_from_source`、`splice_paragraph_omath_from_source`（目標仍要 `doc_id`，`source_path` 只指 OMath 的來源文件）。不帶 `doc_id` 的 11 個：`list_open_documents`、`get_text`、`get_document_text`、`export_markdown`、`export_script`、`get_script_coverage`、`compare_documents`、`compare_documents_markdown`、`execute_script`、`classify_form`、`apply_form`。完整清單見 README「Direct Mode 支援的工具」。
 
 ## Track Changes Contract（v3.12.0+ 重要）
 
