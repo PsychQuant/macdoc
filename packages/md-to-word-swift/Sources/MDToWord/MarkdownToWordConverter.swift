@@ -659,9 +659,7 @@ private struct MarkdownWordBuilder {
 
         var runs: [Run] = []
         var hyperlinks: [Hyperlink] = []
-        for child in children {
-            try appendInline(from: child, into: &runs, hyperlinks: &hyperlinks, properties: RunProperties())
-        }
+        try appendInlineSequence(children, into: &runs, hyperlinks: &hyperlinks, properties: RunProperties())
         runs = coalesceRuns(runs)
 
         let textualContent = runs
@@ -697,23 +695,17 @@ private struct MarkdownWordBuilder {
         case let emphasis as Emphasis:
             var next = properties
             next.italic = true
-            for child in emphasis.children {
-                try appendInline(from: child, into: &runs, hyperlinks: &hyperlinks, properties: next)
-            }
+            try appendInlineSequence(Array(emphasis.children), into: &runs, hyperlinks: &hyperlinks, properties: next)
 
         case let strong as Strong:
             var next = properties
             next.bold = true
-            for child in strong.children {
-                try appendInline(from: child, into: &runs, hyperlinks: &hyperlinks, properties: next)
-            }
+            try appendInlineSequence(Array(strong.children), into: &runs, hyperlinks: &hyperlinks, properties: next)
 
         case let strikethrough as Strikethrough:
             var next = properties
             next.strikethrough = true
-            for child in strikethrough.children {
-                try appendInline(from: child, into: &runs, hyperlinks: &hyperlinks, properties: next)
-            }
+            try appendInlineSequence(Array(strikethrough.children), into: &runs, hyperlinks: &hyperlinks, properties: next)
 
         case let inlineCode as InlineCode:
             var next = properties
@@ -800,9 +792,53 @@ private struct MarkdownWordBuilder {
             runs.append(Run(text: stripped, properties: properties))
 
         default:
-            for child in markup.children {
-                try appendInline(from: child, into: &runs, hyperlinks: &hyperlinks, properties: properties)
+            try appendInlineSequence(Array(markup.children), into: &runs, hyperlinks: &hyperlinks, properties: properties)
+        }
+    }
+
+    /// Append a run of inline siblings, carrying `<sup>`/`<sub>` across them.
+    ///
+    /// swift-markdown parses `x<sup>2</sup>` as three flat siblings:
+    /// `Text("x")`, `InlineHTML("<sup>")`, `Text("2")`, `InlineHTML("</sup>")`.
+    /// A single node never sees both tags, so the vertical alignment has to be
+    /// tracked across the siblings: an opening tag sets it for the siblings
+    /// that follow, the matching closing tag restores the value the sequence
+    /// started with. Before this, every inline HTML tag was stripped and the
+    /// text landed in a plain run (macdoc#339). Other tags are still stripped.
+    private mutating func appendInlineSequence(
+        _ children: [Markup],
+        into runs: inout [Run],
+        hyperlinks: inout [Hyperlink],
+        properties: RunProperties
+    ) throws {
+        var active = properties
+        for child in children {
+            if let inlineHTML = child as? InlineHTML,
+               let alignment = verticalAlignTag(inlineHTML.rawHTML) {
+                switch alignment {
+                case .openSuperscript: active.verticalAlign = .superscript
+                case .openSubscript: active.verticalAlign = .subscript
+                case .close: active.verticalAlign = properties.verticalAlign
+                }
+                continue
             }
+            try appendInline(from: child, into: &runs, hyperlinks: &hyperlinks, properties: active)
+        }
+    }
+
+    private enum VerticalAlignTag {
+        case openSuperscript
+        case openSubscript
+        case close
+    }
+
+    /// `<sup>` / `</sup>` / `<sub>` / `</sub>`, any letter case, nothing else.
+    private func verticalAlignTag(_ rawHTML: String) -> VerticalAlignTag? {
+        switch rawHTML.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "<sup>": return .openSuperscript
+        case "<sub>": return .openSubscript
+        case "</sup>", "</sub>": return .close
+        default: return nil
         }
     }
 

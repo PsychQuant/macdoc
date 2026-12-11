@@ -18,7 +18,7 @@ macdoc#185／che-word-mcp#223 替 `create_document`、`open_document`、`execute
 
 **Word MCP Server** — Swift 原生 OOXML 操作，**248 個工具**（binary 4.10.0 `tools/list` 實測），支援 Dual-Mode 存取 + preserve-by-default round-trip fidelity + programmatic Track Changes 生成 + `document.xml` lossless round-trip。
 
-**Plugin shell v3.23.0 / Binary v3.23.0（歷史紀錄；目前版本見文末「版本」段）**（Plugin shell + Binary 同步）— closes [PsychQuant/che-word-mcp#177](https://github.com/PsychQuant/che-word-mcp/issues/177)，`get_tables` 修正截斷政策違規：舊版無條件截斷回傳（表格列/欄/文字皆砍到 3），不提供 `summarize` 參數、不揭露省略——違反本 repo `summarize: Bool` 反向預設慣例（v3.1.0 起 `truncateText()` 的既有紀律，見 [#1](https://github.com/PsychQuant/che-word-mcp/issues/1)/[#5](https://github.com/PsychQuant/che-word-mcp/issues/5)）。新版預設回傳全部列/欄/完整文字，header 標最大寬度並標示不齊列（`(ragged: min..max columns per row)`）；`summarize: true` 才截斷至 3/3，並揭露全部三種省略類型。同族缺口（`get_paragraphs`/`list_footnotes`/`list_endnotes`/`list_all_formatted_text`）另追蹤於 [#178](https://github.com/PsychQuant/che-word-mcp/issues/178)。
+**Plugin shell v3.23.0 / Binary v3.23.0（歷史紀錄；目前版本見下方「版本」段）**（Plugin shell + Binary 同步）— closes [PsychQuant/che-word-mcp#177](https://github.com/PsychQuant/che-word-mcp/issues/177)，`get_tables` 修正截斷政策違規：舊版無條件截斷回傳（表格列/欄/文字皆砍到 3），不提供 `summarize` 參數、不揭露省略——違反本 repo `summarize: Bool` 反向預設慣例（v3.1.0 起 `truncateText()` 的既有紀律，見 [#1](https://github.com/PsychQuant/che-word-mcp/issues/1)/[#5](https://github.com/PsychQuant/che-word-mcp/issues/5)）。新版預設回傳全部列/欄/完整文字，header 標最大寬度並標示不齊列（`(ragged: min..max columns per row)`）；`summarize: true` 才截斷至 3/3，並揭露全部三種省略類型。同族缺口（`get_paragraphs`/`list_footnotes`/`list_endnotes`/`list_all_formatted_text`）另追蹤於 [#178](https://github.com/PsychQuant/che-word-mcp/issues/178)。
 
 同時 bump `ooxml-swift` dep **v1.5.0 → v2.0.1**——major bump 源自合併上游 [PsychQuant/ooxml-swift#96](https://github.com/PsychQuant/ooxml-swift/pull/96)（完整 lossless round-trip pipeline，9 個 public API 移除）+ [#97](https://github.com/PsychQuant/ooxml-swift/pull/97)（table properties 跨 mutation 保存）；review 過程中另發現並修復兩個真實 regression：[ooxml-swift#84](https://github.com/PsychQuant/ooxml-swift/issues/84)（`sectPr` 的 `pgSz`/`pgMar`/`footerReference`/`docGrid` 未被 reader 解析，mutation 後靜默變成 US Letter 預設值、CJK 行格線關閉、頁尾連結消失）與 [ooxml-swift#104](https://github.com/PsychQuant/ooxml-swift/issues/104)（`appendParagraph` op-log 分支呼叫 `resyncBodyFromDocumentTree()` 只重建 `p`/`tbl` 型別，靜默丟棄 bookmark/rawBlockElement 等其餘 body children、既有 body index 全部位移——本 repo `Issue61V315PointReleaseTests` 的 4 個 fail 是唯一抓到這個 regression 的訊號，ooxml-swift 自己的測試套件在該次 merge 前後全綠）。**教訓：上游全綠 ≠ 下游可用**——四變體對照表（`tcBorders`/`tcMar`/`tblCellMar`/`tblLook`/`tblLayout` + `sectPr` 元素）方法論貫穿整條修復鏈，`ooxml-swift#101`/`#106` 另追蹤殘餘缺口。
 
@@ -28,7 +28,7 @@ macdoc#185／che-word-mcp#223 替 `create_document`、`open_document`、`execute
 
 ---
 
-**Plugin shell v3.20.2 / Binary v3.20.0（歷史紀錄；目前版本見文末「版本」段）**（#116 起解耦）— closes [PsychQuant/che-word-mcp#273](https://github.com/PsychQuant/che-word-mcp/issues/273) — 兩個新 MCP tools 暴露 [PsychQuant/ooxml-swift v0.24.0](https://github.com/PsychQuant/ooxml-swift/releases/tag/v0.24.0) 的 `spliceOMath` API 給 MCP callers，跨 document 拷貝 verbatim `<m:oMath>` XML 區塊。
+**Plugin shell v3.20.2 / Binary v3.20.0（歷史紀錄；目前版本見下方「版本」段）**（#116 起解耦）— closes [PsychQuant/che-word-mcp#273](https://github.com/PsychQuant/che-word-mcp/issues/273) — 兩個新 MCP tools 暴露 [PsychQuant/ooxml-swift v0.24.0](https://github.com/PsychQuant/ooxml-swift/releases/tag/v0.24.0) 的 `spliceOMath` API 給 MCP callers，跨 document 拷貝 verbatim `<m:oMath>` XML 區塊。
 
 - **`splice_omath_from_source`** — 單一 OMath splice，low-level。Source 用 `source_path`（Direct mode 唯讀）或 `source_doc_id`（Session mode）；target 必須是 session-mode `doc_id`。Position 支援 `atStart` / `atEnd` / `afterText` / `beforeText`（後兩者配合 `anchor` + 可選 `instance`）。`omath_index` 0-based、按 source-document order 跨 carrier 統一排序。`rpr_mode` 控制 source Run rPr 怎麼帶到 target Run（`full` 預設 verbatim / `omathOnly` 白名單 / `discard` 空 rPr）；`namespace_policy` 控制 prefix vs URI 處理（`lenient` 預設接受 `mml:` vs `m:` prefix mismatch / `strict` 任何 prefix 不同就 throw）。回傳 `Spliced 1 OMath block (...)` 或 structured error。
 - **`splice_paragraph_omath_from_source`** — paragraph-level batch convenience。把 source paragraph 內所有 OMath 按 source-document order splice 到 target paragraph 對應位置（內部用 ~10 chars source-text-context 自動推 anchor）。回傳 splice 數量或 `contextAnchorNotFound(omath_index, snippet)`（partial-success state 已留在 target）。
@@ -39,11 +39,11 @@ macdoc#185／che-word-mcp#223 替 `create_document`、`open_document`、`execute
 
 ---
 
-**v3.19.0（歷史紀錄；目前版本見文末「版本」段）**（Plugin shell + Binary 同步）— closes [PsychQuant/che-word-mcp#105](https://github.com/PsychQuant/che-word-mcp/issues/105) + [#106](https://github.com/PsychQuant/che-word-mcp/issues/106) + [#107](https://github.com/PsychQuant/che-word-mcp/issues/107)（`insert_equation` argument-contract hardening from #98 verify follow-up）。**#106 (P2)** — reject `components`+`latex` 同時呼叫，handler 在解析前回 structured error（之前 silent 用 components、丟 latex 而不警示）。**#107 (P2)** — reject 非 boolean `display_mode`（agent caller 傳 `"false"` string 等），之前 `args["display_mode"]?.boolValue` 回 nil → `?? true` fall-back，inline-intent 呼叫被路由成 display-mode。**#105 (P3)** — `paragraph_index` schema 拆 display-mode（`body.children` 索引）vs inline-mode（top-level paragraph ordinal）；新增 MCP-vs-lib `display_mode` 預設值差異說明（MCP 預設 `true` 對 agent 友好，lib 預設 `false`）；移除 unreachable `inlineModeRequiresParagraphIndex` defensive arm。6 NEW `Issue98InsertEquationLibBypassTests` 釘住 contract（2 runtime errors + 4 source-grep contract tests）。6-AI verify ensemble（5 Claude reviewers + Codex gpt-5.5 xhigh）：PASS with 0 blocking, 5 P2 follow-up, 6 P3 nits。6 follow-up issues opened：[#124](https://github.com/PsychQuant/che-word-mcp/issues/124) sibling fail-open（`paragraph_index` / `text_instance` / `into_table_cell.*` 同類 string-fail-open）/ [#125](https://github.com/PsychQuant/che-word-mcp/issues/125) JSON null vs absent semantics / [#126](https://github.com/PsychQuant/che-word-mcp/issues/126) runtime regression test for #105 with `[paragraph, table/SDT, paragraph]` fixture / [#127](https://github.com/PsychQuant/che-word-mcp/issues/127) `paragraphIndex!` force-unwrap → defensive guard / [#128](https://github.com/PsychQuant/che-word-mcp/issues/128) schema "anchor" phrasing 與 #71 anchor whitelist 對齊 / [#129](https://github.com/PsychQuant/che-word-mcp/issues/129) echo received value in arg-validation errors。Suite: 243 → 249 tests, 0 failures, 9 pre-existing skips。**Backward compatible** — only newly fail 在 caller 傳 `components`+`latex` 同時（之前 silent component-wins）或 string `display_mode`（之前 silent fail-open to true）—— 如果舊 caller 依賴這兩個 silent 行為，那個 call 本來就 buggy。
+**v3.19.0（歷史紀錄；目前版本見下方「版本」段）**（Plugin shell + Binary 同步）— closes [PsychQuant/che-word-mcp#105](https://github.com/PsychQuant/che-word-mcp/issues/105) + [#106](https://github.com/PsychQuant/che-word-mcp/issues/106) + [#107](https://github.com/PsychQuant/che-word-mcp/issues/107)（`insert_equation` argument-contract hardening from #98 verify follow-up）。**#106 (P2)** — reject `components`+`latex` 同時呼叫，handler 在解析前回 structured error（之前 silent 用 components、丟 latex 而不警示）。**#107 (P2)** — reject 非 boolean `display_mode`（agent caller 傳 `"false"` string 等），之前 `args["display_mode"]?.boolValue` 回 nil → `?? true` fall-back，inline-intent 呼叫被路由成 display-mode。**#105 (P3)** — `paragraph_index` schema 拆 display-mode（`body.children` 索引）vs inline-mode（top-level paragraph ordinal）；新增 MCP-vs-lib `display_mode` 預設值差異說明（MCP 預設 `true` 對 agent 友好，lib 預設 `false`）；移除 unreachable `inlineModeRequiresParagraphIndex` defensive arm。6 NEW `Issue98InsertEquationLibBypassTests` 釘住 contract（2 runtime errors + 4 source-grep contract tests）。6-AI verify ensemble（5 Claude reviewers + Codex gpt-5.5 xhigh）：PASS with 0 blocking, 5 P2 follow-up, 6 P3 nits。6 follow-up issues opened：[#124](https://github.com/PsychQuant/che-word-mcp/issues/124) sibling fail-open（`paragraph_index` / `text_instance` / `into_table_cell.*` 同類 string-fail-open）/ [#125](https://github.com/PsychQuant/che-word-mcp/issues/125) JSON null vs absent semantics / [#126](https://github.com/PsychQuant/che-word-mcp/issues/126) runtime regression test for #105 with `[paragraph, table/SDT, paragraph]` fixture / [#127](https://github.com/PsychQuant/che-word-mcp/issues/127) `paragraphIndex!` force-unwrap → defensive guard / [#128](https://github.com/PsychQuant/che-word-mcp/issues/128) schema "anchor" phrasing 與 #71 anchor whitelist 對齊 / [#129](https://github.com/PsychQuant/che-word-mcp/issues/129) echo received value in arg-validation errors。Suite: 243 → 249 tests, 0 failures, 9 pre-existing skips。**Backward compatible** — only newly fail 在 caller 傳 `components`+`latex` 同時（之前 silent component-wins）或 string `display_mode`（之前 silent fail-open to true）—— 如果舊 caller 依賴這兩個 silent 行為，那個 call 本來就 buggy。
 
 ---
 
-**v3.17.8（歷史紀錄；目前版本見文末「版本」段）**（Plugin shell + Binary 同步）— closes [PsychQuant/che-word-mcp#98](https://github.com/PsychQuant/che-word-mcp/issues/98)，`insert_equation` MCP handler 跨 3 commits 重構（`c96b5ec` v1 / `2daa987` v2 / `9049089` v3）。Pre-fix 三個 structural defects：(1) **silent-clamp** on out-of-range `paragraph_index`（handler 用 non-throwing `insertParagraph(_:at: Int)` overload，tool 回 success 但插錯位置）；(2) lib `#84`/`#91` 的 `InsertLocation` overload + `InsertLocationError.inlineModeRequiresParagraphIndex` / `.invalidParagraphIndex(Int)` structured errors **從未到達 MCP callers**（handler 自建 OMML 完全 bypass lib）；(3) inline mode（`display_mode: false`）總是建立 NEW `Paragraph(runs: [eqRun])` 而**不是** append OMML run 到既有段落。v1 嘗試委派 lib 但 Codex 6-AI verify 抓到 P1 regression：lib 的 overload 內部用 `@available(*, deprecated, ...)` `MathEquation` flat output（`Field.swift:301`）— `\frac{a}{b}` 被截斷成 `(a)/(b` AND 嵌套 `<w:p><w:p>` invalid OOXML。v2 unified handler — 兩條 path（`latex` + `components`）都用 `MathComponent.toOMML()` 建結構化 OMML；display mode 走 lib 的 throwing `insertParagraph(_:at: InsertLocation)`；inline mode handler-side append OMML run 到既有段落。v3 補回 `eqPara.properties.alignment = .center`（lib display-mode convention，Codex sanity check P2）。**BREAKING for inline mode callers**：pre-fix 插新段落 → post-fix append 到既有段落（matches lib `#84`/`#91` design）；migration 見下方 v3.17.8 區塊。7 NEW `Issue98InsertEquationLibBypassTests` 釘住 contract（5 RED→GREEN scenarios + 2 quality regression tests 含 `unzip -p document.xml` 驗 `<m:f>` 結構 + centering 存活 + deprecated `(a)/(b)` 不出現）。6-AI verify ensemble（5 Claude reviewers + Codex gpt-5.5 xhigh）抓到 v1 兩個 P1 regression；Codex sanity check 抓到 v2 centering P2。6 P2/P3 follow-ups filed [#105](https://github.com/PsychQuant/che-word-mcp/issues/105) [#106](https://github.com/PsychQuant/che-word-mcp/issues/106) [#107](https://github.com/PsychQuant/che-word-mcp/issues/107) [#108](https://github.com/PsychQuant/che-word-mcp/issues/108) [#109](https://github.com/PsychQuant/che-word-mcp/issues/109) [#110](https://github.com/PsychQuant/che-word-mcp/issues/110)。Tests: 236 → 243 passing, 0 failures, 9 pre-existing skips。Backward compatible **except inline-mode BREAKING (documented)**。
+**v3.17.8（歷史紀錄；目前版本見下方「版本」段）**（Plugin shell + Binary 同步）— closes [PsychQuant/che-word-mcp#98](https://github.com/PsychQuant/che-word-mcp/issues/98)，`insert_equation` MCP handler 跨 3 commits 重構（`c96b5ec` v1 / `2daa987` v2 / `9049089` v3）。Pre-fix 三個 structural defects：(1) **silent-clamp** on out-of-range `paragraph_index`（handler 用 non-throwing `insertParagraph(_:at: Int)` overload，tool 回 success 但插錯位置）；(2) lib `#84`/`#91` 的 `InsertLocation` overload + `InsertLocationError.inlineModeRequiresParagraphIndex` / `.invalidParagraphIndex(Int)` structured errors **從未到達 MCP callers**（handler 自建 OMML 完全 bypass lib）；(3) inline mode（`display_mode: false`）總是建立 NEW `Paragraph(runs: [eqRun])` 而**不是** append OMML run 到既有段落。v1 嘗試委派 lib 但 Codex 6-AI verify 抓到 P1 regression：lib 的 overload 內部用 `@available(*, deprecated, ...)` `MathEquation` flat output（`Field.swift:301`）— `\frac{a}{b}` 被截斷成 `(a)/(b` AND 嵌套 `<w:p><w:p>` invalid OOXML。v2 unified handler — 兩條 path（`latex` + `components`）都用 `MathComponent.toOMML()` 建結構化 OMML；display mode 走 lib 的 throwing `insertParagraph(_:at: InsertLocation)`；inline mode handler-side append OMML run 到既有段落。v3 補回 `eqPara.properties.alignment = .center`（lib display-mode convention，Codex sanity check P2）。**BREAKING for inline mode callers**：pre-fix 插新段落 → post-fix append 到既有段落（matches lib `#84`/`#91` design）；migration 見下方 v3.17.8 區塊。7 NEW `Issue98InsertEquationLibBypassTests` 釘住 contract（5 RED→GREEN scenarios + 2 quality regression tests 含 `unzip -p document.xml` 驗 `<m:f>` 結構 + centering 存活 + deprecated `(a)/(b)` 不出現）。6-AI verify ensemble（5 Claude reviewers + Codex gpt-5.5 xhigh）抓到 v1 兩個 P1 regression；Codex sanity check 抓到 v2 centering P2。6 P2/P3 follow-ups filed [#105](https://github.com/PsychQuant/che-word-mcp/issues/105) [#106](https://github.com/PsychQuant/che-word-mcp/issues/106) [#107](https://github.com/PsychQuant/che-word-mcp/issues/107) [#108](https://github.com/PsychQuant/che-word-mcp/issues/108) [#109](https://github.com/PsychQuant/che-word-mcp/issues/109) [#110](https://github.com/PsychQuant/che-word-mcp/issues/110)。Tests: 236 → 243 passing, 0 failures, 9 pre-existing skips。Backward compatible **except inline-mode BREAKING (documented)**。
 
 **v3.17.8 BREAKING migration guide**
 
@@ -65,7 +65,7 @@ Pre-fix 的 silent-clamp + 新段落行為是 **bug**，不是 backward-compat s
 
 ---
 
-**v3.17.7（歷史紀錄；目前版本見文末「版本」段）**（Plugin shell + Binary 同步）— bump `ooxml-swift` dep 0.21.10 → 0.21.11，closes 5-issue cluster [#99](https://github.com/PsychQuant/che-word-mcp/issues/99) + [#100](https://github.com/PsychQuant/che-word-mcp/issues/100) + [#101](https://github.com/PsychQuant/che-word-mcp/issues/101) + [#102](https://github.com/PsychQuant/che-word-mcp/issues/102) + [#103](https://github.com/PsychQuant/che-word-mcp/issues/103). **Bilateral mirror coverage** for direct-child OMML at 4 wrapper positions（`<w:p>` direct child for Pandoc display math / `<w:hyperlink>` direct child / `<mc:Fallback>` direct child / nested wrapper combos）+ 2 NEW library-wide spec capabilities（`ooxml-paragraph-text-mirror` + `ooxml-library-design-principles`）。Pre-fix `Paragraph.flattenedDisplayText` AND `Document.replaceInParagraphSurfaces` 共享 symmetric blind spot：direct-child `<m:oMath>`/`<m:oMathPara>`（沒有 `<w:r>` wrapper）silently dropped → 對含 display math 的 paragraph anchor lookup silently 0-matched。讀側：`flattenedDisplayText` 走訪 4 wrapper positions 的 direct-child OMML，source XML position 排序。寫側：NEW 公開 API `WordDocument.replaceTextWithBoundaryDetection` 回 `ReplaceResult` enum（`.replaced(count:)` / `.refusedDueToOMMLBoundary(occurrences:)` / `.mixed(...)`），cross-OMML mutation 拒絕並回傳 informative `Occurrence(matchSpan:, ommlSpans:)`。Mirror invariant — **asymmetric by design**：reads include OMML visibleText（anchor lookup universe extends to math），writes treat OMML as opaque structural units（refuse cross-OMML mutation rather than silently delete equations）。Principle-driven（`ooxml-library-design-principles` spec）：**Correctness primacy** + **Human-like operations** as foundational normative invariants for all `ooxml-swift` mutators。Decision 4 raw passthrough preserved — round-trip fidelity unaffected。Tests: 236 passing che-word-mcp / 813→829 ooxml-swift (+16 in `Issue99FlattenReplaceOMMLBilateralTests`)。Backward compatible — strict superset of pre-fix behavior。
+**v3.17.7（歷史紀錄；目前版本見下方「版本」段）**（Plugin shell + Binary 同步）— bump `ooxml-swift` dep 0.21.10 → 0.21.11，closes 5-issue cluster [#99](https://github.com/PsychQuant/che-word-mcp/issues/99) + [#100](https://github.com/PsychQuant/che-word-mcp/issues/100) + [#101](https://github.com/PsychQuant/che-word-mcp/issues/101) + [#102](https://github.com/PsychQuant/che-word-mcp/issues/102) + [#103](https://github.com/PsychQuant/che-word-mcp/issues/103). **Bilateral mirror coverage** for direct-child OMML at 4 wrapper positions（`<w:p>` direct child for Pandoc display math / `<w:hyperlink>` direct child / `<mc:Fallback>` direct child / nested wrapper combos）+ 2 NEW library-wide spec capabilities（`ooxml-paragraph-text-mirror` + `ooxml-library-design-principles`）。Pre-fix `Paragraph.flattenedDisplayText` AND `Document.replaceInParagraphSurfaces` 共享 symmetric blind spot：direct-child `<m:oMath>`/`<m:oMathPara>`（沒有 `<w:r>` wrapper）silently dropped → 對含 display math 的 paragraph anchor lookup silently 0-matched。讀側：`flattenedDisplayText` 走訪 4 wrapper positions 的 direct-child OMML，source XML position 排序。寫側：NEW 公開 API `WordDocument.replaceTextWithBoundaryDetection` 回 `ReplaceResult` enum（`.replaced(count:)` / `.refusedDueToOMMLBoundary(occurrences:)` / `.mixed(...)`），cross-OMML mutation 拒絕並回傳 informative `Occurrence(matchSpan:, ommlSpans:)`。Mirror invariant — **asymmetric by design**：reads include OMML visibleText（anchor lookup universe extends to math），writes treat OMML as opaque structural units（refuse cross-OMML mutation rather than silently delete equations）。Principle-driven（`ooxml-library-design-principles` spec）：**Correctness primacy** + **Human-like operations** as foundational normative invariants for all `ooxml-swift` mutators。Decision 4 raw passthrough preserved — round-trip fidelity unaffected。Tests: 236 passing che-word-mcp / 813→829 ooxml-swift (+16 in `Issue99FlattenReplaceOMMLBilateralTests`)。Backward compatible — strict superset of pre-fix behavior。
 
 **v3.17.7 bump `ooxml-swift` dep v0.21.10 → v0.21.11** — Bilateral mirror coverage for direct-child OMML（5-issue cluster #99-#103, Spectra change `flatten-replace-omml-bilateral-coverage`）。Pure transitive, no MCP source changes:
 
@@ -76,7 +76,7 @@ Pre-fix 的 silent-clamp + 新段落行為是 **bug**，不是 backward-compat s
 
 ---
 
-**v3.17.6（歷史紀錄；目前版本見文末「版本」段）**（Plugin shell + Binary 同步）— bump `ooxml-swift` dep 0.21.9 → 0.21.10，closes [PsychQuant/che-word-mcp#271](https://github.com/PsychQuant/che-word-mcp/issues/271). **Form-level** FieldParser canonical 5-run fldChar fix（orthogonal to v3.17.5 的 #94 **container-level** fix — 兩者解 independent walker dimensions）。Pre-fix `update_all_fields` 在 docs containing valid SEQ paragraphs at body top level when fldChar block emitted in canonical 5-run form（每個 `<w:fldChar>` / `<w:instrText>` / `<w:t>` 各在獨立 `<w:r>` sibling — DocxReader 後 / native Word emission）回 silent no-op (`"no SEQ fields found"`)。兩個 ooxml-swift commits land via dep bump：`a579d68` FieldParser two-phase parse（Phase-1 baked + Phase-2 `parseFiveRunSpan` state machine probing both `Run.rawXML` and `Run.rawElements`）+ `2e3096f` P1 sub-fix surfaced by 6-AI verify (Logic + Devil's Advocate runtime test): canonical-branch `Run.text` rewrite was silently overridden by `Run.toXML()` rawXML short-circuit; new `rewriteCanonicalCachedText` helper splices new value into embedded `<w:t>` while preserving `<w:rPr>` + `xml:space="preserve"`. **MCP impact**: `update_all_fields` now finds SEQ in canonical 5-run form (post-roundtrip / native Word emission); `list_captions` benefits transitively. Verified 6-AI ensemble (4 PASS / 2 WARN / 0 BLOCK)。5 P3 follow-ups filed in ooxml-swift（#29 SEQ Table coverage / #30 multi-paragraph counter / #31 multi-SEQ same paragraph / #32 DoS hardening / #33 discriminator invariant）。Tests: 236 passing che-word-mcp / 809→813 ooxml-swift (+4 sub-tests in `Issue104FieldParserCanonicalFormTests`)。Backward compatible — strict superset of pre-fix behavior。
+**v3.17.6（歷史紀錄；目前版本見下方「版本」段）**（Plugin shell + Binary 同步）— bump `ooxml-swift` dep 0.21.9 → 0.21.10，closes [PsychQuant/che-word-mcp#271](https://github.com/PsychQuant/che-word-mcp/issues/271). **Form-level** FieldParser canonical 5-run fldChar fix（orthogonal to v3.17.5 的 #94 **container-level** fix — 兩者解 independent walker dimensions）。Pre-fix `update_all_fields` 在 docs containing valid SEQ paragraphs at body top level when fldChar block emitted in canonical 5-run form（每個 `<w:fldChar>` / `<w:instrText>` / `<w:t>` 各在獨立 `<w:r>` sibling — DocxReader 後 / native Word emission）回 silent no-op (`"no SEQ fields found"`)。兩個 ooxml-swift commits land via dep bump：`a579d68` FieldParser two-phase parse（Phase-1 baked + Phase-2 `parseFiveRunSpan` state machine probing both `Run.rawXML` and `Run.rawElements`）+ `2e3096f` P1 sub-fix surfaced by 6-AI verify (Logic + Devil's Advocate runtime test): canonical-branch `Run.text` rewrite was silently overridden by `Run.toXML()` rawXML short-circuit; new `rewriteCanonicalCachedText` helper splices new value into embedded `<w:t>` while preserving `<w:rPr>` + `xml:space="preserve"`. **MCP impact**: `update_all_fields` now finds SEQ in canonical 5-run form (post-roundtrip / native Word emission); `list_captions` benefits transitively. Verified 6-AI ensemble (4 PASS / 2 WARN / 0 BLOCK)。5 P3 follow-ups filed in ooxml-swift（#29 SEQ Table coverage / #30 multi-paragraph counter / #31 multi-SEQ same paragraph / #32 DoS hardening / #33 discriminator invariant）。Tests: 236 passing che-word-mcp / 809→813 ooxml-swift (+4 sub-tests in `Issue104FieldParserCanonicalFormTests`)。Backward compatible — strict superset of pre-fix behavior。
 
 **v3.17.6 bump `ooxml-swift` dep v0.21.9 → v0.21.10** — Form-level FieldParser fix closing [PsychQuant/che-word-mcp#271](https://github.com/PsychQuant/che-word-mcp/issues/271). Pure transitive, no MCP source changes:
 
@@ -157,7 +157,7 @@ ooxml-swift suite 720 → 722（0 fail）。che-word-mcp suite 不變（pure tra
 
 ---
 
-Office.js OOXML Roadmap **P0 100% 完成**（Umbrella issue [#43](https://github.com/PsychQuant/che-word-mcp/issues/43)）。Latest milestones：v3.17.4 — bump ooxml-swift dep to v0.21.8（paired #91 insertEquation inline-mode error semantics + #92 flattenedDisplayText OMML wrapper coverage, both lib-only post-#85 verify follow-ups）；v3.17.3 — bump ooxml-swift dep to v0.21.7（exposes public anchor lookup API for external Swift SPM consumers, [che-word-mcp#86](https://github.com/PsychQuant/che-word-mcp/issues/86)）；v3.17.2 — bump ooxml-swift dep to v0.21.6（4-version transitive bump pulling in XML hardening + roundtrip loud-fail + insertEquation InsertLocation overload + mutation surface fix from ooxml-swift#5/#6/#7）；v3.17.1 — bump ooxml-swift dep to v0.21.2（pPr regression-guard hardening from ooxml-swift#4/#13/#16）；v3.17.0 — `wrap_caption_seq` MCP tool（[#62](https://github.com/PsychQuant/che-word-mcp/issues/62)，rescues docs pasted from external sources so `insert_table_of_figures` / `insert_table_of_tables` produce populated TOFs）；v3.16.0 — Bundle B anchor DX consistency（[#70](https://github.com/PsychQuant/che-word-mcp/issues/70) [#71](https://github.com/PsychQuant/che-word-mcp/issues/71) [#72](https://github.com/PsychQuant/che-word-mcp/issues/72)，BREAKING input-validation：conflicting anchors + `text_instance ≤ 0` 改 structured error）。**Architectural extension of 'if not typed, preserve as raw' principle** — 從 sub-stack A (#58 BodyChild) → B (#59 WhitespaceOverlay) → C (#60 RunProperties) → D (#65 ParagraphProperties.markRunProperties) → **E (#66 paragraph w14:* attrs)** 完整覆蓋 paragraph + run scope。
+Office.js OOXML Roadmap **P0 100% 完成**（Umbrella issue [#43](https://github.com/PsychQuant/che-word-mcp/issues/43)）。v3.17.x 時期的 milestones（歷史紀錄；目前版本見下方「版本」段）：v3.17.4 — bump ooxml-swift dep to v0.21.8（paired #91 insertEquation inline-mode error semantics + #92 flattenedDisplayText OMML wrapper coverage, both lib-only post-#85 verify follow-ups）；v3.17.3 — bump ooxml-swift dep to v0.21.7（exposes public anchor lookup API for external Swift SPM consumers, [che-word-mcp#86](https://github.com/PsychQuant/che-word-mcp/issues/86)）；v3.17.2 — bump ooxml-swift dep to v0.21.6（4-version transitive bump pulling in XML hardening + roundtrip loud-fail + insertEquation InsertLocation overload + mutation surface fix from ooxml-swift#5/#6/#7）；v3.17.1 — bump ooxml-swift dep to v0.21.2（pPr regression-guard hardening from ooxml-swift#4/#13/#16）；v3.17.0 — `wrap_caption_seq` MCP tool（[#62](https://github.com/PsychQuant/che-word-mcp/issues/62)，rescues docs pasted from external sources so `insert_table_of_figures` / `insert_table_of_tables` produce populated TOFs）；v3.16.0 — Bundle B anchor DX consistency（[#70](https://github.com/PsychQuant/che-word-mcp/issues/70) [#71](https://github.com/PsychQuant/che-word-mcp/issues/71) [#72](https://github.com/PsychQuant/che-word-mcp/issues/72)，BREAKING input-validation：conflicting anchors + `text_instance ≤ 0` 改 structured error）。**Architectural extension of 'if not typed, preserve as raw' principle** — 從 sub-stack A (#58 BodyChild) → B (#59 WhitespaceOverlay) → C (#60 RunProperties) → D (#65 ParagraphProperties.markRunProperties) → **E (#66 paragraph w14:* attrs)** 完整覆蓋 paragraph + run scope。
 
 **前次 milestones**：
 
@@ -206,6 +206,18 @@ close_document:   { "doc_id": "mydoc" }
 
 v3.0.0+ session state 追蹤：dirty tracking、autosave、`finalize_document`、disk drift 偵測。
 
+### 帶 `source_path` 的工具分三類
+
+binary 4.10.0 有 38 個工具帶 `source_path` 參數，用法不同：
+
+- **唯讀直接存取（33 個）**：`source_path` 與 `doc_id` 擇一，讀磁碟上的檔案、不改任何東西。
+- **file-to-file（3 個）**：`classify_form`、`apply_form`、`export_script` 只吃 `source_path`（`apply_form`、`export_script` 另寫到 `output_path`），不用 `doc_id`。它們讀的是磁碟上的檔案，session 裡還沒存檔的編輯看不到，要先 `save_document`。
+- **需要 session、另以 `source_path` 指來源（2 個）**：`splice_omath_from_source`、`splice_paragraph_omath_from_source` 的目標文件仍要 `doc_id`；`source_path` 只是拼接來源（也可改用 `source_doc_id`）。
+
+完整清單見下方「Direct Mode 支援的工具」。
+
+不帶 `doc_id` 的工具有 11 個：`list_open_documents`、`get_text`、`get_document_text`、`export_markdown`、`export_script`、`get_script_coverage`、`compare_documents`、`compare_documents_markdown`、`execute_script`、`classify_form`、`apply_form`。其餘工具都要 `doc_id`（唯讀直接存取的 33 個可改帶 `source_path`）。
+
 binary 4.0.6+（4.0.10 定型）：存檔前 **image-consistency gate**——會寫出本 session 新產生的孤兒 image relationship 時回 `E_IMAGE_CONSISTENCY` 拒絕（`allow_orphan_images: true` 放行；autosave / shutdown flush / 顯式 path 的 checkpoint 同樣過 gate）。細節見 CLAUDE.md「Save-time image-consistency gate」。
 
 ## Round-trip Fidelity（v3.5.0 true byte-preservation）
@@ -242,12 +254,36 @@ get_revisions / accept_revision / reject_revision / accept_all_revisions / rejec
 
 ## Direct Mode 支援的工具
 
+以 binary 4.10.0 為準，共 38 個工具帶 `source_path`，分三類。
+
+### 唯讀直接存取（33 個，`source_path` 或 `doc_id` 擇一）
+
 | 類別 | 工具 |
 |------|------|
-| 讀取內容 | `get_text`, `get_document_text`, `get_paragraphs`, `get_document_info`, `search_text` |
-| 列出元素 | `list_images`, `list_styles`, `get_tables`, `list_comments`, `list_hyperlinks`, `list_bookmarks`, `list_footnotes`, `list_endnotes`, `get_revisions`, `list_content_controls` |
+| 讀取內容 | `get_text`, `get_document_text`, `get_paragraphs`, `get_document_info`, `search_text`, `search_text_batch`, `estimate_paragraph_for_page`, `find_inline_math_gaps` |
+| 列出元素 | `list_images`, `list_styles`, `get_tables`, `get_cell_paragraphs`, `list_comments`, `find_unresolved_comments`, `list_hyperlinks`, `list_bookmarks`, `list_footnotes`, `list_endnotes`, `get_revisions`, `list_content_controls`, `get_content_control`, `list_custom_xml_parts`, `list_numbering_definitions` |
+| 樣式與區段 | `get_style_inheritance_chain`, `get_all_sections`, `get_section_header_map` |
 | 屬性 | `get_document_properties`, `get_section_properties`, `get_word_count_by_section` |
-| 匯出 | `export_markdown` |
+| 匯出與報告 | `export_markdown`, `export_revision_summary_markdown`, `export_comment_threads_markdown`, `get_script_coverage` |
+
+`get_text`、`get_document_text`、`export_markdown`、`get_script_coverage` 不帶 `doc_id`，只能用 `source_path`。
+
+### file-to-file（3 個，只吃 `source_path`，不用 `doc_id`）
+
+| 工具 | 讀 | 寫 |
+|------|----|----|
+| `classify_form` | `source_path` | 不寫檔，回傳段落清單 |
+| `apply_form` | `source_path` | `output_path`（新的 .docx） |
+| `export_script` | `source_path` | `output_path`（.mdocx.swift 腳本） |
+
+三者都讀磁碟上的檔案，session 裡還沒存檔的編輯看不到，要先 `save_document`。
+
+### 需要 session、另以 `source_path` 指來源（2 個）
+
+| 工具 | 說明 |
+|------|------|
+| `splice_omath_from_source` | 目標段落在 `doc_id` 的文件裡；`source_path`（或 `source_doc_id`）是 OMath 的來源文件 |
+| `splice_paragraph_omath_from_source` | 同上，整段的 OMath 一次拼接 |
 
 ## 工具總覽
 
@@ -259,7 +295,8 @@ get_revisions / accept_revision / reject_revision / accept_all_revisions / rejec
 
 ### 內容操作
 
-- `get_text` ⚡, `get_document_text` ⚡, `get_paragraphs` ⚡, `search_text` ⚡, `search_text_batch`
+- `get_text` ⚡, `get_document_text` ⚡, `get_paragraphs` ⚡, `search_text` ⚡, `search_text_batch` ⚡
+- `estimate_paragraph_for_page` ⚡ — 估算 Word 第 N 頁大約落在哪些段落索引（OOXML 不存頁面邊界，是啟發式估計）
 - `insert_paragraph`, `update_paragraph`, `delete_paragraph`
 - `replace_text`, `replace_text_batch`, `insert_text`
 
@@ -272,19 +309,19 @@ get_revisions / accept_revision / reject_revision / accept_all_revisions / rejec
 ### 樣式管理（v3.10.0+ 強化，#48）
 
 - `list_styles` ⚡, `apply_style`, `create_style`, `update_style`, `delete_style`
-- v3.10.0 新增：`get_style_inheritance_chain`（含 cycle detection）, `link_styles`（`<w:link>` 段落+字元 pair）, `set_latent_styles`, `add_style_name_alias`（BCP 47 多語）
+- v3.10.0 新增：`get_style_inheritance_chain` ⚡（含 cycle detection）, `link_styles`（`<w:link>` 段落+字元 pair）, `set_latent_styles`, `add_style_name_alias`（BCP 47 多語）
 - `create_style` / `update_style` 新增 6 個 args：`based_on`, `linked_style_id`, `next_style_id`, `q_format`, `hidden`, `semi_hidden`
 
 ### Numbering / 編號清單（v3.10.0+ 完整補完，#46）
 
 - 入門：`insert_bullet_list`, `insert_numbered_list`, `set_list_level`, `set_outline_level`
-- 定義管理（v3.10.0 新增 8 個）：`list_numbering_definitions`, `get_numbering_definition`, `create_numbering_definition`（max 9 levels）, `override_numbering_level`, `assign_numbering_to_paragraph`, `continue_list`, `start_new_list`, `gc_orphan_numbering`
+- 定義管理（v3.10.0 新增 8 個）：`list_numbering_definitions` ⚡, `get_numbering_definition`, `create_numbering_definition`（max 9 levels）, `override_numbering_level`, `assign_numbering_to_paragraph`, `continue_list`, `start_new_list`, `gc_orphan_numbering`
 
 ### 區段 / 頁面設定（v3.10.0+ 強化，#47）
 
 - 基礎：`set_page_size`, `set_page_margins`, `set_page_orientation`, `set_page_borders`, `set_columns`, `set_line_numbers`, `set_text_direction`
 - 區段斷點：`insert_page_break`, `insert_section_break`, `insert_continuous_section_break`, `insert_column_break`
-- v3.10.0 新增 7 個：`set_line_numbers_for_section`（legal docs `<w:lnNumType>`）, `set_section_vertical_alignment`（封面置中）, `set_page_number_format`（羅馬數字等）, `set_section_break_type`, `set_title_page_distinct`, `set_section_header_footer_references`, `get_all_sections`
+- v3.10.0 新增 7 個：`set_line_numbers_for_section`（legal docs `<w:lnNumType>`）, `set_section_vertical_alignment`（封面置中）, `set_page_number_format`（羅馬數字等）, `set_section_break_type`, `set_title_page_distinct`, `set_section_header_footer_references`, `get_all_sections` ⚡
 
 ### 表格（v3.11.0+ 強化，#49）
 
@@ -299,6 +336,7 @@ get_revisions / accept_revision / reject_revision / accept_all_revisions / rejec
 
 - 基礎：`insert_hyperlink`, `update_hyperlink`, `delete_hyperlink`, `list_hyperlinks` ⚡
 - 內部連結：`insert_internal_link`, `insert_cross_reference`
+- 書籤：`insert_bookmark`, `delete_bookmark`, `list_bookmarks` ⚡
 - v3.11.0 新增 3 個 typed：`insert_url_hyperlink`（外部 URL + tooltip + history flag），`insert_bookmark_hyperlink`（`w:anchor`，無 rId），`insert_email_hyperlink`（`mailto:` + URL-encoded subject）— 三者自動建 Hyperlink character style
 
 ### 頁首頁尾 + 浮水印（v3.3.0+ → v3.11.0+ 強化，#51）
@@ -306,13 +344,13 @@ get_revisions / accept_revision / reject_revision / accept_all_revisions / rejec
 - 寫入：`add_header`, `update_header`, `add_footer`, `update_footer`, `insert_page_number`
 - 列舉與讀取：`list_headers`, `get_header`, `list_footers`, `get_footer`
 - 刪除：`delete_header`, `delete_footer`
-- v3.11.0 新增 4 個：`enable_even_odd_headers`（`<w:evenAndOddHeaders/>`），`link_section_header_to_previous` / `unlink_section_header_from_previous`（Word-compat clone），`get_section_header_map`
+- v3.11.0 新增 4 個：`enable_even_odd_headers`（`<w:evenAndOddHeaders/>`），`link_section_header_to_previous` / `unlink_section_header_from_previous`（Word-compat clone），`get_section_header_map` ⚡
 - 浮水印（只有讀取）：`list_watermarks`, `get_watermark`。寫入工具 `insert_watermark`、`insert_image_watermark`、`remove_watermark` 目前未實作，呼叫會回 `isError`（PsychQuant/che-word-mcp#208）
 
 ### Content Controls / SDT（v3.9.0+ 完整 read/write，#44）
 
 - 寫入：`insert_content_control`（12 type discrimination：richText / plainText / picture / date / dropDownList / comboBox / checkBox / bibliography / citation / group / repeatingSection / repeatingSectionItem）
-- 讀取：`list_content_controls` ⚡（flat 或 nested tree mode），`get_content_control`（by id / tag / alias，回 metadata + `<w:sdtContent>` XML）
+- 讀取：`list_content_controls` ⚡（flat 或 nested tree mode），`get_content_control` ⚡（by id / tag / alias，回 metadata + `<w:sdtContent>` XML）
 - 修改：`update_content_control_text`（preserves `<w:sdtPr>` byte-identical），`replace_content_control_content`（whitelist validation，拒絕含 `<w:sdt>` / `<w:body>` / `<w:sectPr>` 的 input）
 - 刪除：`delete_content_control`（`keep_content: true` 預設 unwrap children）
 - Repeating sections：`insert_repeating_section`, `list_repeating_section_items`, `update_repeating_section_item`
@@ -336,16 +374,17 @@ get_revisions / accept_revision / reject_revision / accept_all_revisions / rejec
 
 - `insert_equation` — 透過 [`latex-math-swift`](https://github.com/PsychQuant/latex-math-swift)：`\frac`, `\sqrt`, `\hat`/`\bar`/`\tilde`, `\left/\right`, `\sum`/`\int`/`\prod`（with bounds），`\ln`/`\sin`/`\cos`/`\tan`/`\log`/`\exp`/`\max`/`\min`/`\det`，`\sup`/`\inf`/`\lim`，`\text{}`，全部希臘字母（含 `\varepsilon` 變體）+ 常用運算子
 - `list_equations`, `get_equation`, `update_equation`, `delete_equation`
+- `find_inline_math_gaps` ⚡ — 找段落裡疑似少了 inline 數學符號的連續空白
 - `splice_omath_from_source`, `splice_paragraph_omath_from_source` — 跨 doc verbatim copy `<m:oMath>` XML（v3.20.0+，#160；wraps ooxml-swift v0.24.0 `spliceOMath` API）
 
 ### 匯出
 
-- `export_text`, `export_markdown` ⚡, `export_revision_summary_markdown`, `export_comment_threads_markdown`
+- `export_text`, `export_markdown` ⚡, `export_revision_summary_markdown` ⚡, `export_comment_threads_markdown` ⚡
 
 ### 註解（v3.4.0+ thread 管理）
 
-- 寫入：`insert_comment`, `update_comment`, `delete_comment`, `reply_to_comment`, `resolve_comment`
-- 讀取：`list_comments` ⚡
+- 寫入：`insert_comment`, `update_comment`, `delete_comment`, `reply_to_comment`, `add_comment_reply`, `resolve_comment`, `bulk_resolve_comments`
+- 讀取：`list_comments` ⚡, `find_unresolved_comments` ⚡
 - Thread 管理：`list_comment_threads`, `get_comment_thread`, `sync_extended_comments`
 
 ### People / Comment Authors（v3.4.0+，v3.5.0 dual identity #34）
@@ -378,11 +417,12 @@ get_revisions / accept_revision / reject_revision / accept_all_revisions / rejec
 - `insert_caption`, `list_captions`, `get_caption`, `update_caption`, `delete_caption`（v3.1.0+）
 - `insert_table_of_figures`, `insert_index`, `insert_index_entry`, `insert_toc`
 - `update_all_fields`（v3.1.0+，#19）— F9 等價，全文 SEQ 重算
+- `wrap_caption_seq`（v3.17.0+）— 把內文裡純文字的圖表編號批次包成 SEQ 欄位
 - `insert_cross_reference`
 
 ### Custom XML / Web Settings
 
-- `list_custom_xml_parts`（v3.9.0+ stub，real impl 待 Change B）
+- `list_custom_xml_parts` ⚡（v3.9.0+ stub，real impl 待 Change B）
 - `get_web_settings`, `update_web_settings`（v3.4.0+，#31）— `relyOnVML` / `optimizeForBrowser` / `allowPNG` / `doNotSaveAsSingleFile`
 
 ### 屬性與保護
@@ -408,10 +448,22 @@ get_revisions / accept_revision / reject_revision / accept_all_revisions / rejec
 
 與 `macdoc word form classify`／`apply` 用同一個函式庫（ooxml-swift 的 `DocxForm`）。兩個工具都直接讀寫磁碟上的檔案、不用 `doc_id`：session 裡還沒存檔的編輯看不到，要先 `save_document`。
 
-- `classify_form`：讀 `source_path`，列出帶 `w14:paraId` 的段落與類型（`list-checkbox`、`checkbox-line`、`table-field`、`body`）；`include_grid: true` 時附上表格內段落的格線位置
-- `apply_form`：讀 `source_path`、寫到 `output_path`，以 `classify_form` 列出的 paraId 點名要整理的段落（`fields`、`table_defaults`、`tick_list`、`insertions`、`removals`、`removed_tables`、`truncate_from`、`checkbox_font`）；`output_path` 已存在時要帶 `overwrite`
+- `classify_form` 📄：讀 `source_path`，列出帶 `w14:paraId` 的段落與類型（`list-checkbox`、`checkbox-line`、`table-field`、`body`）；`include_grid: true` 時附上表格內段落的格線位置
+- `apply_form` 📄：讀 `source_path`、寫到 `output_path`。
+  - 以 `classify_form` 列出的 paraId 點名要整理的段落：`fields`、`table_defaults`、`tick_list`、`insertions`、`removals`、`removed_tables`、`truncate_from`
+  - 不點名 paraId 的選項：`checkbox_font` 改本文所有方框字元的字型；`field_size` 設填寫欄的字級，只能搭配 `fields` 或 `table_defaults`
+  - `output_path` 已存在時要帶 `overwrite`。`output_path` 與 `source_path` 是同一個檔案且帶 `overwrite` 時，會取代原檔
 
-⚡ = 支援 Direct Mode
+### 腳本管線
+
+與 `macdoc word reverse`／`render` 同一條 transcoder code path。
+
+- `export_script` 📄：讀 `source_path`，把 .docx 寫成 `.mdocx.swift` 重建腳本到 `output_path`
+- `get_script_coverage` ⚡：每個 XML part 走 DSL 還是 raw、位元組數與 DSL 比例（只吃 `source_path`）
+- `execute_script`：執行 `.mdocx.swift` 腳本產生 .docx，可選與參考檔做 byte-equal 驗證
+
+⚡ = 可用 `source_path` 唯讀直接存取（免 `open_document`）
+📄 = file-to-file：只吃 `source_path`、不用 `doc_id`，讀磁碟上的檔案
 
 ## 技術細節
 

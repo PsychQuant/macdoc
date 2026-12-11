@@ -409,4 +409,35 @@ final class APAStylerTests: XCTestCase {
         // Documented lenient recovery: an unclosed brace keeps the rest as one name.
         XCTAssertEqual(parseNameList("{Unclosed and Doe, Jane").count, 1)
     }
+
+    // MARK: - Hyphenated initials keep the author's capitalization (macdoc#247)
+
+    func testHyphenatedInitialsKeepEachSegmentsCase() {
+        XCTAssertEqual(formatInitials("Xiao-ming"), "X.-m.", "APA 7: retain the author's preferred capitalization")
+        XCTAssertEqual(formatInitials("Mei-Hua"), "M.-H.")
+        XCTAssertEqual(formatInitials("Hau-Hung"), "H.-H.")
+        XCTAssertEqual(formatInitials("Sarah Michelle"), "S. M.", "non-hyphenated names are unchanged")
+
+        let entry = makeEntry(type: "ARTICLE", fields: [
+            "AUTHOR": "Wang, Xiao-ming and Lin, Mei-Hua",
+            "TITLE": "T", "JOURNALTITLE": "J", "DATE": "2020",
+        ])
+        guard case .article(let a) = APAStyler.style(entry) else { XCTFail("Expected .article"); return }
+        XCTAssertEqual(a.authors, "Wang, X.-m., & Lin, M.-H.")
+    }
+
+    // MARK: - TeX quote ligatures (macdoc#248)
+
+    func testTeXQuoteLigaturesBecomeTypographicQuotes() {
+        XCTAssertEqual(decodeLaTeX("Belief in ``effort does not help''"), "Belief in \u{201C}effort does not help\u{201D}")
+        XCTAssertEqual(decodeLaTeX("children's"), "children's", "a single quote is left as written")
+        XCTAssertEqual(decodeLaTeX("Cram\\'{e}r ``x''"), "Cramér \u{201C}x\u{201D}", "accents and ligatures in one string")
+
+        let entry = makeEntry(type: "ARTICLE", fields: [
+            "AUTHOR": "Doe, Jane", "TITLE": "Belief in ``Effort Does Not Help''",
+            "JOURNALTITLE": "J", "DATE": "2020",
+        ])
+        guard case .article(let a) = APAStyler.style(entry) else { XCTFail("Expected .article"); return }
+        XCTAssertEqual(a.title, "Belief in \u{201C}effort does not help\u{201D}")
+    }
 }

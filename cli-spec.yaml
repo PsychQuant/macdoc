@@ -73,7 +73,7 @@ commands:
         help: "Include YAML frontmatter metadata"
       - names: ["--html-extensions"]
         required: false
-        help: "Preserve <u>/<sup>/<sub>/<mark> as raw HTML in Markdown"
+        help: "Preserve <u>/<sup>/<sub>/<mark> as raw HTML in Markdown (HTML to Markdown only; Markdown to DOCX turns <sup>/<sub> into superscript/subscript without it)"
     project:
       status: active
       notes:

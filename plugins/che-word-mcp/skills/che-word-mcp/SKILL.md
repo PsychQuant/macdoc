@@ -1,20 +1,29 @@
 ---
 name: che-word-mcp
-description: Use when working with Microsoft Word (.docx) documents — reading content, creating new documents, modifying text/formatting/structure, working with tables/images/comments/track-changes/SDT/sections/styles/headers/hyperlinks. Swift-native OOXML server, 242 tools, no Word install required.
+description: Use when working with Microsoft Word (.docx) documents — reading content, creating new documents, modifying text/formatting/structure, working with tables/images/comments/track-changes/SDT/sections/styles/headers/hyperlinks. Swift-native OOXML server, 248 tools, no Word install required.
 ---
 
 # che-word-mcp
 
-A Swift-native MCP server for Microsoft Word (.docx) document manipulation. **242 tools** for reading, writing, and modifying Word documents without requiring Microsoft Word installation. Built on `ooxml-swift` v0.24.0.
+A Swift-native MCP server for Microsoft Word (.docx) document manipulation. **248 tools** (binary 4.10.0 `tools/list`) for reading, writing, and modifying Word documents without requiring Microsoft Word installation. Built on `ooxml-swift` (version per the binary repo's `Package.swift`).
 
-Office.js OOXML Roadmap P0 = **100% complete** ([PsychQuant/che-word-mcp#43](https://github.com/PsychQuant/che-word-mcp/issues/43)). Binary v3.20.0（242 tools）；programmatic Track Changes 自 v3.12.0 起提供。
+Office.js OOXML Roadmap P0 = **100% complete** ([PsychQuant/che-word-mcp#43](https://github.com/PsychQuant/che-word-mcp/issues/43)). Binary 4.10.0（248 tools，`tools/list` 實測）；programmatic Track Changes 自 v3.12.0 起提供。
 
 ## Two Modes of Operation
 
 | Mode | Parameter | Use when | Tool count |
 |------|-----------|----------|------------|
-| **Direct Mode** | `source_path` | Quick read-only access, no state needed | 18 tools |
-| **Session Mode** | `doc_id` | Full read/write with open→edit→save lifecycle | All 242 tools |
+| **Direct Mode** | `source_path` | Quick read-only access, no state needed | 33 read-only tools |
+| **File-to-file** | `source_path` (+ `output_path`) | Tools that read the .docx on disk and never take `doc_id` | 3 tools: `classify_form`, `apply_form`, `export_script` |
+| **Session Mode** | `doc_id` | Full read/write with open→edit→save lifecycle | 237 tools (all except the 11 that take no `doc_id`) |
+
+38 tools take `source_path`, in three groups (binary 4.10.0):
+
+- **Read-only direct access (33)**: `source_path` or `doc_id`, never writes. `get_text`, `get_document_text`, `get_paragraphs`, `get_document_info`, `search_text`, `search_text_batch`, `estimate_paragraph_for_page`, `find_inline_math_gaps`, `list_images`, `list_styles`, `get_tables`, `get_cell_paragraphs`, `list_comments`, `find_unresolved_comments`, `list_hyperlinks`, `list_bookmarks`, `list_footnotes`, `list_endnotes`, `get_revisions`, `list_content_controls`, `get_content_control`, `list_custom_xml_parts`, `list_numbering_definitions`, `get_style_inheritance_chain`, `get_all_sections`, `get_section_header_map`, `get_document_properties`, `get_section_properties`, `get_word_count_by_section`, `export_markdown`, `export_revision_summary_markdown`, `export_comment_threads_markdown`, `get_script_coverage`.
+- **File-to-file (3)**: `classify_form`, `apply_form`, `export_script` take only `source_path` (the last two also write `output_path`). They read the file on disk, so unsaved session edits are not seen: `save_document` first.
+- **Session plus a source (2)**: `splice_omath_from_source`, `splice_paragraph_omath_from_source` still need the target's `doc_id`; `source_path` (or `source_doc_id`) only names the document the OMath comes from.
+
+The 11 tools without `doc_id`: `list_open_documents`, `get_text`, `get_document_text`, `export_markdown`, `export_script`, `get_script_coverage`, `compare_documents`, `compare_documents_markdown`, `execute_script`, `classify_form`, `apply_form`.
 
 ### Direct Mode (`source_path`)
 
@@ -116,7 +125,7 @@ export_comment_threads_markdown(doc_id)  → comment threads
 export_all_images(doc_id, output_dir)
 ```
 
-## Tool Categories (242 total)
+## Tool Categories (248 total)
 
 ### Document Lifecycle
 
