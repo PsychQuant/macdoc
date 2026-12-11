@@ -35,6 +35,16 @@ struct ApplyOption: Equatable {
         case .placeholder(let value): return "\(flag) \(value)"
         }
     }
+
+    /// The option as named for several paragraphs at once (macdoc#332): the
+    /// flag alone when it takes each paragraph's id, e.g. `--field`, and the
+    /// flag with its placeholder otherwise, e.g. `--checkbox-font <字型>`.
+    var flagUsage: String {
+        switch argument {
+        case .paraId: return flag
+        case .placeholder(let value): return "\(flag) \(value)"
+        }
+    }
 }
 
 extension ParagraphKind {
