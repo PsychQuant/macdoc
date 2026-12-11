@@ -94,7 +94,7 @@ macdoc CLI ──────────────→ word-to-md-swift ──
        └──→ PDFKit + Vision + AI CLI tools                               pdf-to-latex-swift
 
 che-word-mcp
-  ├──→ ooxml-swift (直接讀寫 Word, 145 tools)
+  ├──→ ooxml-swift (直接讀寫 Word, 248 tools，binary 4.10.0 實測)
   └──→ macdoc CLI (轉換委託, exec binary)
 
 che-pdf-mcp ─────────────→ pdf-to-md-swift ──┬──→ common-converter-swift
@@ -128,7 +128,7 @@ dependencies: [
 ]
 ```
 
-`che-word-mcp` 用 `ooxml-swift` 做 Word 操作（145 tools）。
+`che-word-mcp` 用 `ooxml-swift` 做 Word 操作（248 tools，binary 4.10.0 `tools/list` 實測）。
 `export_markdown` 改為呼叫 `macdoc` CLI binary，不再嵌入轉換 library。
 詳見 [adr-mcp-delegates-to-cli.md](adr-mcp-delegates-to-cli.md)。
 
