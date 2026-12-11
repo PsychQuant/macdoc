@@ -1,4 +1,4 @@
-.PHONY: release debug install clean metallib check-bib-fixtures test-release cli-spec \
+.PHONY: release debug install clean metallib ci-gate check-bib-fixtures test-release cli-spec \
 	pins-status pins-update pins-sync test-pins
 
 # Build release binary + Metal shaders
@@ -41,6 +41,12 @@ test-release: release
 clean:
 	swift package clean
 	rm -f .build/release/mlx.metallib .build/debug/mlx.metallib
+
+# The whole local CI gate: root swift test, each packages/* with tracked Tests/,
+# and scripts/tests/*.sh (#270, #286). ci.command in .claude/.idd/local.json
+# should call scripts/ci-gate.sh.
+ci-gate:
+	./scripts/ci-gate.sh
 
 # Verify the three bib-apa-to-*-swift packages' bundled portable-references.bib
 # fixtures haven't drifted apart (macdoc#189)
