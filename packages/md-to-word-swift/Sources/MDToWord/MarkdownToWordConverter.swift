@@ -816,8 +816,8 @@ private struct MarkdownWordBuilder {
             if let inlineHTML = child as? InlineHTML,
                let alignment = verticalAlignTag(inlineHTML.rawHTML) {
                 switch alignment {
-                case .superscript: active.verticalAlign = .superscript
-                case .subscript: active.verticalAlign = .subscript
+                case .openSuperscript: active.verticalAlign = .superscript
+                case .openSubscript: active.verticalAlign = .subscript
                 case .close: active.verticalAlign = properties.verticalAlign
                 }
                 continue
@@ -827,16 +827,16 @@ private struct MarkdownWordBuilder {
     }
 
     private enum VerticalAlignTag {
-        case superscript
-        case subscript
+        case openSuperscript
+        case openSubscript
         case close
     }
 
     /// `<sup>` / `</sup>` / `<sub>` / `</sub>`, any letter case, nothing else.
     private func verticalAlignTag(_ rawHTML: String) -> VerticalAlignTag? {
         switch rawHTML.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
-        case "<sup>": return .superscript
-        case "<sub>": return .subscript
+        case "<sup>": return .openSuperscript
+        case "<sub>": return .openSubscript
         case "</sup>", "</sub>": return .close
         default: return nil
         }
