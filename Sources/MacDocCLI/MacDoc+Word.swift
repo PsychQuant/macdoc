@@ -93,15 +93,13 @@ extension MacDoc.Word {
             // Parse --slot name=paraId designations (strict: malformed
             // designations fail loudly, never degrade silently). Parsed up
             // front because the paragraphs-only path needs them when it
-            // builds the script.
-            var designations: [SlotDesignation] = []
-            for raw in slots {
-                let pieces = raw.split(separator: "=", maxSplits: 1)
-                guard pieces.count == 2, !pieces[0].isEmpty, !pieces[1].isEmpty else {
-                    throw ValidationError("無效的 slot 指定: \(raw)（格式為 <name>=<paragraph-id>）")
-                }
-                designations.append(SlotDesignation(
-                    name: String(pieces[0]), paraId: String(pieces[1])))
+            // builds the script. Two slots on one paragraph are refused here,
+            // naming both slots (#331).
+            let designations: [SlotDesignation]
+            do {
+                designations = try SlotDesignationParser.parse(slots)
+            } catch let error as SlotDesignationError {
+                throw ValidationError(error.description)
             }
 
             // The paragraphs-only reverse lives in ooxml-swift (#172 there),
@@ -111,6 +109,9 @@ extension MacDoc.Word {
             var paragraphsOnlyScript: String?
             // Full-fidelity parts, kept for the slot follow-up notes (#249).
             var fullFidelityParts: [String: Data]?
+            // The parts the slot warnings read (#325): the full-fidelity parts,
+            // or the package read again on the paragraphs-only path.
+            var slotWarningParts: [String: Data]?
             if let sidecarLog = try SidecarStore.loadLog(alongside: inputURL) {
                 log = sidecarLog
                 FileHandle.standardError.write(Data(
@@ -127,6 +128,9 @@ extension MacDoc.Word {
                 }
                 paragraphsOnlyScript = result.script
                 log = OperationLog()  // 不會用到：腳本已由 paragraphsOnly 產生
+                if !designations.isEmpty {
+                    slotWarningParts = try? RawPartChannel.readAllParts(from: inputURL)
+                }
                 if !result.omittedBlocks.isEmpty {
                     let labels = result.omittedBlocks.map { Self.label(for: $0.reason) }
                     FileHandle.standardError.write(Data(
@@ -138,6 +142,7 @@ extension MacDoc.Word {
                 // permits (ReverseExtractor's trial-rebuild gate).
                 let parts = try RawPartChannel.readAllParts(from: inputURL)
                 fullFidelityParts = parts
+                slotWarningParts = parts
                 let result = try ReverseExtractor.reverse(parts: parts)
                 log = result.log
                 dslParts = result.dslParts
@@ -157,16 +162,6 @@ extension MacDoc.Word {
                 ))
             }
 
-            // Slots whose paragraph kind needs a `word form apply` follow-up
-            // (#249). Advisory only: body slots, paragraphs-only and sidecar
-            // modes, and ids not found in the main part print nothing.
-            if let fullFidelityParts {
-                let slots = designations.map { (name: $0.name, paraId: $0.paraId) }
-                for note in SlotFollowUp.notes(for: slots, parts: fullFidelityParts) {
-                    FileHandle.standardError.write(Data((note + "\n").utf8))
-                }
-            }
-
             // Coverage-only: report printed, nothing to write.
             guard let outputURL, let toMdocx else { return }
 
@@ -181,6 +176,25 @@ extension MacDoc.Word {
                 }
             }
             try source.write(to: outputURL, atomically: true, encoding: .utf8)
+
+            // Slot warnings and follow-up notes are printed only once the
+            // script is written, so a failed reverse ends with its error alone
+            // (#332).
+            let slotPairs = designations.map { (name: $0.name, paraId: $0.paraId) }
+            // Inline content a text-only slot value cannot carry (#325).
+            if let slotWarningParts {
+                for warning in SlotInlineContent.warnings(for: slotPairs, parts: slotWarningParts) {
+                    FileHandle.standardError.write(Data((warning + "\n").utf8))
+                }
+            }
+            // Slots whose paragraph kind needs a `word form apply` follow-up
+            // (#249). Advisory only: body slots, paragraphs-only and sidecar
+            // modes, and ids not found in the main part print nothing.
+            if let fullFidelityParts {
+                for note in SlotFollowUp.notes(for: slotPairs, parts: fullFidelityParts) {
+                    FileHandle.standardError.write(Data((note + "\n").utf8))
+                }
+            }
             FileHandle.standardError.write(Data("已寫入: \(toMdocx)\n".utf8))
         }
 

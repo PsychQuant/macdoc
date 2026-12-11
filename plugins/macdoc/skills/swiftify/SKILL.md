@@ -18,6 +18,8 @@ description: |
 
 用途是把「對文件做了什麼」變成一個**可版控、可重跑、可驗證**的產物，而不是一串當場拼湊、事後無法重現的編輯動作。
 
+還沒有 .docx、要從零手寫腳本時，用 [`mdocx-author`](../mdocx-author/SKILL.md) skill。
+
 ## 先講清楚它保證什麼
 
 | | |
@@ -126,7 +128,7 @@ macdoc word form apply 已填-1.docx --to-docx 定稿-1.docx \
   --field <paraId> --field <paraId> --checkbox-font 標楷體
 ```
 
-依段落類型分流（類型由 `word form classify` 列出；`word reverse --slot` 也會為需要整理的 slot 各印一行 note）：
+依段落類型分流（類型由 `word form classify` 列出；`word reverse --slot` 也會為需要整理的 slot 各印一行 note。下一版 CLI 起，note 只在腳本寫出之後印，同一類超過 5 個 slot 時合併成一行，寫明數量與 slot 名稱；slot 的段落含 tab、`w:sym` 符號、換行或圖時另印一行警告，因為 slot 的值只有文字，填入新值後這些內容會消失，PsychQuant/macdoc#332、#325）：
 
 | 類型 | 是什麼 | 用哪個選項 |
 |------|--------|-----------|

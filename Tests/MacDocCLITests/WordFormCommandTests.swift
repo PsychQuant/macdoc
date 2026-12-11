@@ -426,6 +426,54 @@ final class WordFormCommandTests: XCTestCase {
         XCTAssertTrue(result.stderr.contains("word/numbering.xml 無法解析"), result.stderr)
     }
 
+    // MARK: Reverse slot messages (#331, #332, #325)
+
+    func testReverseNamesBothSlotsOnOneParagraph() throws {
+        let dir = try tempDir()
+        let form = dir.appendingPathComponent("form.docx")
+        let script = dir.appendingPathComponent("form.mdocx.swift")
+        try makeForm(at: form)
+        let result = try CLITestHelper.run([
+            "word", "reverse", form.path, "--to-mdocx", script.path,
+            "--slot", "first_name=0000C0DE", "--slot", "second_name=0000C0DE",
+        ])
+        XCTAssertNotEqual(result.exitCode, 0)
+        XCTAssertTrue(result.stderr.contains("slot「second_name」與「first_name」都指向段落 0000C0DE"), result.stderr)
+        XCTAssertFalse(result.stderr.contains("note:"), result.stderr)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: script.path))
+    }
+
+    func testFailedReverseEndsWithTheErrorAlone() throws {
+        let dir = try tempDir()
+        let form = dir.appendingPathComponent("form.docx")
+        let script = dir.appendingPathComponent("form.mdocx.swift")
+        try makeForm(at: form)
+        let result = try CLITestHelper.run([
+            "word", "reverse", form.path, "--to-mdocx", script.path,
+            "--slot", "applicant=0000C0DE", "--slot", "missing=0DEADBEE",
+        ])
+        XCTAssertNotEqual(result.exitCode, 0)
+        XCTAssertFalse(result.stderr.contains("note:"), result.stderr)
+        XCTAssertTrue(result.stderr.contains("missing"), result.stderr)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: script.path))
+    }
+
+    func testReverseWarnsWhenASlotParagraphHasATab() throws {
+        let dir = try tempDir()
+        let form = dir.appendingPathComponent("form.docx")
+        let script = dir.appendingPathComponent("form.mdocx.swift")
+        try makeForm(at: form, extraBody: paragraph("0000D0D1", run("節標題") + "<w:r><w:tab/></w:r>" + run("(1)")))
+        let result = try CLITestHelper.run([
+            "word", "reverse", form.path, "--to-mdocx", script.path, "--slot", "heading=0000D0D1",
+        ])
+        XCTAssertEqual(result.exitCode, 0, result.stderr)
+        XCTAssertTrue(result.stderr.contains("警告: slot「heading」（0000D0D1）的段落有 1 個 tab"), result.stderr)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: script.path))
+        // Warnings come after the script is written, before the closing line.
+        let lines = result.stderr.split(separator: "\n").map(String.init)
+        XCTAssertTrue(lines.last?.hasPrefix("已寫入") == true, result.stderr)
+    }
+
     // MARK: --remove-table and the body structure (#250)
 
     func testRemoveTableDeletesTheWholeTable() throws {

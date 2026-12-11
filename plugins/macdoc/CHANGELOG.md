@@ -16,10 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `macdoc word form apply --table-defaults <paraId>=col:<欄>/row:<列>`（需要下一版 CLI，PsychQuant/macdoc#250）：以表格裡任一段落點名表格，用格線欄列號點名填寫欄，整格落在範圍內的儲存格一次照 `--field` 處理（字級、靠左、垂直置中、清空段落），和 `--field` 共用字級與衝突檢查；標籤欄與只有一部分在範圍內的儲存格不動，後者列在 stderr；同一張表點名多次取聯集。格線無法判讀、欄列號超出表格、沒有選到任何填寫欄、有內容的填寫格段落沒有 `w14:paraId` 時拒絕；全空且沒有 paraId 的格與沒有段落的格不動並列在 stderr，選取的填寫格全是這種格時拒絕。`--field-size` 現在也可以只搭配 `--table-defaults`。
 - `macdoc word form classify --grid`（需要下一版 CLI，PsychQuant/macdoc#250）：在類型與文字之間多印一欄儲存格的格線位置（`t1:r2c3`，合併儲存格寫範圍，不在儲存格裡印 `-`，格線讀不懂的表格印 `t<n>:?` 並在 stderr 註明）；不加 `--grid` 時輸出不變。
 - `macdoc docx apply` 的 `insert_paragraph` 可加 `"inherit_anchor_format": true`（需要下一版 CLI）：新段落沿用錨點的段落與文字格式，規則與 `word form apply --insert-after` 相同；插在錨點之後時，錨點的分節符移到新段落。沒寫這個欄位時輸出不變。CLI 依賴的 ooxml-swift 下限升到 3.20.0（PsychQuant/macdoc#251）。
+- `mdocx-author` skill：從零手寫 `.mdocx.swift`，第一版只教操作行（`// @op`）。內容有段落版面、`setRuns` 混排格式、外部超連結的寫法、id 規則、寫完後的驗證步驟（照 Word 的頭尾空白規則檢查、再 reverse 一次），以及目前的限制（PsychQuant/macdoc#337，決定見 #336）。
+- `macdoc word reverse --slot`（需要下一版 CLI）：slot 的段落含 tab、`w:sym` 符號、換行或圖時，為那個 slot 印一行警告，寫明會消失的內容種類與數量；腳本照常產生（PsychQuant/macdoc#325 的 reverse 部分）。
 - `macdoc word form apply --remove-table <paraId>`（需要下一版 CLI）：刪掉段落所在的整張本文層表格，和 `--remove`、`--truncate-from` 一起判斷；表格裡另一半留下的書籤等範圍標記留在表格原本的位置，巢狀表格、文字方塊裡的表格與段落、帶分節符的表格內段落，以及被其他選項點名的段落會拒絕（PsychQuant/macdoc#250）。
 
 ### Changed
 
+- `macdoc word reverse --slot`（需要下一版 CLI）：兩個 slot 指到同一段落時，錯誤訊息寫出兩個 slot 名稱與段落（PsychQuant/macdoc#331）；整理提示只在腳本寫出之後印，`reverse` 失敗時只印錯誤；同一類超過 5 個 slot 時合併成一行，寫明數量與所有 slot 名稱（PsychQuant/macdoc#332）。
 - `macdoc word form` 背後的表單整理函式庫改用 ooxml-swift 3.21.0 的 `DocxForm` product（PsychQuant/macdoc#274，PsychQuant/ooxml-swift#238），行為不變。
 - `word reverse --slot` 的整理提示改由 CLI 內的一份對照（`ParagraphKind.applyOption`）產生，輸出不變。swiftify skill 的分流表有測試比對這份對照：每個類別恰好一列、列出同一個選項，沒有整理選項的類別不提任何類別的整理選項。macdoc SKILL.md 以選項為列的說明表仍是手寫（PsychQuant/macdoc#255）。
 - `macdoc word form apply`（需要下一版 CLI）的刪除會守住本文層的結構（PsychQuant/macdoc#250）。原檔本來就是這樣的情況不擋：
