@@ -18,8 +18,11 @@
 #       stay ignored
 #   (c) a new file in a non-intended package (and a brand-new package dir)
 #       MUST stay ignored
-#   (d) `git ls-files packages/` must match the frozen baseline snapshot
-#       (proves the .gitignore rewrite tracks/untracks zero files)
+#   (d) no tracked file under packages/ is matched by the ignore rules, and
+#       the packages with tracked files are exactly the packages that
+#       .gitignore opens with `!packages/<pkg>/` (#286: this replaced a frozen
+#       snapshot of `git ls-files packages/`, which fell behind every time a
+#       legitimate file was added to a tracked package)
 #
 # Run against the *old* .gitignore (pre-#191 rewrite): (a) fails RED for the
 # 6 packages that had tracked files but no `!packages/<pkg>/` line yet
@@ -54,11 +57,19 @@ is_ignored() {
 #
 # A while-read loop, not `mapfile`: the shebang is /bin/bash, which on macOS is
 # bash 3.2, and `mapfile` only exists from bash 4.0 (#287).
+#
+# `git ls-files` runs on its own and its exit status is checked before the
+# list is read: inside a process substitution a failure would be lost, and a
+# partial list would be tested and reported as PASS (#296).
+if ! TRACKED_PACKAGE_FILES=$(git ls-files packages/); then
+    fail "git ls-files packages/ failed; refusing to test a partial package list"
+    exit 1
+fi
 INTENDED_PACKAGES=()
 while IFS= read -r pkg; do
-    INTENDED_PACKAGES+=("$pkg")
+    if [ -n "$pkg" ]; then INTENDED_PACKAGES+=("$pkg"); fi
 done < <(
-    git ls-files packages/ | sed -E 's#^packages/([^/]+)/.*#\1#' | sort -u
+    printf '%s\n' "$TRACKED_PACKAGE_FILES" | sed -E 's#^packages/([^/]+)/.*#\1#' | sort -u
 )
 
 # Stop here when the list is empty. Before bash 4.4, expanding an empty array
@@ -129,23 +140,29 @@ if ! is_ignored "$control_probe"; then
     fail "(c) known local-only package '$NON_INTENDED_CONTROL' is NOT ignored: $control_probe"
 fi
 
-# --- (d) git ls-files packages/ must match the frozen baseline snapshot ---
+# --- (d) tracked files and the un-ignore lines agree ---
 # The .gitignore un-ignore rules never change which files are already
-# tracked — they only change which NEW files git would pick up. So this
-# baseline must read identically before and after any rewrite of the
-# packages/* block; a diff here means files were tracked or untracked as a
-# side effect of "just cleaning up .gitignore", which #191 explicitly rules
-# out.
-BASELINE="$ROOT/scripts/tests/fixtures/gitignore-packages-tracked-files.txt"
-if [ ! -f "$BASELINE" ]; then
-    fail "(d) missing baseline fixture: $BASELINE"
-else
-    CURRENT=$(git ls-files packages/ | sort)
-    EXPECTED=$(sort "$BASELINE")
-    if [ "$CURRENT" != "$EXPECTED" ]; then
-        fail "(d) git ls-files packages/ no longer matches $BASELINE"
-        diff <(echo "$EXPECTED") <(echo "$CURRENT") >&2 || true
-    fi
+# tracked — they only change which NEW files git would pick up. Two checks
+# that do not depend on the exact file list, so adding a file to a tracked
+# package never turns this red (#286):
+#   (d1) no tracked file under packages/ is matched by the ignore rules
+#        (it would only be tracked because it was added before a rule
+#        started to ignore it, or with `git add -f`);
+#   (d2) the packages that have tracked files are exactly the packages that
+#        .gitignore opens with a `!packages/<pkg>/` line — no tracked
+#        package without a line, no line without tracked files.
+if ! IGNORED_TRACKED=$(git ls-files -ci --exclude-standard packages/); then
+    fail "(d1) git ls-files -ci --exclude-standard packages/ failed"
+elif [ -n "$IGNORED_TRACKED" ]; then
+    fail "(d1) tracked files under packages/ are matched by the ignore rules:"
+    printf '%s\n' "$IGNORED_TRACKED" >&2
+fi
+
+OPENED_PACKAGES=$(sed -nE 's#^!packages/([^/*]+)/$#\1#p' "$ROOT/.gitignore" | sort -u)
+TRACKED_PACKAGES=$(printf '%s\n' "${INTENDED_PACKAGES[@]}" | sort -u)
+if [ "$OPENED_PACKAGES" != "$TRACKED_PACKAGES" ]; then
+    fail "(d2) packages with tracked files differ from the \`!packages/<pkg>/\` lines in .gitignore (< lines only, > tracked only)"
+    diff <(echo "$OPENED_PACKAGES") <(echo "$TRACKED_PACKAGES") >&2 || true
 fi
 
 if [ "$FAIL" -ne 0 ]; then
