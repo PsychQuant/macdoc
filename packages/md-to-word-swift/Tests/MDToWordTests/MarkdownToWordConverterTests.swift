@@ -35,6 +35,28 @@ final class MarkdownToWordConverterTests: XCTestCase {
         XCTAssertTrue(coreXML.contains("Jane Doe"), "Got: \(coreXML)")
     }
 
+    /// macdoc#339: `<sup>`/`<sub>` were stripped and the text stayed in a
+    /// plain run, so the Word file had no superscript or subscript at all.
+    func testSupAndSubBecomeVerticalAlignedRuns() throws {
+        let markdown = """
+        The estimate was 0.19.<sup>1,2</sup> Heterogeneity was low (I<sup>2</sup> = 0%). Water is H<sub>2</sub>O. *R<sup>2</sup> in italics*.
+        """
+
+        let directory = try makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let output = try convert(markdown: markdown, in: directory)
+        let documentXML = try archiveEntry(named: "word/document.xml", in: output)
+
+        let superscripts = documentXML.components(separatedBy: #"<w:vertAlign w:val="superscript""#).count - 1
+        let subscripts = documentXML.components(separatedBy: #"<w:vertAlign w:val="subscript""#).count - 1
+        XCTAssertEqual(superscripts, 3, "Got: \(documentXML)")
+        XCTAssertEqual(subscripts, 1, "Got: \(documentXML)")
+        XCTAssertFalse(documentXML.contains("&lt;sup&gt;"), "tags must not leak as text. Got: \(documentXML)")
+        XCTAssertFalse(documentXML.contains("2O"),
+                       "text after </sub> is back on the baseline, not in the subscript run. Got: \(documentXML)")
+    }
+
     func testListsCreateNumberingDefinitions() throws {
         let markdown = """
         - One
