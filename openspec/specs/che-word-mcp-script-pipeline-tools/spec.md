@@ -8,15 +8,15 @@ The script-pipeline MCP tools of che-word-mcp (export_script / get_script_covera
 
 ### Requirement: Script export rides the CLI's code path
 
-che-word-mcp SHALL provide an `export_script` tool that converts a docx to a full-fidelity `.mdocx.swift` rebuild script by calling the same ooxml-swift transcoder entry points the macdoc CLI uses (ReverseExtractor, ScriptExporter) — the MCP layer SHALL NOT reimplement any transcode logic. The tool SHALL accept optional slot designations (array of {name, para_id}); strict-mode designation failures SHALL surface as MCP tool errors carrying the underlying transcode error description. The script SHALL be written to the caller-supplied output path; the response carries a summary (DSL-channel parts, form-gap emptiness, slot count), never the script text inline.
+che-word-mcp SHALL provide an `export_script` tool that converts a docx to a full-fidelity `.mdocx.swift` rebuild script by calling the same ooxml-swift transcoder entry points the macdoc CLI uses (ReverseExtractor, ScriptExporter) — the MCP layer SHALL NOT reimplement any transcode logic. The tool SHALL accept optional slot designations (array of {name, para_id}); strict-mode designation failures SHALL surface as MCP tool errors carrying the underlying transcode error description. The script SHALL be written to the caller-supplied output path; on this default path the response carries a summary (DSL-channel parts, form-gap emptiness, slot count, output path), never the script text inline. The default path does not read an oplog sidecar, even when one exists next to the source.
 
-The tool SHALL accept an optional boolean `from_oplog`, the MCP face of the CLI's `macdoc word reverse --from-oplog`. When it is true, the tool SHALL NOT run ReverseExtractor on the current docx bytes; it SHALL load the operation log from the oplog sidecar next to the source (`<docx>.oplog.jsonl`, or the legacy `<stem>.oplog.jsonl`) through the same ooxml-swift sidecar loader the CLI uses, and pass that log and any slot designations to ScriptExporter. The script then reflects the recorded edit history rather than a rebuild of the current bytes. On this path the response SHALL carry `from_oplog`, the number of exported operations (`op_count`), the slot count and the output path, and SHALL NOT carry the DSL-channel or form-gap fields, which describe ReverseExtractor's classification.
+The tool SHALL accept an optional boolean `from_oplog`, the MCP face of the CLI's `macdoc word reverse --from-oplog`. When it is true, the tool SHALL NOT run ReverseExtractor on the current docx bytes; it SHALL load the operation log from the oplog sidecar next to the source (`<docx>.oplog.jsonl`, or the legacy `<stem>.oplog.jsonl`) through the same ooxml-swift sidecar loader the CLI uses, and pass that log and any slot designations to ScriptExporter. The script then reflects the recorded edit history rather than a rebuild of the current bytes. On this path the response SHALL carry `from_oplog`, the number of recorded operations it exported (`op_count`), the slot count and the output path, and SHALL NOT carry the DSL-channel or form-gap fields, which describe ReverseExtractor's classification.
 
-`from_oplog` is a strict, explicit opt-in. When no sidecar exists, the tool SHALL return an MCP error naming the sidecar path it looked for and SHALL NOT fall back to the reverse-extracted script; this differs on purpose from the CLI's default with no flag, which prefers a sidecar when one exists and otherwise reverse-extracts. When the sidecar exists but cannot be decoded, the decode failure SHALL surface as an MCP error. `from_oplog: true` together with `paragraphs_only: true` SHALL be refused with an MCP error, because the paragraphs-only path refuses when a sidecar exists while this path requires one. A `from_oplog` value that is present but not a boolean SHALL be an MCP error; an explicit null counts as absent. In every one of these failures no script file is written.
+`from_oplog` is a strict, explicit opt-in. When no sidecar exists, the tool SHALL return an MCP error naming the canonical sidecar path and SHALL NOT fall back to the reverse-extracted script; this differs on purpose from the CLI's default with no flag, which prefers a sidecar when one exists and otherwise reverse-extracts. When the sidecar exists but cannot be read or decoded (for example a line that is not valid JSON), the failure SHALL surface as an MCP error. `from_oplog: true` together with `paragraphs_only: true` SHALL be refused with an MCP error, because the paragraphs-only path refuses when a sidecar exists while this path requires one. A `from_oplog` value that is present but not a boolean SHALL be an MCP error; an explicit null counts as absent. In every one of these failures no script file is written.
 
 #### Scenario: Export is byte-identical to the CLI
 
-- **GIVEN** a real Word docx and identical inputs (same source, same slot designations)
+- **GIVEN** a real Word docx with no oplog sidecar next to it, and identical inputs (same source, same slot designations)
 - **WHEN** `export_script` runs and the macdoc CLI word-reverse runs on the same source
 - **THEN** the two produced `.mdocx.swift` files are byte-identical
 
@@ -37,14 +37,14 @@ The tool SHALL accept an optional boolean `from_oplog`, the MCP face of the CLI'
 
 - **GIVEN** a docx with no oplog sidecar next to it
 - **WHEN** `export_script` is called with `from_oplog: true`
-- **THEN** the tool returns an MCP error naming the sidecar path it looked for
+- **THEN** the tool returns an MCP error naming the canonical sidecar path
 - **AND** no script file is written, including no reverse-extracted script
 
 #### Scenario: Unreadable sidecar is an error
 
-- **GIVEN** a docx whose oplog sidecar exists but is not a valid operation log
+- **GIVEN** a docx whose oplog sidecar exists but has a line that is not valid JSON
 - **WHEN** `export_script` is called with `from_oplog: true`
-- **THEN** the tool returns an MCP error carrying the decode failure
+- **THEN** the tool returns an MCP error
 - **AND** no script file is written
 
 #### Scenario: from_oplog and paragraphs_only are mutually exclusive
@@ -63,7 +63,7 @@ code:
 -->
 
 <!-- @trace
-source: idd-237 (che-word-mcp#169, released in che-word-mcp 4.8.0)
+source: idd-237
 updated: 2026-12-11
 code:
   - mcp/che-word-mcp/Sources/CheWordMCP/ScriptPipelineTools.swift
