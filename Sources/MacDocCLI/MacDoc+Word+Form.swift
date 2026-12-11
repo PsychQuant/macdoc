@@ -306,7 +306,11 @@ extension MacDoc.Word.Form {
 
 /// `word reverse --slot` follow-up notes (macdoc#249): one stderr line per
 /// slot whose kind needs a `word form apply` option, nothing for body slots.
+/// More than `mergeThreshold` slots of one kind share a single line with the
+/// count and every slot name (macdoc#332).
 enum SlotFollowUp {
+    static let mergeThreshold = 5
+
     static func notes(for designations: [(name: String, paraId: String)], parts: [String: Data]) -> [String] {
         guard !designations.isEmpty, let document = parts[DocxPackage.documentPart] else { return [] }
         let numbering = parts[DocxPackage.numberingPart].map { Array($0) }
@@ -318,10 +322,27 @@ enum SlotFollowUp {
         // checkbox slot would otherwise lose its note without a trace.
         let numberingNote = numbering.map { FormClassifier.isReadableNumbering($0) } == false
             ? ["note: \(DocxPackage.numberingPart) 無法解析，略過 list-checkbox 判定"] : []
-        return numberingNote + designations.compactMap { slot in
-            guard let kind = kinds[slot.paraId], let option = option(for: kind, paraId: slot.paraId) else { return nil }
-            return "note: slot「\(slot.name)」（\(slot.paraId)）是 \(kind.rawValue)；render 之後可用 macdoc word form apply \(option) 整理格式"
+        // Slots that get a note, grouped by kind in first-appearance order.
+        let noted = designations.filter { slot in
+            kinds[slot.paraId].flatMap { option(for: $0, paraId: slot.paraId) } != nil
         }
+        var namesByKind: [ParagraphKind: [String]] = [:]
+        for slot in noted { namesByKind[kinds[slot.paraId]!, default: []].append(slot.name) }
+
+        var lines = numberingNote
+        var mergedKinds: Set<ParagraphKind> = []
+        for slot in noted {
+            let kind = kinds[slot.paraId]!
+            let names = namesByKind[kind] ?? []
+            if names.count > mergeThreshold {
+                // One line for the whole kind, at its first slot's place.
+                guard mergedKinds.insert(kind).inserted, let flag = kind.applyOption?.flagUsage else { continue }
+                lines.append("note: \(names.count) 個 slot 是 \(kind.rawValue)（\(names.joined(separator: "、"))）；render 之後可用 macdoc word form apply \(flag) 整理格式")
+            } else if let option = option(for: kind, paraId: slot.paraId) {
+                lines.append("note: slot「\(slot.name)」（\(slot.paraId)）是 \(kind.rawValue)；render 之後可用 macdoc word form apply \(option) 整理格式")
+            }
+        }
+        return lines
     }
 
     /// The option comes from the one kind → option mapping (#255).
