@@ -109,7 +109,8 @@ public func formatSingleAuthorForIn(_ author: AuthorName) -> String {
     return initials.isEmpty ? author.lastName : "\(initials) \(author.lastName)"
 }
 
-/// Convert first name to initials: "Hau-Hung" → "H.-H.", "Sarah Michelle" → "S. M."
+/// Convert first name to initials: "Hau-Hung" → "H.-H.", "Sarah Michelle" → "S. M.",
+/// "Xiao-ming" → "X.-m." (hyphenated segments keep their case, macdoc#247)
 public func formatInitials(_ firstName: String) -> String {
     let parts = firstName.components(separatedBy: " ")
         .filter { !$0.isEmpty }
@@ -120,9 +121,12 @@ public func formatInitials(_ firstName: String) -> String {
         }
         if part.contains("-") {
             let sub = part.components(separatedBy: "-")
+            // APA 7 retains the author's preferred capitalization, so each
+            // segment keeps the case its first letter has in the bib entry:
+            // "Xiao-ming" → "X.-m.", "Mei-Hua" → "M.-H." (macdoc#247).
             return sub.map { s in
                 guard let first = s.first else { return "" }
-                return "\(first.uppercased())."
+                return "\(first)."
             }.joined(separator: "-")
         }
         guard let first = part.first else { return "" }
@@ -254,11 +258,15 @@ public func decodeLaTeX(_ text: String) -> String {
 /// With `protectUnknown`, a verbatim-kept command is wrapped in a protective
 /// brace pair so sentence case leaves its spelling alone.
 func decodeLaTeX(_ text: String, literal: LiteralBraces, protectUnknown: Bool) -> String {
-    guard text.contains("\\") else { return text }
+    guard text.contains("\\") || text.contains("``") || text.contains("''") else { return text }
     let chars = Array(text)
     var out = ""
     var i = 0
     while i < chars.count {
+        // TeX quote ligatures: ``…'' prints as “…”, as biblatex renders it (macdoc#248).
+        // A single ` or ' is left as written.
+        if i + 1 < chars.count, chars[i] == "`", chars[i + 1] == "`" { out.append("\u{201C}"); i += 2; continue }
+        if i + 1 < chars.count, chars[i] == "'", chars[i + 1] == "'" { out.append("\u{201D}"); i += 2; continue }
         guard chars[i] == "\\", i + 1 < chars.count else { out.append(chars[i]); i += 1; continue }
         let cmd = chars[i + 1]
         if let escaped = latexEscapes[cmd] { out += escaped; i += 2; continue }
