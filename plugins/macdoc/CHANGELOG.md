@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 本文原本以段落結尾、刪完會以表格或 `w:altChunk` 結尾時，在最後補一個空段落並在 stderr 註明；以前 `--truncate-from` 切在表格後的段落時，輸出以表格結尾。
   - 沒有截斷時，刪完後最後一節沒有內容就拒絕。
   - `word/document.xml` 有多個 `w:body`（不是一般的 Word 文件）時，任何刪除都拒絕；不刪除的操作不受影響。
+- macdoc skill 補上 `macdoc pdf form-skeleton`／`form-fill`／`visual-diff` 與 `pdf compare` 頁面幾何的說明（PsychQuant/macdoc#245）。這些命令從 CLI 0.17.0 就有，先前 skill 沒有提到；說明含填寫流程、各選項、五項檢查、會被拒絕的情況（包括寫在節點外的文字與字型缺字），以及填寫時容易漏掉的兩件事：骨架的 `\at` 行要拿掉開頭的 `%` 才會印，值裡的 `~`、`--` 與空白會被 TeX 改寫。
 
 ### Fixed
 
