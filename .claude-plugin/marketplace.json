@@ -64,7 +64,7 @@
     },
     {
       "name": "che-latex-mcp",
-      "version": "0.7.1",
+      "version": "0.7.2",
       "description": "讓 AI 完全清楚 LaTeX 修正的結果 — 改一行 source 立刻知道 PDF 第幾頁變了、變成什麼樣、有沒有副作用、有沒有新 bug、PDF review 紅圈對到哪個 source。通用 LaTeX 工具,任何專案可用。20 tools + 6 skills。v0.7.0 新增 typesetting-rules：跨專案、跨媒材（LaTeX／Word）的中文排版規則。",
       "author": {
         "name": "Che Cheng"
