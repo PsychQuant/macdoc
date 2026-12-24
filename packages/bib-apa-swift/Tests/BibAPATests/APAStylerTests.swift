@@ -417,6 +417,8 @@ final class APAStylerTests: XCTestCase {
         XCTAssertEqual(formatInitials("Mei-Hua"), "M.-H.")
         XCTAssertEqual(formatInitials("Hau-Hung"), "H.-H.")
         XCTAssertEqual(formatInitials("Sarah Michelle"), "S. M.", "non-hyphenated names are unchanged")
+        XCTAssertEqual(formatInitials("bell"), "b.", "a name the author writes in lower case stays lower case")
+        XCTAssertEqual(formatInitials("jean-pierre"), "j.-p.", "hyphenated and plain names follow the same rule")
 
         let entry = makeEntry(type: "ARTICLE", fields: [
             "AUTHOR": "Wang, Xiao-ming and Lin, Mei-Hua",

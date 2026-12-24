@@ -7,19 +7,19 @@ description: Use when working with Microsoft Word (.docx) documents — reading 
 
 A Swift-native MCP server for Microsoft Word (.docx) document manipulation. **248 tools** (binary 4.10.0 `tools/list`) for reading, writing, and modifying Word documents without requiring Microsoft Word installation. Built on `ooxml-swift` (version per the binary repo's `Package.swift`).
 
-Office.js OOXML Roadmap P0 = **100% complete** ([PsychQuant/che-word-mcp#43](https://github.com/PsychQuant/che-word-mcp/issues/43)). Binary 4.10.0（248 tools，`tools/list` 實測）；programmatic Track Changes 自 v3.12.0 起提供。
+Office.js OOXML Roadmap P0 = **100% complete** ([PsychQuant/che-word-mcp#43](https://github.com/PsychQuant/che-word-mcp/issues/43)). 目前的 binary 版本見 `.claude-plugin/plugin.json` 的 `binary_version`；programmatic Track Changes 自 v3.12.0 起提供。
 
 ## Two Modes of Operation
 
 | Mode | Parameter | Use when | Tool count |
 |------|-----------|----------|------------|
-| **Direct Mode** | `source_path` | Quick read-only access, no state needed | 33 read-only tools |
+| **Direct Mode** | `source_path` | Read a .docx on disk without opening a session | 33 tools |
 | **File-to-file** | `source_path` (+ `output_path`) | Tools that read the .docx on disk and never take `doc_id` | 3 tools: `classify_form`, `apply_form`, `export_script` |
 | **Session Mode** | `doc_id` | Full read/write with open→edit→save lifecycle | 237 tools (all except the 11 that take no `doc_id`) |
 
 38 tools take `source_path`, in three groups (binary 4.10.0):
 
-- **Read-only direct access (33)**: `source_path` or `doc_id`, never writes. `get_text`, `get_document_text`, `get_paragraphs`, `get_document_info`, `search_text`, `search_text_batch`, `estimate_paragraph_for_page`, `find_inline_math_gaps`, `list_images`, `list_styles`, `get_tables`, `get_cell_paragraphs`, `list_comments`, `find_unresolved_comments`, `list_hyperlinks`, `list_bookmarks`, `list_footnotes`, `list_endnotes`, `get_revisions`, `list_content_controls`, `get_content_control`, `list_custom_xml_parts`, `list_numbering_definitions`, `get_style_inheritance_chain`, `get_all_sections`, `get_section_header_map`, `get_document_properties`, `get_section_properties`, `get_word_count_by_section`, `export_markdown`, `export_revision_summary_markdown`, `export_comment_threads_markdown`, `get_script_coverage`.
+- **Direct Mode (33)**: `source_path` or `doc_id`; `get_text`, `get_document_text`, `export_markdown` and `get_script_coverage` take only `source_path`. None changes the source document, but `export_markdown` writes the Markdown file and extracts images into a figures directory. `get_text`, `get_document_text`, `get_paragraphs`, `get_document_info`, `search_text`, `search_text_batch`, `estimate_paragraph_for_page`, `find_inline_math_gaps`, `list_images`, `list_styles`, `get_tables`, `get_cell_paragraphs`, `list_comments`, `find_unresolved_comments`, `list_hyperlinks`, `list_bookmarks`, `list_footnotes`, `list_endnotes`, `get_revisions`, `list_content_controls`, `get_content_control`, `list_custom_xml_parts`, `list_numbering_definitions`, `get_style_inheritance_chain`, `get_all_sections`, `get_section_header_map`, `get_document_properties`, `get_section_properties`, `get_word_count_by_section`, `export_markdown`, `export_revision_summary_markdown`, `export_comment_threads_markdown`, `get_script_coverage`.
 - **File-to-file (3)**: `classify_form`, `apply_form`, `export_script` take only `source_path` (the last two also write `output_path`). They read the file on disk, so unsaved session edits are not seen: `save_document` first.
 - **Session plus a source (2)**: `splice_omath_from_source`, `splice_paragraph_omath_from_source` still need the target's `doc_id`; `source_path` (or `source_doc_id`) only names the document the OMath comes from.
 
@@ -51,8 +51,8 @@ close_document:   { "doc_id": "mydoc" }
 
 ```text
 1. open_document(path: "...")          → returns doc_id
-2. get_document_text(doc_id: "...")    → plain text
-   OR get_paragraphs(doc_id: "...")    → with formatting + indices
+2. get_paragraphs(doc_id: "...")       → text with formatting + indices
+   Plain text only, no session needed: get_document_text(source_path: "...")
 3. close_document(doc_id: "...")
 ```
 
@@ -119,7 +119,7 @@ SDT ids are auto-allocated via max+1 pattern (scans body + headers + footers + f
 
 ```text
 export_text(doc_id)                    → plain text
-export_markdown(doc_id)                → Markdown
+export_markdown(source_path, path)     → Markdown file (reads the file on disk; save_document first)
 export_revision_summary_markdown(doc_id) → revision summary
 export_comment_threads_markdown(doc_id)  → comment threads
 export_all_images(doc_id, output_dir)
@@ -253,7 +253,7 @@ Not implemented. `protect_document`, `unprotect_document`, `set_document_passwor
 4. **Use styles for consistency** — `apply_style` over manual formatting.
 5. **Check structure first** — `get_document_info` / `get_paragraphs` before editing.
 6. **Export for AI processing** — `export_markdown` for easier text analysis.
-7. **Direct Mode for read-only inspection** — pass `source_path`, skip the open/close lifecycle.
+7. **Direct Mode for quick inspection** — pass `source_path`, skip the open/close lifecycle.
 8. **Pass integers, booleans and numbers as JSON types (binary 4.4.0+).** `"row_index": "3"` or `"bold": "true"` is now rejected with `Invalid parameter '<name>'`; before 4.4.0 such values were silently treated as absent and the default was applied. A parameter is validated whenever it is present, even when another argument means it would not be used. Whole-valued decimals (`3.0`) are accepted; `null` still means "not provided". String parameters are not yet checked this way: a wrongly typed or unknown enum value (e.g. `wrap_type: "bogus"`) still falls back to the default (PsychQuant/che-word-mcp#240).
 9. **Out-of-range values are rejected instead of crashing the server (binary 4.4.0+).** Font sizes, spacing, margins, image sizes, list levels, table dimensions (≤ 63 columns, `rows × cols` ≤ 65,536) and similar values are checked against Word's limits. Before 4.4.0 an extreme value could terminate the server process and lose every open document's unsaved changes. `insert_floating_image` takes an integer EMU offset in `horizontal_position`／`vertical_position` and an alignment keyword in `horizontal_align`／`vertical_align`.
 
@@ -305,6 +305,6 @@ Not implemented. `protect_document`, `unprotect_document`, `set_document_passwor
 ```text
 1. open_document("/document.docx")
 2. get_paragraphs(doc_id) + list_comments(doc_id) + get_revisions(doc_id)
-3. export_markdown(doc_id) → analyze
-4. close_document(doc_id)
+3. close_document(doc_id)
+4. export_markdown(source_path: "/document.docx", path: "/document.md") → analyze
 ```

@@ -183,7 +183,7 @@ Office.js OOXML Roadmap **P0 100% 完成**（Umbrella issue [#43](https://github
 
 ## 兩種操作模式
 
-### Direct Mode（`source_path`）— 唯讀，免開啟
+### Direct Mode（`source_path`）— 免開啟
 
 傳入檔案路徑直接使用，不需要先 `open_document`。適合快速檢視。
 
@@ -210,13 +210,13 @@ v3.0.0+ session state 追蹤：dirty tracking、autosave、`finalize_document`�
 
 binary 4.10.0 有 38 個工具帶 `source_path` 參數，用法不同：
 
-- **唯讀直接存取（33 個）**：`source_path` 與 `doc_id` 擇一，讀磁碟上的檔案、不改任何東西。
+- **Direct Mode（33 個）**：讀磁碟上的檔案，不用先開 session；`source_path` 與 `doc_id` 擇一（其中 4 個只有 `source_path`，見下方清單）。都不改來源文件，但 `export_markdown` 會寫出 Markdown 檔，並把圖片抽到 figures 資料夾。
 - **file-to-file（3 個）**：`classify_form`、`apply_form`、`export_script` 只吃 `source_path`（`apply_form`、`export_script` 另寫到 `output_path`），不用 `doc_id`。它們讀的是磁碟上的檔案，session 裡還沒存檔的編輯看不到，要先 `save_document`。
 - **需要 session、另以 `source_path` 指來源（2 個）**：`splice_omath_from_source`、`splice_paragraph_omath_from_source` 的目標文件仍要 `doc_id`；`source_path` 只是拼接來源（也可改用 `source_doc_id`）。
 
 完整清單見下方「Direct Mode 支援的工具」。
 
-不帶 `doc_id` 的工具有 11 個：`list_open_documents`、`get_text`、`get_document_text`、`export_markdown`、`export_script`、`get_script_coverage`、`compare_documents`、`compare_documents_markdown`、`execute_script`、`classify_form`、`apply_form`。其餘工具都要 `doc_id`（唯讀直接存取的 33 個可改帶 `source_path`）。
+不帶 `doc_id` 的工具有 11 個：`list_open_documents`、`get_text`、`get_document_text`、`export_markdown`、`export_script`、`get_script_coverage`、`compare_documents`、`compare_documents_markdown`、`execute_script`、`classify_form`、`apply_form`。其餘工具都要 `doc_id`（Direct Mode 的 33 個可改帶 `source_path`）。
 
 binary 4.0.6+（4.0.10 定型）：存檔前 **image-consistency gate**——會寫出本 session 新產生的孤兒 image relationship 時回 `E_IMAGE_CONSISTENCY` 拒絕（`allow_orphan_images: true` 放行；autosave / shutdown flush / 顯式 path 的 checkpoint 同樣過 gate）。細節見 CLAUDE.md「Save-time image-consistency gate」。
 
@@ -256,7 +256,7 @@ get_revisions / accept_revision / reject_revision / accept_all_revisions / rejec
 
 以 binary 4.10.0 為準，共 38 個工具帶 `source_path`，分三類。
 
-### 唯讀直接存取（33 個，`source_path` 或 `doc_id` 擇一）
+### Direct Mode（33 個，`source_path` 或 `doc_id` 擇一）
 
 | 類別 | 工具 |
 |------|------|
@@ -351,7 +351,7 @@ get_revisions / accept_revision / reject_revision / accept_all_revisions / rejec
 
 - 寫入：`insert_content_control`（12 type discrimination：richText / plainText / picture / date / dropDownList / comboBox / checkBox / bibliography / citation / group / repeatingSection / repeatingSectionItem）
 - 讀取：`list_content_controls` ⚡（flat 或 nested tree mode），`get_content_control` ⚡（by id / tag / alias，回 metadata + `<w:sdtContent>` XML）
-- 修改：`update_content_control_text`（preserves `<w:sdtPr>` byte-identical），`replace_content_control_content`（whitelist validation，拒絕含 `<w:sdt>` / `<w:body>` / `<w:sectPr>` 的 input）
+- 修改：`update_content_control_text`（preserves `<w:sdtPr>` byte-identical），`replace_content_control_content`（以禁止清單檢查，拒絕含 `<w:sdt>` / `<w:body>` / `<w:sectPr>` 的 input）
 - 刪除：`delete_content_control`（`keep_content: true` 預設 unwrap children）
 - Repeating sections：`insert_repeating_section`, `list_repeating_section_items`, `update_repeating_section_item`
 - 表單便利：`insert_checkbox`, `insert_dropdown`, `insert_text_field`
@@ -462,7 +462,7 @@ get_revisions / accept_revision / reject_revision / accept_all_revisions / rejec
 - `get_script_coverage` ⚡：每個 XML part 走 DSL 還是 raw、位元組數與 DSL 比例（只吃 `source_path`）
 - `execute_script`：執行 `.mdocx.swift` 腳本產生 .docx，可選與參考檔做 byte-equal 驗證
 
-⚡ = 可用 `source_path` 唯讀直接存取（免 `open_document`）
+⚡ = 支援 Direct Mode：可用 `source_path`，免 `open_document`
 📄 = file-to-file：只吃 `source_path`、不用 `doc_id`，讀磁碟上的檔案
 
 ## 技術細節

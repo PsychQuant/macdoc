@@ -419,7 +419,7 @@ swift build
 
 ## Sub-Repositories
 
-主 repo 以兩種方式追蹤外部 repo：
+套件與外部 repo 有三種放法：
 
 - **Submodule**（`.gitmodules`）：`mcp/` 下三個 MCP server。Clone 主 repo 時加 `--recurse-submodules` 會自動拉齊，或事後 `git submodule update --init --recursive`
 - **在本 repo 追蹤**：`packages/` 下 `.gitignore` 放行的 17 個套件（見 Package Update Workflow），clone 主 repo 就有

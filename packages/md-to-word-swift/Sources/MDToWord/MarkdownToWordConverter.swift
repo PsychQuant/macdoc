@@ -724,13 +724,17 @@ private struct MarkdownWordBuilder {
             runs.append(makeBreakRun())
 
         case let link as Link:
-            let text = plainText(from: link).isEmpty ? (link.destination ?? "") : plainText(from: link)
+            var segments = linkSegments(Array(link.children), base: properties.verticalAlign)
+            if segments.isEmpty {
+                segments = [LinkSegment(text: link.destination ?? "", verticalAlign: properties.verticalAlign)]
+            }
+            let text = segments.map(\.text).joined()
             guard !text.isEmpty else { return }
 
             if let destination = link.destination, !destination.isEmpty {
                 if destination.hasPrefix("#") {
                     let anchor = String(destination.dropFirst())
-                    runs.append(makeRawRun(makeInternalHyperlinkXML(text: text, anchor: anchor)))
+                    runs.append(makeRawRun(makeInternalHyperlinkXML(segments: segments, anchor: anchor)))
                 } else {
                     let relationshipId = nextHyperlinkRelationshipID()
                     document.hyperlinkReferences.append(
@@ -739,7 +743,7 @@ private struct MarkdownWordBuilder {
                     runs.append(
                         makeRawRun(
                             makeExternalHyperlinkXML(
-                                text: text,
+                                segments: segments,
                                 relationshipId: relationshipId
                             )
                         )
@@ -798,48 +802,85 @@ private struct MarkdownWordBuilder {
 
     /// Append a run of inline siblings, carrying `<sup>`/`<sub>` across them.
     ///
-    /// swift-markdown parses `x<sup>2</sup>` as three flat siblings:
-    /// `Text("x")`, `InlineHTML("<sup>")`, `Text("2")`, `InlineHTML("</sup>")`.
-    /// A single node never sees both tags, so the vertical alignment has to be
-    /// tracked across the siblings: an opening tag sets it for the siblings
-    /// that follow, the matching closing tag restores the value the sequence
-    /// started with. Before this, every inline HTML tag was stripped and the
-    /// text landed in a plain run (macdoc#339). Other tags are still stripped.
+    /// swift-markdown parses `x<sup>2</sup>` as flat siblings: `Text("x")`,
+    /// `InlineHTML("<sup>")`, `Text("2")`, `InlineHTML("</sup>")`. A single
+    /// node never sees both tags, so `VerticalAlignTracker` follows them
+    /// across the siblings. Before this, every inline HTML tag was stripped
+    /// and the text landed in a plain run (macdoc#339). Other tags are still
+    /// stripped.
     private mutating func appendInlineSequence(
         _ children: [Markup],
         into runs: inout [Run],
         hyperlinks: inout [Hyperlink],
         properties: RunProperties
     ) throws {
-        var active = properties
+        var tracker = VerticalAlignTracker(base: properties.verticalAlign)
         for child in children {
-            if let inlineHTML = child as? InlineHTML,
-               let alignment = verticalAlignTag(inlineHTML.rawHTML) {
-                switch alignment {
-                case .openSuperscript: active.verticalAlign = .superscript
-                case .openSubscript: active.verticalAlign = .subscript
-                case .close: active.verticalAlign = properties.verticalAlign
-                }
-                continue
-            }
+            if let inlineHTML = child as? InlineHTML, tracker.consume(inlineHTML.rawHTML) { continue }
+            var active = properties
+            active.verticalAlign = tracker.current
             try appendInline(from: child, into: &runs, hyperlinks: &hyperlinks, properties: active)
         }
     }
 
-    private enum VerticalAlignTag {
-        case openSuperscript
-        case openSubscript
-        case close
+    /// The `<sup>`/`<sub>` tags open at one point of a sibling sequence.
+    ///
+    /// A closing tag closes the innermost open tag of its own kind, with
+    /// whatever was opened inside it; one that matches nothing changes
+    /// nothing. So the `c` of `<sup>a<sub>b</sub>c</sup>` is superscript.
+    private struct VerticalAlignTracker {
+        let base: VerticalAlign?
+        private var open: [VerticalAlign] = []
+
+        init(base: VerticalAlign?) { self.base = base }
+
+        var current: VerticalAlign? { open.last ?? base }
+
+        /// True when `rawHTML` is a `<sup>`/`<sub>` tag, with or without
+        /// attributes and in any letter case.
+        mutating func consume(_ rawHTML: String) -> Bool {
+            let tag = rawHTML.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard tag.range(of: "^</?su[pb](\\s[^>]*)?>$", options: .regularExpression) != nil else { return false }
+            let isClosing = tag.hasPrefix("</")
+            let kind: VerticalAlign = tag.hasPrefix(isClosing ? "</sup" : "<sup") ? .superscript : .subscript
+            if !isClosing {
+                open.append(kind)
+            } else if let index = open.lastIndex(of: kind) {
+                open.removeSubrange(index...)
+            }
+            return true
+        }
     }
 
-    /// `<sup>` / `</sup>` / `<sub>` / `</sub>`, any letter case, nothing else.
-    private func verticalAlignTag(_ rawHTML: String) -> VerticalAlignTag? {
-        switch rawHTML.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
-        case "<sup>": return .openSuperscript
-        case "<sub>": return .openSubscript
-        case "</sup>", "</sub>": return .close
-        default: return nil
+    /// A stretch of a link's label with one vertical alignment.
+    private struct LinkSegment {
+        var text: String
+        let verticalAlign: VerticalAlign?
+    }
+
+    /// The label of a link as plain text, split where `<sup>`/`<sub>` changes
+    /// the alignment. `base` is the alignment the link itself sits in, so both
+    /// `<sup>[1](#r1)</sup>` and `[R<sup>2</sup>](url)` keep theirs.
+    private func linkSegments(_ children: [Markup], base: VerticalAlign?) -> [LinkSegment] {
+        var tracker = VerticalAlignTracker(base: base)
+        var segments: [LinkSegment] = []
+        func append(_ segment: LinkSegment) {
+            guard !segment.text.isEmpty else { return }
+            if let last = segments.last, last.verticalAlign == segment.verticalAlign {
+                segments[segments.count - 1].text += segment.text
+            } else {
+                segments.append(segment)
+            }
         }
+        for child in children {
+            if let inlineHTML = child as? InlineHTML, tracker.consume(inlineHTML.rawHTML) { continue }
+            if child is Emphasis || child is Strong || child is Strikethrough {
+                linkSegments(Array(child.children), base: tracker.current).forEach(append)
+            } else {
+                append(LinkSegment(text: plainText(from: child), verticalAlign: tracker.current))
+            }
+        }
+        return segments
     }
 
     private mutating func makeTable(from table: Markdown.Table) throws -> OOXMLSwift.Table? {
@@ -931,32 +972,34 @@ private struct MarkdownWordBuilder {
         return "rId\(baseID + usedCount)"
     }
 
-    private mutating func makeExternalHyperlinkXML(text: String, relationshipId: String) -> String {
+    private mutating func makeExternalHyperlinkXML(segments: [LinkSegment], relationshipId: String) -> String {
         """
         <w:hyperlink r:id="\(relationshipId)">
-            \(hyperlinkContentXML(text))
+            \(segments.map { hyperlinkContentXML($0) }.joined())
         </w:hyperlink>
         """
     }
 
-    private mutating func makeInternalHyperlinkXML(text: String, anchor: String) -> String {
+    private mutating func makeInternalHyperlinkXML(segments: [LinkSegment], anchor: String) -> String {
         """
         <w:hyperlink w:anchor="\(escapeXML(anchor))">
-            \(hyperlinkContentXML(text))
+            \(segments.map { hyperlinkContentXML($0) }.joined())
         </w:hyperlink>
         """
     }
 
-    private mutating func hyperlinkContentXML(_ text: String) -> String {
+    private mutating func hyperlinkContentXML(_ segment: LinkSegment) -> String {
+        let text = segment.text
         var xml = ""
         var cursor = text.startIndex
         while cursor < text.endIndex {
             guard let match = nextInlineMathMatch(in: text, from: cursor) else {
-                xml += hyperlinkTextRunXML(String(text[cursor...]))
+                xml += hyperlinkTextRunXML(String(text[cursor...]), verticalAlign: segment.verticalAlign)
                 break
             }
             if cursor < match.range.lowerBound {
-                xml += hyperlinkTextRunXML(String(text[cursor..<match.range.lowerBound]))
+                xml += hyperlinkTextRunXML(
+                    String(text[cursor..<match.range.lowerBound]), verticalAlign: segment.verticalAlign)
             }
             xml += "<m:oMath>\(match.token.omml)</m:oMath>"
             markMathTokenConsumed(match.token)
@@ -965,13 +1008,14 @@ private struct MarkdownWordBuilder {
         return xml
     }
 
-    private func hyperlinkTextRunXML(_ text: String) -> String {
-        """
+    private func hyperlinkTextRunXML(_ text: String, verticalAlign: VerticalAlign?) -> String {
+        let alignment = verticalAlign.map { "<w:vertAlign w:val=\"\($0.rawValue)\"/>" } ?? ""
+        return """
         <w:r>
             <w:rPr>
                 <w:rStyle w:val="Hyperlink"/>
                 <w:color w:val="0563C1"/>
-                <w:u w:val="single"/>
+                <w:u w:val="single"/>\(alignment)
             </w:rPr>
             <w:t xml:space="preserve">\(escapeXML(text))</w:t>
         </w:r>

@@ -45,7 +45,7 @@ MCP namespace: `mcp__che-word-mcp__<tool>`.
 
 | Mode | Param | Tools | Use when |
 |------|-------|-------|----------|
-| Direct | `source_path` | 33 | 快速 read-only 檢查（list/search/info），不需 open/close lifecycle；`source_path` 與 `doc_id` 擇一 |
+| Direct | `source_path` | 33 | 快速檢視（list/search/info），不需 open/close lifecycle；`source_path` 與 `doc_id` 擇一（4 個只有 `source_path`）。不改來源文件，但 `export_markdown` 會寫檔 |
 | File-to-file | `source_path`（+ `output_path`） | 3 | `classify_form`、`apply_form`、`export_script`：讀磁碟上的檔案、不用 `doc_id`，session 裡未存檔的編輯看不到 |
 | Session | `doc_id` | 237 | 任何寫入或多步驟編輯都要走這個 |
 

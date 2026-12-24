@@ -22,8 +22,13 @@
 # Point the IDD gate at it: `ci.command` in .claude/.idd/local.json
 # → "scripts/ci-gate.sh".
 #
+# Every `swift test` runs with --resolver-fingerprint-checking warn, as the
+# gate command did before this script: a recorded fingerprint that differs
+# from the remote tag is reported, not fatal.
+#
 # The shebang is /bin/bash, which is bash 3.2 on macOS: no mapfile, no
-# associative arrays (#287).
+# associative arrays (#287). The shell tests run under /bin/bash too, not the
+# bash found on PATH, so a bash 4 construct fails here and not later.
 
 set -uo pipefail
 
@@ -36,11 +41,12 @@ for arg in "$@"; do
     case "$arg" in
         --shell-only) RUN_SWIFT=0; RUN_PACKAGES=0 ;;
         --skip-packages) RUN_PACKAGES=0 ;;
-        -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+        -h|--help) awk 'NR > 1 { if (!/^#/) exit; print }' "$ROOT/scripts/ci-gate.sh"; exit 0 ;;
         *) echo "ci-gate: unknown option: $arg" >&2; exit 64 ;;
     esac
 done
 
+SWIFT_TEST=(swift test --resolver-fingerprint-checking warn)
 FAILED=()
 
 step() {
@@ -55,7 +61,7 @@ step() {
 }
 
 if [ "$RUN_SWIFT" -eq 1 ]; then
-    step "swift test (root)" swift test
+    step "swift test (root)" "${SWIFT_TEST[@]}"
 fi
 
 if [ "$RUN_PACKAGES" -eq 1 ]; then
@@ -66,14 +72,14 @@ if [ "$RUN_PACKAGES" -eq 1 ]; then
     else
         while IFS= read -r pkg; do
             if [ -n "$pkg" ]; then
-                step "swift test (packages/$pkg)" swift test --package-path "packages/$pkg"
+                step "swift test (packages/$pkg)" "${SWIFT_TEST[@]}" --package-path "packages/$pkg"
             fi
         done < <(printf '%s\n' "$PACKAGE_TEST_FILES" | sed -E 's#^packages/([^/]+)/.*#\1#' | sort -u)
     fi
 fi
 
 for test_script in scripts/tests/*.sh; do
-    step "$test_script" bash "$test_script"
+    step "$test_script" /bin/bash "$test_script"
 done
 
 echo
