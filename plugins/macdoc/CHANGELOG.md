@@ -9,6 +9,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `plugin.json` description field. Section categorization is best-effort —
 > review and refine `Added` / `Changed` / `Fixed` etc. as needed.
 
+## [Unreleased]
+
+### Added
+
+- `macdoc word form apply --table-defaults <paraId>=col:<欄>/row:<列>`（需要下一版 CLI，PsychQuant/macdoc#250）：以表格裡任一段落點名表格，用格線欄列號點名填寫欄，整格落在範圍內的儲存格一次照 `--field` 處理（字級、靠左、垂直置中、清空段落），和 `--field` 共用字級與衝突檢查；標籤欄與只有一部分在範圍內的儲存格不動，後者列在 stderr；同一張表點名多次取聯集。格線無法判讀、欄列號超出表格、沒有選到任何填寫欄、有內容的填寫格段落沒有 `w14:paraId` 時拒絕；全空且沒有 paraId 的格與沒有段落的格不動並列在 stderr，選取的填寫格全是這種格時拒絕。`--field-size` 現在也可以只搭配 `--table-defaults`。
+- `macdoc word form classify --grid`（需要下一版 CLI，PsychQuant/macdoc#250）：在類型與文字之間多印一欄儲存格的格線位置（`t1:r2c3`，合併儲存格寫範圍，不在儲存格裡印 `-`，格線讀不懂的表格印 `t<n>:?` 並在 stderr 註明）；不加 `--grid` 時輸出不變。
+- `macdoc docx apply` 的 `insert_paragraph` 可加 `"inherit_anchor_format": true`（需要下一版 CLI）：新段落沿用錨點的段落與文字格式，規則與 `word form apply --insert-after` 相同；插在錨點之後時，錨點的分節符移到新段落。沒寫這個欄位時輸出不變。CLI 依賴的 ooxml-swift 下限升到 3.20.0（PsychQuant/macdoc#251）。
+- `macdoc word form apply --remove-table <paraId>`（需要下一版 CLI）：刪掉段落所在的整張本文層表格，和 `--remove`、`--truncate-from` 一起判斷；表格裡另一半留下的書籤等範圍標記留在表格原本的位置，巢狀表格、文字方塊裡的表格與段落、帶分節符的表格內段落，以及被其他選項點名的段落會拒絕（PsychQuant/macdoc#250）。
+
+### Changed
+
+- `swiftify` skill 的〈相關〉加上指向 che-word-mcp plugin 的 `track-changes-edit`：要給人審閱的修改用那個 skill，不用 slot（PsychQuant/macdoc#242）。
+- `macdoc word form` 背後的表單整理函式庫改用 ooxml-swift 3.21.0 的 `DocxForm` product（PsychQuant/macdoc#274，PsychQuant/ooxml-swift#238），行為不變。
+- `word reverse --slot` 的整理提示改由 CLI 內的一份對照（`ParagraphKind.applyOption`）產生，輸出不變。swiftify skill 的分流表有測試比對這份對照：每個類別恰好一列、列出同一個選項，沒有整理選項的類別不提任何類別的整理選項。macdoc SKILL.md 以選項為列的說明表仍是手寫（PsychQuant/macdoc#255）。
+- `macdoc word form apply`（需要下一版 CLI）的刪除會守住本文層的結構（PsychQuant/macdoc#250）。原檔本來就是這樣的情況不擋：
+  - 刪完後原本被表格以外的區塊隔開的兩張表會緊鄰時拒絕（Word 會把它們併成一張）；以前 `--remove` 刪掉兩張表之間唯一的段落會照樣寫出。
+  - 刪到本文沒有內容時拒絕。
+  - 本文原本以段落結尾、刪完會以表格或 `w:altChunk` 結尾時，在最後補一個空段落並在 stderr 註明；以前 `--truncate-from` 切在表格後的段落時，輸出以表格結尾。
+  - 沒有截斷時，刪完後最後一節沒有內容就拒絕。
+  - `word/document.xml` 有多個 `w:body`（不是一般的 Word 文件）時，任何刪除都拒絕；不刪除的操作不受影響。
+
+### Fixed
+
+- `macdoc word form classify`／`apply`（需要下一版 CLI）在資源上設了上限，並把查找改成一次建表（PsychQuant/macdoc#252）：
+  - 封裝超過 10,000 個 entry，或 entry 名稱以 `/`、`\`、磁碟機代號（如 `C:`）開頭、任一段是 `..` 時拒絕並點名（名稱逐個 Unicode scalar 判讀，`/` 後面接組合字元也算）；重複的名稱與名稱裡的控制字元還沒處理（PsychQuant/macdoc#266）；`classify` 只解壓 `word/document.xml` 與 `word/numbering.xml`，大小上限只算這兩個 part。
+  - XML part 超過 257 層巢狀（XMLParser 能接受的最深層數）或 5,000,000 個 tag 時拒絕，不再可能在 `--remove`／`--truncate-from` 的遞迴裡堆疊溢位。
+  - 字元參照不再接受正負號與大寫 `&#X`，也不再解碼 XML 1.0 不允許的字元（例如 `&#x1B;`），照原文保留；解碼改為逐個 Unicode scalar 走訪，`;` 後面接組合字元也照 XML parser 的讀法解碼。
+  - paraId 與元素名的查找改為建立 index 時一次建表：`checkConflicts` 與各操作定位 paraId 不再每次走訪整份 part；`--remove`／`--truncate-from` 的配對檢查只走訪相關的標記元素，但每個被刪段落仍各走訪一次，每次編輯後也仍重建整份 index（PsychQuant/macdoc#265）。
+- `macdoc word form apply`（需要下一版 CLI）的幾個邊界不再靜默略過或留下不完整的標記（PsychQuant/macdoc#253）：
+  - `--field` 因同格有巢狀表格、內容控制項或 `w:customXml` 而不清空段落時，stderr 註明是哪一欄、哪一種結構；欄位段落裡內容控制項既有的 `w:sdtPr/w:rPr` 也設成欄位字級。
+  - 帶自己清單編號（`w:numId` 為 0 的除外）或段落標記修訂的段落不再被當成空段落刪掉。
+  - `--remove` 與 `--truncate-from` 保留另一半不在這次要刪的範圍裡的書籤、註解範圍、移動範圍與權限範圍標記（在儲存格或文字方塊裡、後面已經沒有留下的區塊時，標記移到前面最近一個留下的段落結尾；移過去的標記若在新位置會解析成別的 namespace，帶上原本的 namespace 宣告；標記本身、外層被刪的元素或要移入的段落帶 Markup Compatibility 標記（`mc:Ignorable` 等屬性，或 `mc:AlternateContent` 這類元素，Word 的文字方塊就包在裡面）時改成拒絕，不搬動這些規則）；同一格要刪的幾段合起來判斷，合起來會清空儲存格或讓它以表格結尾時拒絕，並列出造成問題的段落；`--remove` 把截斷點之前的內容全部刪掉時，在修改前就拒絕；會把一個欄位（開頭、分隔、結尾）拆開、或刪掉註解引用而留下它的範圍時改成拒絕（原本會成功寫出斷掉的欄位或沒有錨點的註解）。跨段落的欄位與註解，把相關段落都列入 `--remove` 就能一起刪。
+
+## [1.14.0] - 2026-11-04
+
+### Added
+
+- CLI binary **0.16.0 → 0.17.0**：帶進 `macdoc word form classify|apply` 與 `word reverse --slot` 的整理提示（PsychQuant/macdoc#249）。
+- 新命令 `macdoc word form classify|apply`（CLI 0.17.0+）：render 之後整理填好的官方表單（PsychQuant/macdoc#249）。`classify` 列出每個帶 `w14:paraId` 的段落與類型（`list-checkbox` / `checkbox-line` / `table-field` / `body`，依結構判定、不靠字面）；`apply` 提供 `--field`（字級一致、靠左、垂直置中、刪同格空段落）、`--field-size`、`--checkbox-font`（方框同一字型，各自保留原字級；原生核取方塊內容控制項不改）、`--tick-list`、`--insert-after`（沿用錨點格式；錨點帶分節符時分節符移到最後插入的段落）、`--remove`、`--truncate-from`。只以字串修改 `word/document.xml` 裡被點名的元素，其他 part 的內容逐位元組不變（zip 容器重新寫出）；所有 paraId 先驗、互相衝突的點名整次拒絕、任一步失敗都不寫檔，非 `--force` 時輸出路徑在執行期間出現檔案也不覆寫（不支援排他 rename 的磁碟改用存在檢查；指向不存在目標的 symlink 也算已存在），暫存檔寫在輸出目錄旁權限 0700 的暫存資料夾裡，輸出檔沿用輸入檔權限。`--truncate-from` 從某一節的第一段截斷時，保留內容最後的分節設定移到文件末端，不會多出空白頁。`classify` 只列出 8 位十六進位的 paraId，預覽換掉控制字元與雙向文字控制字元。
+- `macdoc word reverse --slot`：slot 是 `table-field`、`checkbox-line` 或 `list-checkbox` 時，在 stderr 印一行 note 指出對應的 `word form apply` 選項。
+- skill：swiftify 加上第 6 步（表單整理）與類型→選項對照表；macdoc skill 加上 `word form` 命令參考。
+- skill：1.14.0 版本紀錄。
+
 ## [1.13.0] - 2026-09-28
 
 ### Security

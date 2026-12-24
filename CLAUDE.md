@@ -35,7 +35,7 @@ This file provides guidance to Claude Code when working with code in this reposi
 
 **macdoc** 是一個原生 macOS 文件處理工具集，專注於文件格式解析、轉換和 OCR 功能。整個專案使用 Swift 開發，充分利用 Apple 平台的原生能力。
 
-本 repo 同時是 **Claude Code plugin marketplace**（`.claude-plugin/marketplace.json` + `plugins/`，2026-07 起，#112）：發布 `che-word-mcp`、`che-pdf-mcp`、`che-pptx-mcp`、`macdoc` 四個 plugins，使用者以 `claude plugin marketplace add PsychQuant/macdoc` 安裝。注意 `plugins/`（plugin shells，正常入版控）與 `packages/`（gitignored 本地套件）的差異；MCP shells 的 wrapper 從各 binary repo 的 GitHub Releases 自動下載 binary，安裝前強制驗證 sha256 + Developer ID 簽章鏈（requirement-based codesign，Team `6W377FS7BS`）。發布新版時同步 bump `plugins/<name>/.claude-plugin/plugin.json` 與 `.claude-plugin/marketplace.json` 兩處版本；**binary-backed plugin 的 `binary_version` 只在 binary repo 發新 release 後才改**（shell-only 變更 bump `version` 即可，#116 解耦契約）。
+本 repo 同時是 **Claude Code plugin marketplace**（`.claude-plugin/marketplace.json` + `plugins/`，2026-07 起，#112）：發布 `che-word-mcp`、`che-pdf-mcp`、`che-pptx-mcp`、`macdoc`、`docflow` 五個 plugins（`docflow` 2026-11 由 psychquant-claude-plugins 移入，#256），使用者以 `claude plugin marketplace add PsychQuant/macdoc` 安裝。注意 `plugins/`（plugin shells，正常入版控）與 `packages/`（gitignored 本地套件）的差異；MCP shells 的 wrapper 從各 binary repo 的 GitHub Releases 自動下載 binary，安裝前強制驗證 sha256 + Developer ID 簽章鏈（requirement-based codesign，Team `6W377FS7BS`）。**binary-backed plugin 的 binary pin 只在 binary repo 發新 release 後才改，一律用 `scripts/marketplace-pins.sh update <plugin>`**（`make pins-update PLUGIN=…`，#279）：它同時改 `plugin.json`、marketplace 條目、MCP 的 submodule gitlink、plugin 的 CHANGELOG 與 [`docs/marketplace-pin-history.md`](docs/marketplace-pin-history.md)，改完做全表比對，只 commit 不推送。`status`（`make pins-status`）對照 pin、上游最新 release 與本機已安裝版本，不改工作目錄、index 與本機分支，但會 `git fetch`（更新 remote-tracking refs）。`sync-local`（`make pins-sync`）在本機單純落後時快轉、已同步時略過這一步，接著更新本機已安裝的 plugin；本機領先、分岔、有 `index.lock`、有進行中的 git 操作、沒有 upstream、upstream 分支已不在遠端，或狀態無法判定時一律拒絕。和 `harness-devtools:plugin-update` 的分工：這個 marketplace 的 binary pin 由這支腳本改；`plugin-update` 只用在不動 binary 的 shell-only 版本 bump（skill、wrapper、hook 的變更 bump `version`，仍要同步 `plugin.json` 與 marketplace 條目兩處，#116 解耦契約）與本機安裝，不拿它改 `binary_version`。
 
 ## Project Structure
 
@@ -43,10 +43,11 @@ This file provides guidance to Claude Code when working with code in this reposi
 macdoc/                        # Monorepo 根目錄（同時也是 CLI 專案）
 ├── Package.swift              # CLI 的 Swift Package 定義
 ├── Sources/
-│   └── MacDocCLI/             # CLI 入口點
+│   ├── MacDocCLI/             # CLI 入口點
 │       ├── MacDoc.swift       # 主命令（Convert + PDF + Bib + Config + OCR + Docx + Word 子命令群）
 │       ├── MacDoc+Convert.swift # Convert 統一轉換入口（17 種轉換，textutil-compatible）
 │       ├── MacDoc+PDF.swift   # PDF 子命令群（Phase 1 pipeline）
+│       ├── MacDoc+PDFForm.swift / MacDoc+PDFFormSupport.swift  # pdf form-skeleton / form-fill / visual-diff（#240）
 │       ├── MacDoc+PDF+Phase2.swift # PDF Phase 2 consolidation 子命令
 │       ├── MacDoc+Bib.swift   # Bib 子命令群（.bib → APA 7 HTML/Markdown/JSON）
 │       ├── MacDoc+Config.swift# Config 子命令群（AI 設定管理）
@@ -76,7 +77,7 @@ macdoc/                        # Monorepo 根目錄（同時也是 CLI 專案）
 │   ├── surya-swift/           # Layer 1: OCR 文字辨識
 │   └── pdf-to-latex-swift/    # PDF → LaTeX pipeline（簡化: GLM-OCR + Phase 2）
 ├── mcp/                       # MCP 工具（各自獨立 git repo，.gitignore 忽略）
-│   ├── che-word-mcp/          # Layer 4: Word 文件處理 MCP（245 工具）
+│   ├── che-word-mcp/          # Layer 4: Word 文件處理 MCP（248 工具，4.10.0）
 │   └── che-pdf-mcp/           # Layer 4: PDF 文件處理 MCP（25 工具）
 ├── cli/                       # CLI 實驗專案（預設 .gitignore；FastOCR 為 submodule）
 │   └── FastOCR/               # GLM-OCR PDF→Markdown CLI + 實驗 harness（submodule）
@@ -94,9 +95,12 @@ che-word-mcp ────────┘                       ├──→ ooxm
   └──→ ooxml-swift (直接讀寫)                 └──→ markdown-swift         marker-swift
                                                                         surya-swift
 macdoc CLI ──→ pdf-to-latex-swift (PDFToLaTeXCore)                      pdf-to-latex-swift
+macdoc CLI ──→ pdf-form-fill-swift ──→ pdf-visual-diff-swift (form overlay + pixel verification, #240)
+pdf-to-latex-swift ──→ pdf-visual-diff-swift (page geometry in compare)
 macdoc CLI ──→ bib-apa-to-html-swift ──→ bib-apa-swift ──→ biblatex-apa-swift
 macdoc CLI ──→ bib-apa-to-md-swift  ──→ bib-apa-swift ──→ biblatex-apa-swift
 macdoc CLI ──→ word-builder-swift ──→ ooxml-swift (fluent Swift API for .docx, 1:1 mirror of docx.js)
+macdoc CLI ──→ ooxml-swift's DocxForm product (string-level form normalization for `word form`, ZIPFoundation only — does not use OOXMLSwift; ooxml-swift 3.21.0+, moved out of this repo in #274)
 
 che-pdf-mcp
 └──→ Vision.framework / surya-swift
@@ -263,23 +267,25 @@ swift package clean && swift build
   - `LaTeXEnvChecker` — `\begin`/`\end` 配對檢查與修復
   - `TexCompileChecker` — pdflatex log 解析（支援 `!` 和 file-line-error 格式）
   - `Consolidator` — 機械步驟 + agent 迭代修復 orchestrator
-- **依賴**：swift-argument-parser
+  - `PageGeometryComparison` — compare 的頁面幾何層（各頁尺寸、A4 分類、尺寸不同的頁；#240）
+- **依賴**：swift-argument-parser、pdf-visual-diff-swift（頁面幾何）
 - **平台**：macOS 14+
 
 #### macdoc (CLI)
 - **用途**：CLI 工具，整合各套件功能
 - **Convert**：統一轉換入口（`macdoc convert --to <format> <file>`），textutil-compatible 語法，17 種轉換
-- **PDF**：簡化 pipeline（init → render → ocr → chapters → assemble）+ Phase 2（normalize → fix-envs → compile-check → consolidate）。舊的 block-level transcribe 已 deprecated，改用整頁 GLM-OCR。
+- **PDF**：簡化 pipeline（init → render → ocr → chapters → assemble）+ Phase 2（normalize → fix-envs → compile-check → consolidate）。舊的 block-level transcribe 已 deprecated，改用整頁 GLM-OCR。另有表單疊印與逐像素比對（form-skeleton → form-fill，visual-diff；#240），compare 會列頁面幾何。
 - **Bib**：BibLaTeX → APA 7 HTML/Markdown（to-html, to-md, list，支援 --key 過濾）
 - **Config**：AI 後端設定管理
-- **依賴**：word-to-md-swift + marker-word-converter-swift + word-to-html-swift + html-to-word-swift + md-to-word-swift + pdf-to-md-swift + pdf-to-docx-swift + marker-swift + pdf-to-latex-swift + html-to-md-swift + md-to-html-swift + srt-to-html-swift + bib-apa-to-html-swift + bib-apa-to-json-swift + bib-apa-to-md-swift + ArgumentParser
+- **依賴**：word-to-md-swift + marker-word-converter-swift + word-to-html-swift + html-to-word-swift + md-to-word-swift + pdf-to-md-swift + pdf-to-docx-swift + marker-swift + pdf-to-latex-swift + html-to-md-swift + md-to-html-swift + srt-to-html-swift + bib-apa-to-html-swift + bib-apa-to-json-swift + bib-apa-to-md-swift + pdf-visual-diff-swift + pdf-form-fill-swift + ArgumentParser
 
-#### che-word-mcp（245 工具）
+#### che-word-mcp（248 工具，binary 4.10.0 實測）
 - **用途**：Word 文件處理 MCP，讓 Claude 能讀取和分析 Word 文件
 - **功能**：OOXML 讀寫（段落、表格、清單、圖片、樣式）+ Markdown 匯出 + 腳本管線（`export_script` / `get_script_coverage` / `execute_script`——與 `macdoc word reverse` 同一條 ooxml-swift transcoder code path，byte-equal parity 由共享 library 結構保證，見 Spectra change `che-word-mcp-script-pipeline-parity`）
 - **依賴**：ooxml-swift + word-to-md-swift
 - **架構**：Server.swift（~16,000 行）+ satellite tool 檔（MarkdownExportTools / ReadbackTools / ScriptPipelineTools）
 - **Binary**：`.build/release/CheWordMCP`
+- **規格**：工具的行為規格在 che-word-mcp repo 的 `docs/spectra/specs/`（2026-11-17 從本 repo 的 `openspec/specs/` 搬過去 14 份）。CLI 與 MCP 共用腳本管線的約定 `che-word-mcp-script-pipeline-tools` 是跨 repo 的，留在本 repo。改 che-word-mcp 工具的行為時，在 che-word-mcp 開 change，不在這裡新增 `che-word-mcp-*` 規格。
 
 ### che-pdf-mcp（25 工具）
 - **用途**：PDF 文件處理 MCP，讓 Claude 能讀取和分析 PDF 文件
@@ -421,6 +427,8 @@ swift build
 | `packages/pptx-swift` | https://github.com/PsychQuant/pptx-swift.git | PresentationML (.pptx) 解析與生成（v0.1.0+；v0.2.0 起有公分↔EMU 幾何模組與圖片原生比例，#90） |
 | `packages/pdf-to-latex-swift` | https://github.com/PsychQuant/pdf-to-latex-swift.git | PDF → LaTeX pipeline (consumed via remote url dep since #79) |
 | `packages/ocr-swift` | https://github.com/PsychQuant/ocr-swift.git | OCR pipeline (MLX + Ollama backends, PDFKit extractor; consumed via remote url dep since #79) |
+| (remote only) | https://github.com/PsychQuant/pdf-visual-diff-swift.git | Threshold-free pixel verification of PDFs: signed RGB difference, overlay checks, preserved regions, A4 geometry (#240) |
+| (remote only) | https://github.com/PsychQuant/pdf-form-fill-swift.git | Blank-form overlay filling: skeleton, xelatex overlay, 1:1 stamping, built-in verification (#240) |
 | `mcp/che-word-mcp` | https://github.com/PsychQuant/che-word-mcp.git | Word MCP（submodule） |
 | `mcp/che-pdf-mcp` | https://github.com/PsychQuant/che-pdf-mcp.git | PDF MCP（submodule） |
 | `mcp/che-pptx-mcp` | https://github.com/PsychQuant/che-pptx-mcp.git | PPTX MCP（submodule） |
@@ -436,11 +444,17 @@ swift build
 - `Sources/MacDocCLI/MacDoc+Docx.swift` - `macdoc docx ...` 子命令（apply / plan / verify / diff —— manifest-driven .docx edit workflows，per openspec change `macdoc-docx-workflow-cli`，library 在 `packages/docx-workflow-swift`）
 - `Sources/MacDocCLI/MacDoc+Word+Render.swift` - `macdoc word render <script.mdocx.swift|.mdocx> --to-docx <out> [--verify-against <ref.docx>] [--force]`（腳本 → docx；`word reverse` 的反向半邊，補實 `mdocx-grammar` 早已具名卻從未實作的命令）。與 che-word-mcp 的 `execute_script` **呼叫同一個** shared entry point（ooxml-swift `Transcode/ScriptPipelineExecute.swift` 的 `scriptPipelineExecute`，v2.1.0 起），兩面因此由結構保證一致而非靠慣例。**`--verify-against` 是 opt-in**：不給就不驗、也不印任何驗證結論——沉默永遠不等於通過；給了則不符時 exit 非零並列出不符的 part。ordering contract：參考檔在**任何寫入之前**先讀進記憶體，因此 `--to-docx` 與 `--verify-against` 指向同一路徑時比對的是寫入前的位元組，不會自我比對出假通過。
 - `Sources/MacDocCLI/MacDoc+Word.swift` - `macdoc word reverse <docx> --to-mdocx <out> [--from-oplog] [--force] [--coverage] [--paragraphs-only] [--slot name=paraId]…`（docx → `.mdocx.swift` 腳本反向轉換；transcoder 本體在 ooxml-swift 的 `ScriptExporter`/`ScriptImporter`）。**預設 full-fidelity**（format-alignment-engine Phase C #130）：全 parts 騎在腳本上（raw channel byte-equal floor）+ typed DSL 升級（`ReverseExtractor` 的 trial-rebuild byte-equal gate 通過才升級，涵蓋 run rPr / paragraph pPr / sections / canonical tables 五層）；執行腳本重建出 Stage B byte-equal 的 docx。**真實 Word 文件的 document.xml 現在會升級**（word-canonical-forms #131，ooxml-swift v1.4.0）：新增 Word-canonical 詞彙（root namespace 雲、rsid 家族、`xml:space`、inline passthrough markers（bookmark/proofErr）、pPr/rPr 長尾、docGrid/section-type/pgSz、CRLF prolog）後，`90_template_ja.docx`（JPA 日文學術 template）的 document.xml 由 0% 升到 **per-part 100%**（aggregate 53.5%，餘量為尚無 typed 表示的 sibling parts）。`--paragraphs-only` 退回舊的段落 text+styleId 反向（無 byte-equal 保證）；有 oplog sidecar 時仍優先匯出現況 log。`--coverage` 印出 dual-track 覆蓋率報告：每個 part 的 DSL/raw split + aggregate %（DSL 份額 = byte-equal 證明過的 typed 重建；raw = 逐字搬運；基線數字見 [docs/format-alignment-baselines.md](docs/format-alignment-baselines.md)）。`--slot name=paraId`（可重複，Phase D + #131）：指定段落的文字成為腳本的 Swift 函式參數；**DSL-spellable 段落**走 script-text 參數，**raw-form 格式化段落**（真實 template 常見）走 op-level 替換（`// @slot` directive + 替換 `setRuns` run text；**多 run 段落**自 ooxml-swift v3.8.0 起也可指定（#131 / ooxml-swift PR #92）：新文字放進第一個非空白的 carrier run、其餘 run 文字清空但保留格式，呼叫端無法指定 carrier），**raw-channel 文件**（整個 document.xml 落 raw，如含表格的官方表單）走 carried XML 內 paraId 定位的 run 級手術（`// @slot-raw` directive；#171，ooxml-swift v3.5.0——結構感知定位、identity-shortcut default、fail-loud import＋術後 well-formedness 驗證；fail-loud 涵蓋格式錯誤的 `// @slot-raw`、找不到／重複／不在段落上的 paraId、缺 call-site 值——但 directive 被刪掉、或寫成 importer 不認得的 `// @` 關鍵字時，對應參數沒被綁定，render 仍沉默輸出預設值，見 PsychQuant/ooxml-swift#95；CLI 需 0.8.0+，0.7.0 會把 `// @slot-raw` 當註解，見 #198），三者都 strict mode 明確指定、不推斷；無 slot 時腳本逐字重建 byte-equal。**能拼寫 ≠ 理解渲染效果**（render-effect-semantics 第三層）：typed 欄位對排版的實際效果由 [docs/render-effect-registry.md](docs/render-effect-registry.md) 台帳記錄——每條 entry 須經 gated perturbation probe（`RUN_WORD_INTEGRATION=1 swift test --filter RenderEffectProbeTests`，真實 Word 渲染 + PDFKit 幾何量測）驗證方標 `verified`（no probe, no claim）；slot 換內容另有渲染驗收（RealTemplateUpgradeTests scenario (d)：頁數/頁框/被替換頁行距結構不變、未動頁 pixel-equal）
+- `Sources/MacDocCLI/MacDoc+Word+Form.swift` - `macdoc word form classify <in.docx> [--grid]`（列出帶 `w14:paraId` 的段落與類型 `list-checkbox`／`checkbox-line`／`table-field`／`body`；`--grid` 多印儲存格的格線位置）與 `macdoc word form apply <in.docx> --to-docx <out> [--field <paraId>]… [--table-defaults <paraId>=col:<欄>/row:<列>]… [--field-size <pt>] [--checkbox-font <font>] [--tick-list <paraId>]… [--insert-after <paraId>=<text>]… [--remove <paraId>]… [--remove-table <paraId>]… [--truncate-from <paraId>] [--force]`（render 之後整理填好的表單，#249；`--remove-table`、本文層的結構規則與 `--table-defaults`，#250）；也提供 `word reverse --slot` 的整理提示（`SlotFollowUp`）。library 是 ooxml-swift 的 `DocxForm` product（見下方 DocxForm 一節，#274），規格在 openspec change `docx-form-normalization`
 - `Sources/MacDocCLI/MacDoc+Convert.swift` - Convert 統一轉換入口（17 種轉換，textutil-compatible）
 - `Sources/MacDocCLI/MacDoc+PDF.swift` - PDF 子命令（簡化 pipeline: ocr + Phase 2 consolidation）
+- `Sources/MacDocCLI/MacDoc+PDFForm.swift`、`MacDoc+PDFFormSupport.swift` - `pdf form-skeleton` / `form-fill` / `visual-diff`（#240；核心在 pdf-visual-diff-swift、pdf-form-fill-swift）
 - `Sources/MacDocCLI/MacDoc+OCR.swift` - deprecation shim（#145）：`macdoc ocr` 已移除，印遷移訊息指向 bestocr 並以 exit 2 結束。通用文字辨識歸 PsychQuant/bestOCR 單點；pdf-to-latex 內部頁級 OCR（PageOCRRunner）不受影響，其委派屬第二期（bestOCR#55 介面定案後）
 - `Sources/MacDocCLI/MacDoc+Bib.swift` - Bib 子命令（.bib → APA 7 HTML/Markdown，支援 --key 過濾）
 - `Sources/MacDocCLI/MacDoc+Config.swift` - Config 子命令（AI 設定管理）
+
+### DocxForm（ooxml-swift 的 product，3.21.0 起）
+`macdoc word form` 背後的函式庫，#274 起住在 ooxml-swift（`Sources/DocxForm`，PsychQuant/ooxml-swift#238），macdoc 以 `.product(name: "DocxForm", package: "ooxml-swift")` 依賴它。只以字串修改 `word/document.xml` 裡被點名的元素，不經 ooxml-swift 的 typed 模型（typed 重新序列化會改寫正文，ooxml-swift#133）；其他 part 逐位元組不變。檔案說明見 ooxml-swift 的原始碼；修改表單整理的行為在 ooxml-swift 開 issue。
+- `Sources/MacDocCLI/WordFormApplyOption.swift` - 段落類型 → `word form apply` 旗標的對照（`ApplyOption`、`ParagraphKind.applyOption`，#255）。它是 CLI 的取用方式，不是格式，所以留在 macdoc，不在 ooxml-swift（#274、`.claude/rules/format-library-vs-access-surface.md`）
 
 ### pdf-to-latex-swift
 - `Sources/PDFToLaTeXCore/AIConfig.swift` - AI CLI 工具設定
@@ -469,7 +483,7 @@ swift build
 - `Sources/OOXMLSwift/Models/SemanticAnnotation.swift` - 語義標註定義
 
 ### che-word-mcp
-- `Sources/CheWordMCP/Server.swift` - MCP 伺服器主體（245 工具；script-pipeline handlers 在 ScriptPipelineTools.swift）
+- `Sources/CheWordMCP/Server.swift` - MCP 伺服器主體（248 工具，4.10.0；script-pipeline handlers 在 ScriptPipelineTools.swift）
 - `Package.swift` - 依賴 ooxml-swift + word-to-md-swift
 
 ### che-pdf-mcp
