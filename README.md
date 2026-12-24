@@ -5,13 +5,14 @@
 > - Anthropic token-count transport 層：macOS 27.0（arm64）、Apple Swift 6.3.3；狀態為 `implemented-not-live-verified`，固定 endpoint、錯誤映射與資料遮蔽只以注入 transport 驗證，沒有呼叫 live Anthropic。
 > - Windows／Linux token 計數：macdoc CLI 與 `TokenCounter` package；狀態為 `not-supported`，目前 manifests 僅宣告 macOS 14+，不得由離線演算法外推 runtime 支援。
 > - `docflow` plugin（`doc-synth` skill）：只有提示詞、沒有 binary，不綁平台；`.docx` 的段落抽取要用 `che-word-mcp`（macOS），`.tex` 輸出的驗證要用 `xelatex`；狀態為 `prompt-only`，沒有自動化測試。
+> - `che-latex-mcp` plugin：macOS 的 binary MCP server，wrapper 從 [PsychQuant/che-latex-mcp](https://github.com/PsychQuant/che-latex-mcp) 的 GitHub Release 下載 binary；狀態為 `not-verified`，plugin 於 2026-12 由 psychquant-claude-plugins 原樣移入（#258），移入後還沒有在 macOS 上從這個 marketplace 安裝驗收。
 > - 證據：`swift test --filter TokenCountCommandTests`、`swift test`（`packages/token-counter-swift`），以及 `Tests/MacDocCLITests/TokenCountCommandTests.swift`。
 
 原生 macOS 文件處理工具集，專注於文件格式轉換和 OCR。使用 Swift 開發，充分利用 Apple 平台原生能力（PDFKit、Vision.framework）。
 
 ## Claude Code Plugin Marketplace
 
-本 repo 同時是 Claude Code plugin marketplace，提供 macdoc 生態系的 5 個 plugins：
+本 repo 同時是 Claude Code plugin marketplace，提供 macdoc 生態系的 6 個 plugins：
 
 | Plugin | 內容 |
 |--------|------|
@@ -19,16 +20,19 @@
 | `che-pdf-mcp` | PDF MCP server（PDFKit 解析、Vision OCR） |
 | `che-pptx-mcp` | PowerPoint (.pptx) MCP server（PresentationML 解析與生成） |
 | `docflow` | 文件多版本的語意整合（`doc-synth` skill：.tex / .md / .ipynb / .docx 依段落維度取捨，並記錄每段來源） |
+| `che-latex-mcp` | LaTeX 專案 MCP server（編譯、git ref 視覺 diff、版面重疊偵測、字型缺字與半形標點檢查）與 6 個 skills |
 | `macdoc` | macdoc CLI 使用指南 skill |
 
 ```bash
 claude plugin marketplace add PsychQuant/macdoc
-claude plugin install che-word-mcp@macdoc   # 或 che-pdf-mcp / che-pptx-mcp / macdoc / docflow
+claude plugin install che-word-mcp@macdoc   # 或 che-pdf-mcp / che-pptx-mcp / macdoc / docflow / che-latex-mcp
 ```
 
-MCP plugins 的 wrapper 會自動從各 repo 的 GitHub Releases 下載 universal binary，並在安裝前**強制驗證** sha256 與 Developer ID 簽章鏈（Team `6W377FS7BS`）；驗證不過即拒裝。
+`che-word-mcp`、`che-pdf-mcp`、`che-pptx-mcp` 的 wrapper 會自動從各 repo 的 GitHub Releases 下載 universal binary，並在安裝前**強制驗證** sha256 與 Developer ID 簽章鏈（Team `6W377FS7BS`）；驗證不過即拒裝。`che-latex-mcp` 的 wrapper 是移入前的版本，做法不同：binary 裝在 `~/bin`，下載後比對 release 公布的 SHA-256，不符即拒裝，但讀不到公布的 SHA-256 時仍會安裝並在 stderr 註明沒有檢查，也不檢查簽章。
 
 > 遷移註記：`che-word-mcp` 與 `macdoc` 兩個 plugins 原先發布於 `psychquant-claude-plugins` marketplace，自 2026-07 起以本 marketplace 為準。
+>
+> `che-latex-mcp` 於 2026-12 由 `psychquant-claude-plugins` 移入（#258）。已從那邊安裝的人改用這裡的版本：`claude plugin uninstall che-latex-mcp@psychquant-claude-plugins`，再 `claude plugin install che-latex-mcp@macdoc`；已下載到 `~/bin` 的 binary 可以沿用。
 
 ## Prerequisites
 
@@ -301,7 +305,7 @@ macdoc pdf visual-diff --original blank.pdf --reproduced filled.pdf --overlay ov
 五項檢查（疊印以外的差異、原表變亮、疊印壓到原表、裁掉的邊條有墨、打的字沒進成品）全部為 0 才以 0 結束；
 `--diff-dir` 寫出 `diff_signed.png`、`diff_abs.png`、`diff.bin`、`report.json`。多行欄位用
 `\atbox{x}{y}{寬}{字級}{文字}`，在寬度內自動換行。成品不能是原表或 .tex 本身；旋轉或帶註解（連結、表單欄位）
-的原表會被拒絕；疊印層的繪圖超出頁緣時也拒絕（離頁緣一頁內逐像素檢查，更遠的從內容串流找），因為被裁掉的部分任何算繪都看不到，帶註解的疊印層同樣拒絕。寫出的檔案在 stderr 報「已寫入」，
+的原表會被拒絕；疊印層的繪圖超出頁緣時也拒絕（離頁緣一頁內逐像素檢查，更遠的從內容串流找），因為被裁掉的部分任何算繪都看不到，帶註解的疊印層同樣拒絕。疊印層有寫在節點外的文字時拒絕（那些字不會印出來；多打的 `;` 也算），疊印層的字型缺字時也拒絕（xelatex 會把那些字略過，要改用有那些字的字型）。寫出的檔案在 stderr 報「已寫入」，
 錯誤訊息為繁體中文。.tex 視為可信任的輸入：TeX 能讀使用者能讀的任何檔案，只填自己寫或看過的疊印層。
 
 ### AI 設定（`config`）
