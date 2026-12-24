@@ -239,7 +239,7 @@ che-word-mcp          (consumer, Layer 4)
 
 ```
 che-word-mcp
-├── ooxml-swift          ← 145 個 tools 直接操作
+├── ooxml-swift          ← 248 個 tools 直接操作
 └── macdoc (exec)        ← export_markdown 委託 CLI
 ```
 

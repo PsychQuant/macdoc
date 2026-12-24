@@ -110,7 +110,7 @@ public func formatSingleAuthorForIn(_ author: AuthorName) -> String {
 }
 
 /// Convert first name to initials: "Hau-Hung" → "H.-H.", "Sarah Michelle" → "S. M.",
-/// "Xiao-ming" → "X.-m." (hyphenated segments keep their case, macdoc#247)
+/// "Xiao-ming" → "X.-m.", "bell" → "b." (every initial keeps its case, macdoc#247)
 public func formatInitials(_ firstName: String) -> String {
     let parts = firstName.components(separatedBy: " ")
         .filter { !$0.isEmpty }
@@ -129,8 +129,9 @@ public func formatInitials(_ firstName: String) -> String {
                 return "\(first)."
             }.joined(separator: "-")
         }
+        // Same rule for a name without a hyphen: "hooks, bell" → "hooks, b."
         guard let first = part.first else { return "" }
-        return "\(first.uppercased())."
+        return "\(first)."
     }.joined(separator: " ")
 }
 

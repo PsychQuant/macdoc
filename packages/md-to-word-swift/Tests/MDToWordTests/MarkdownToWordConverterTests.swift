@@ -57,6 +57,48 @@ final class MarkdownToWordConverterTests: XCTestCase {
                        "text after </sub> is back on the baseline, not in the subscript run. Got: \(documentXML)")
     }
 
+    /// Texts of the runs that carry each vertical alignment, in order.
+    private func verticallyAligned(_ markdown: String) throws -> (superscript: [String], subscript: [String], plain: [String]) {
+        let directory = try makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let xml = try archiveEntry(named: "word/document.xml", in: try convert(markdown: markdown, in: directory))
+        let runPattern = try NSRegularExpression(pattern: "<w:r>.*?</w:r>", options: [.dotMatchesLineSeparators])
+        let textPattern = try NSRegularExpression(pattern: "<w:t[^>]*>([^<]*)</w:t>")
+        var result: (superscript: [String], subscript: [String], plain: [String]) = ([], [], [])
+        for match in runPattern.matches(in: xml, range: NSRange(xml.startIndex..., in: xml)) {
+            let run = String(xml[Range(match.range, in: xml)!])
+            guard let text = textPattern.firstMatch(in: run, range: NSRange(run.startIndex..., in: run)) else { continue }
+            let value = String(run[Range(text.range(at: 1), in: run)!])
+            if run.contains("w:val=\"superscript\"") {
+                result.superscript.append(value)
+            } else if run.contains("w:val=\"subscript\"") {
+                result.subscript.append(value)
+            } else {
+                result.plain.append(value)
+            }
+        }
+        return result
+    }
+
+    /// A citation number that is a link, and a link whose label has a
+    /// superscript, both lost it: the link branch wrote fixed properties.
+    func testSuperscriptSurvivesLinks() throws {
+        XCTAssertEqual(try verticallyAligned("Text<sup>[1](#ref1)</sup>.").superscript, ["1"])
+        XCTAssertEqual(try verticallyAligned("Text<sup>[2](https://example.com)</sup>.").superscript, ["2"])
+        let label = try verticallyAligned("[R<sup>2</sup> value](#fit)")
+        XCTAssertEqual(label.superscript, ["2"])
+        XCTAssertEqual(label.plain, ["R", " value"])
+        XCTAssertEqual(try verticallyAligned("[**H<sub>2</sub>O**](https://example.com)").subscript, ["2"])
+    }
+
+    func testNestedAndUnmatchedVerticalAlignTags() throws {
+        let nested = try verticallyAligned("x<sup>a<sub>b</sub>c</sup>d")
+        XCTAssertEqual(nested.superscript, ["a", "c"])
+        XCTAssertEqual(nested.subscript, ["b"])
+        XCTAssertEqual(try verticallyAligned("x<sup>a</sub>b</sup>c").superscript.joined(), "ab")
+        XCTAssertEqual(try verticallyAligned("x<sup class=\"n\">1</sup>y").superscript, ["1"])
+    }
+
     func testListsCreateNumberingDefinitions() throws {
         let markdown = """
         - One
