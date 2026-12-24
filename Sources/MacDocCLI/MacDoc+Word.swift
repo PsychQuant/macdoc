@@ -110,12 +110,15 @@ extension MacDoc.Word {
             // Full-fidelity parts, kept for the slot follow-up notes (#249).
             var fullFidelityParts: [String: Data]?
             // The parts the slot warnings read (#325): the full-fidelity parts,
-            // or the package read again on the paragraphs-only path.
+            // or the package read again on the paragraphs-only and sidecar paths.
             var slotWarningParts: [String: Data]?
             if let sidecarLog = try SidecarStore.loadLog(alongside: inputURL) {
                 log = sidecarLog
                 FileHandle.standardError.write(Data(
                     "使用 oplog sidecar（\(log.entries.count) 個操作）\n".utf8))
+                if !designations.isEmpty {
+                    slotWarningParts = try? RawPartChannel.readAllParts(from: inputURL)
+                }
             } else if fromOplog {
                 throw ValidationError(
                     "找不到 oplog sidecar: \(SidecarStore.oplogURL(for: inputURL).path)")
@@ -178,12 +181,13 @@ extension MacDoc.Word {
             try source.write(to: outputURL, atomically: true, encoding: .utf8)
 
             // Slot warnings and follow-up notes are printed only once the
-            // script is written, so a failed reverse ends with its error alone
-            // (#332).
+            // script is written, so a failed reverse says nothing about tidying
+            // up a script that does not exist (#332).
             let slotPairs = designations.map { (name: $0.name, paraId: $0.paraId) }
             // Inline content a text-only slot value cannot carry (#325).
             if let slotWarningParts {
-                for warning in SlotInlineContent.warnings(for: slotPairs, parts: slotWarningParts) {
+                for warning in SlotInlineContent.warnings(
+                    for: slotPairs, parts: slotWarningParts, paragraphsOnly: paragraphsOnlyScript != nil) {
                     FileHandle.standardError.write(Data((warning + "\n").utf8))
                 }
             }

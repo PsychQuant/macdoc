@@ -474,6 +474,19 @@ final class WordFormCommandTests: XCTestCase {
         XCTAssertTrue(lines.last?.hasPrefix("已寫入") == true, result.stderr)
     }
 
+    func testParagraphsOnlyWarnsForAPositionalSlot() throws {
+        let dir = try tempDir()
+        let form = dir.appendingPathComponent("form.docx")
+        let script = dir.appendingPathComponent("form.mdocx.swift")
+        try makeForm(at: form, extraBody: "<w:p>" + run("節標題") + "<w:r><w:tab/></w:r>" + run("(1)") + "</w:p>")
+        // Directly in the body: 0000B0D1, 0000A0A0 after the table, then this one.
+        let result = try CLITestHelper.run([
+            "word", "reverse", form.path, "--paragraphs-only", "--to-mdocx", script.path, "--slot", "heading=p3",
+        ])
+        XCTAssertEqual(result.exitCode, 0, result.stderr)
+        XCTAssertTrue(result.stderr.contains("警告: slot「heading」（p3）的段落有 1 個 tab；--paragraphs-only"), result.stderr)
+    }
+
     // MARK: --remove-table and the body structure (#250)
 
     func testRemoveTableDeletesTheWholeTable() throws {

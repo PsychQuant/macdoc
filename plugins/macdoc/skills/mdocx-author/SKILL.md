@@ -56,7 +56,7 @@ MCP 那一面是 `execute_script`（`script_path`、`output_path`）。
 
 ## id 規則
 
-- **`paraId`** 是 8 位十六進位（`0`–`9`、`A`–`F`），會寫進段落的 `w14:paraId`。同一份文件裡不能重複。
+- **`paraId`** 是 8 位十六進位（`0`–`9`、`A`–`F`），範圍 `00000001` 到 `7FFFFFFF`，會寫進段落的 `w14:paraId`。同一份文件裡不能重複。**這兩項工具都不檢查**：超出範圍的值照樣寫出；重複時兩段都會寫出，之後的 `target` 只改到第一段。
 - 之後要改同一段時，`target` 寫成 `"w14:paraId=<paraId>"`，例如 `"w14:paraId=10000002"`。
 - 超連結的 `relationshipId`（例如 `rIdLink1`）由你自己取，同一份文件裡不能重複，並且要和 `addRelationship` 的 `id` 一致。
 
@@ -70,7 +70,7 @@ MCP 那一面是 `execute_script`（`script_path`、`output_path`）。
 
 | `paragraph` 欄位 | 對應 | 說明 |
 |---|---|---|
-| `text` | 段落文字 | 之後要用 `setRuns`／`setParagraphContent` 填內容時寫 `""` |
+| `text` | 段落文字 | 之後要用 `setRuns`／`setParagraphContent` 填內容時寫 `""`。**開頭或結尾有空白的文字不要寫在這裡**：`paragraph` 沒有 `preserveSpace` 欄位，改寫 `""` 再用 `setRuns` |
 | `paraId` | `w14:paraId` | 見 id 規則 |
 | `alignment` | `<w:jc w:val>` | `left`、`center`、`right`、`both`（左右對齊） |
 | `spacingLine` | `<w:spacing w:line>` | 單位是 1/240 行：240 單行、360 一點五倍、480 雙行 |
@@ -78,7 +78,7 @@ MCP 那一面是 `execute_script`（`script_path`、`output_path`）。
 | `indentLeft`、`indentRight` | `<w:ind w:left/right>` | 單位 twip，720 是 0.5 吋 |
 | `indentFirstLine` | `<w:ind w:firstLine>` | 首行縮排 |
 | `indentHanging` | `<w:ind w:hanging>` | 懸掛縮排（參考文獻常用：`indentLeft` 與 `indentHanging` 都寫 720） |
-| `styleId` | `<w:pStyle>` | 腳本產生的文件沒有 `styles.xml`，見限制 |
+| `styleId` | `<w:pStyle>` | 本表的操作不會產生 `styles.xml`，見限制 |
 
 ### 同一段裡混排格式：`setRuns`
 
@@ -107,7 +107,7 @@ MCP 那一面是 `execute_script`（`script_path`、`output_path`）。
 
 ## 寫完之後怎麼驗證
 
-1. **照 Word 的規則檢查頭尾空白。** pandoc 與預覽不會去掉 `<w:t>` 的頭尾空白，Word 會（沒有 `xml:space="preserve"` 時），所以看預覽發現不了。用下面的指令列出有問題的 `<w:t>`，有輸出就回去補 `"preserveSpace":true`：
+1. **照 Word 的規則檢查頭尾空白。** pandoc 與預覽不會去掉 `<w:t>` 的頭尾空白，Word 會（沒有 `xml:space="preserve"` 時），所以看預覽發現不了。用下面的指令列出有問題的 `<w:t>`，有輸出就回去改：`setRuns` 的 run 補 `"preserveSpace":true`；`appendParagraph` 的 `text` 沒有這個欄位（寫了會被忽略），改成 `""` 再用 `setRuns` 填：
 
    ```bash
    unzip -p report.docx word/document.xml | grep -oE '<w:t>( [^<]*|[^<]* )</w:t>'
@@ -119,14 +119,14 @@ MCP 那一面是 `execute_script`（`script_path`、`output_path`）。
    macdoc word reverse report.docx --to-mdocx back.mdocx.swift
    ```
 
-   比對 `back.mdocx.swift` 裡的 `appendParagraph`／`setRuns` 行和你寫的是否相同，不管 `op_id`、`ts`、欄位順序、`"in":null`，以及 reverse 為其他 part 多出的 `carryPart` 行。2026-12-11 以 ooxml-swift 3.22.0 實測：段落與 `setRuns` 會原樣拿回；**含超連結的文件不會**，`word/document.xml` 整份落在 raw channel（原因 `hyperlink`），拿回的是一行 `carryPart`，這一步對含超連結的文件不適用。
+   比對 `back.mdocx.swift` 裡的 `appendParagraph`／`setRuns` 行和你寫的是否相同，不管 `op_id`、`ts`、欄位順序、`"in":null`，以及 reverse 為其他 part 多出的 `carryPart` 行。2026-12-11 以 ooxml-swift 3.22.0 實測：`setRuns` 與帶版面欄位（`alignment`、`spacing…`、`indent…`）的段落會原樣拿回；沒有版面欄位的段落拿回的是等價的 typed 寫法，例如 `Paragraph(id: "10000002") { "" }`，不是 `appendParagraph` 行，核對 `id` 與文字相同即可；**含超連結的文件不會**，`word/document.xml` 整份落在 raw channel（原因 `hyperlink`），拿回的是一行 `carryPart`，這一步對含超連結的文件不適用。
 
 3. 交出去之前在 Word 裡打開看一次（見限制第 1 點）。
 
 ## 限制
 
-1. **沒有 `styles.xml`。** 只用操作行產生的 .docx 只有 `[Content_Types].xml`、`_rels/.rels`、`word/_rels/document.xml.rels`、`word/document.xml` 四個 part；在 Word 裡的樣子（預設字型、字級、段落間距）還沒確認過（#336 的 C2）。`styleId` 指到的樣式不存在。
+1. **沒有 `styles.xml`。** 用本檔寫法表裡的操作產生的 .docx 只有 `[Content_Types].xml`、`_rels/.rels`、`word/_rels/document.xml.rels`、`word/document.xml` 四個 part；在 Word 裡的樣子（預設字型、字級、段落間距）還沒確認過（#336 的 C2）。`styleId` 指到的樣式不存在。另有 `defineStyle` 操作會產生 `styles.xml`，本版還沒教。
 2. **失敗訊息裡的 op 編號對不到腳本的行號**（PsychQuant/ooxml-swift#261）。腳本出錯時，用二分法拿掉一半的操作行縮小範圍。
 3. **MCP 的錯誤訊息沒有原因**（PsychQuant/che-word-mcp#325）。要看原因就改用 CLI 的 `macdoc word render`。
 4. **沒有放圖的操作**，也沒有 typed 的圖片元素（#324 的留言）。
-5. **拼錯的 `op_type` 不會報錯**，只是被略過；render 成功不代表每一行都生效，請照上面的步驟驗證。
+5. **拼錯的名稱不會報錯**：`op_type` 拼錯，整行被略過；`paragraph`、`run` 裡的欄位拼錯（例如把 `italic` 寫成 typed 寫法的 `italics`、把 `sizeHalfPoints` 寫成 `fontSize`），那個欄位被忽略。render 成功不代表每一行都生效，請照上面的步驟驗證。
