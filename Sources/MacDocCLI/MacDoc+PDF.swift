@@ -9,12 +9,13 @@ extension MacDoc {
     struct PDF: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             commandName: "pdf",
-            abstract: "PDF → LaTeX pipeline 工具",
+            abstract: "PDF → LaTeX pipeline、表單疊印與逐像素比對工具",
             subcommands: [
                 Init.self,
                 Segment.self,
                 Render.self,
                 OCRPages.self,
+                MigrateFigures.self,
                 Blocks.self,
                 Transcribe.self,
                 TranscribePages.self,
@@ -26,6 +27,9 @@ extension MacDoc {
                 CompileCheck.self,
                 Consolidate.self,
                 Compare.self,
+                VisualDiff.self,
+                FormSkeletonCommand.self,
+                FormFillCommand.self,
                 DetectSource.self,
                 Status.self,
             ],
@@ -97,7 +101,8 @@ extension MacDoc {
                 manifest.pages = pages.map {
                     PageRecord(
                         number: $0.number, width: $0.width, height: $0.height,
-                        rotation: $0.rotation, renderedImagePath: nil, renderedDPI: nil
+                        rotation: $0.rotation, renderedImagePath: nil, renderedDPI: nil,
+                        label: $0.label
                     )
                 }
                 manifest.updatedAt = Support.nowISO8601()
@@ -108,6 +113,78 @@ extension MacDoc {
         }
 
         // MARK: macdoc pdf render
+        // MARK: pdf migrate-figures (#222)
+
+        /// 把 pdf-to-latex 0.4.0 之前轉寫的專案，依 responses 的 figure bbox 重新裁切成
+        /// 帶頁碼的圖檔名並改寫 `tex/page-*.tex` 的引用（不呼叫 AI）。實作在
+        /// pdf-to-latex-swift 0.5.0 的 `PageTranscriber.migrateFigureCrops`；流程冪等，可重跑。
+        struct MigrateFigures: AsyncParsableCommand {
+            static let configuration = CommandConfiguration(
+                commandName: "migrate-figures",
+                abstract: "把 0.4.0 之前轉寫的專案重新裁切成帶頁碼的圖檔名，並改寫 LaTeX 引用（不呼叫 AI）。"
+            )
+
+            @Option(name: .long, help: "專案資料夾。")
+            var project: String = "."
+
+            @Option(name: .long, help: "起始頁碼。")
+            var firstPage: Int?
+
+            @Option(name: .long, help: "結束頁碼。")
+            var lastPage: Int?
+
+            mutating func run() throws {
+                let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+                let resolved = try ProjectResolver().resolve(project: project, pdf: nil, output: nil, cwd: cwd)
+                let pageNumbers = try BlockSegmentationPipeline().resolvePageNumbers(
+                    total: resolved.manifest.pages.count, firstPage: firstPage, lastPage: lastPage
+                )
+
+                let outcomes: [FigureMigrationOutcome]
+                do {
+                    outcomes = try PageTranscriber().migrateFigureCrops(project: resolved, pageNumbers: pageNumbers)
+                } catch {
+                    throw ValidationError(
+                        "遷移中止：\(error.localizedDescription)。accumulated.tex 沒有被覆寫；已處理頁面的 tex 與圖檔可能已更新，排除問題後重跑即可（流程冪等）。"
+                    )
+                }
+
+                Self.summary(outcomes).forEach { print($0) }
+                if outcomes.contains(where: { if case .writeFailed = $0.kind { return true } else { return false } }) {
+                    throw ExitCode.failure
+                }
+            }
+
+            /// 例行結果（已遷移、未變動、沒有 figure 資料）只計數；需要處理的逐頁列出，
+            /// 連同每頁的 note。
+            static func summary(_ outcomes: [FigureMigrationOutcome]) -> [String] {
+                var migratedPages = 0, figures = 0, unchanged = 0, noFigureData = 0
+                var lines: [String] = []
+                for outcome in outcomes {
+                    let page = outcome.page
+                    switch outcome.kind {
+                    case .migrated(let processed):
+                        migratedPages += 1
+                        figures += processed
+                    case .unchanged:
+                        unchanged += 1
+                    case .noFigureData:
+                        noFigureData += 1
+                    case .noPageTexFile:
+                        lines.append(String(format: "  ⚠ 第 %d 頁：找不到 tex/page-%04d.tex（這一頁還沒轉寫？）", page, page))
+                    case .noPageImage:
+                        lines.append("  ⚠ 第 \(page) 頁：manifest 沒有這一頁的渲染圖，請先執行 macdoc pdf render")
+                    case .writeFailed(let reason):
+                        lines.append("  ✗ 第 \(page) 頁：寫入失敗（\(reason)）")
+                    }
+                    for note in outcome.notes {
+                        lines.append("  ⚠ 第 \(page) 頁：\(note)")
+                    }
+                }
+                return ["figure 遷移：已遷移 \(migratedPages) 頁（\(figures) 張圖），未變動 \(unchanged) 頁，沒有 figure 資料 \(noFigureData) 頁"] + lines
+            }
+        }
+
         struct Render: AsyncParsableCommand {
             static let configuration = CommandConfiguration(
                 commandName: "render",
@@ -147,7 +224,8 @@ extension MacDoc {
                     manifest.pages = try PDFScanner().scan(pdfAt: pdfURL).map {
                         PageRecord(
                             number: $0.number, width: $0.width, height: $0.height,
-                            rotation: $0.rotation, renderedImagePath: nil, renderedDPI: nil
+                            rotation: $0.rotation, renderedImagePath: nil, renderedDPI: nil,
+                            label: $0.label
                         )
                     }
                 }
@@ -184,11 +262,16 @@ extension MacDoc {
             @Option(name: .long, help: "輸出資料夾。")
             var output: String?
 
-            @Option(name: .long, help: "執行模式 (local|ollama)。")
-            var mode: String = "local"
+            // 沒有靜態預設值（PsychQuant/pdf-to-latex-swift#11）：nil 代表「使用者沒給」，
+            // 才能落到 config ocr set-backend 明確設定的值；都沒有時用 local。
+            @Option(name: .long, help: "執行模式 (local|ollama)；沒給時看 config ocr set-backend 設定的值（mlx 即 local），都沒設時用 local。")
+            var mode: String?
 
-            @Option(name: .long, help: "Ollama host (預設 localhost:11434)。")
-            var host: String = "localhost:11434"
+            // 沒有靜態預設值（#218）：nil 代表「使用者沒給」，才能落到
+            // config ocr 設定的 default host profile；若連 config 都沒設，
+            // AIConfig.resolveOCRHost 自己 fallback 到 localhost:11434。
+            @Option(name: .long, help: "Ollama host；可以是 config ocr 的 profile 名稱，或原始位址（沒給時看 config ocr，最後 fallback localhost:11434）。")
+            var host: String?
 
             @Option(name: .long, help: "起始頁碼。")
             var firstPage: Int?
@@ -199,11 +282,109 @@ extension MacDoc {
             @Option(name: .long, help: "頁面渲染 DPI。")
             var pageDPI: Double = 200
 
-            @Option(name: .long, help: "HuggingFace 模型 repo。")
-            var model: String = "EZCon/GLM-OCR-8bit-mlx"
+            // 同樣沒有靜態預設值：--mode local 與 --mode ollama 的「沒給時」
+            // 預設值語意不同（前者是 HuggingFace repo id，後者是 Ollama
+            // model tag），必須先知道有沒有明確給值才能決定套哪一個。
+            @Option(name: .long, help: "模型名稱：--mode local 是 HuggingFace repo（沒給時用 \(Self.defaultLocalModel)），--mode ollama 是 Ollama model tag（沒給時看 config ocr 的 default model）。")
+            var model: String?
 
             @Flag(name: .long, help: "強制啟用 PDFKit 交叉比對（向量 PDF 自動啟用）。")
             var withPdfkit: Bool = false
+
+            @OptionGroup var configOptions: OCRConfigOptions
+
+            /// --mode local 且沒給 --model 時的內建預設值，維持 #218 之前的行為。
+            static let defaultLocalModel = "EZCon/GLM-OCR-8bit-mlx"
+
+            /// #218：--host 的優先序（明確給的 flag > config ocr 的 default host
+            /// profile > 內建預設 localhost:11434）全交給
+            /// `AIConfig.resolveOCRHost`：它已經實作了這個優先序（明確給的名稱
+            /// 先當 profile 名查，查不到就當原始位址；沒給才落到 config 的
+            /// default profile，還是沒有才 fallback localhost:11434）。抽成獨立
+            /// 靜態函式，這樣測試不必真的跑 OCR pipeline就能核對優先序。
+            static func resolveHost(explicit: String?, config: AIConfig) -> String {
+                config.resolveOCRHost(explicit)
+            }
+
+            /// #218：--model 的優先序。--mode local 與 --mode ollama「沒給時」的
+            /// 預設值語意不同（前者是 HuggingFace repo id，後者是 Ollama model
+            /// tag），所以只有 --mode ollama 沒給 --model 時才套用 config ocr 的
+            /// default model；--mode local 沒給時一律用內建的 HuggingFace repo
+            /// 預設值，不受 config 影響（--mode 刻意不接 config，理由見
+            /// `run()` 內的註解）。
+            static func resolveModel(explicit: String?, mode: String, configDefaultModel: String) -> String {
+                if let explicit { return explicit }
+                return mode == "ollama" ? configDefaultModel : defaultLocalModel
+            }
+
+            /// `config ocr set-backend` 的值對應到的 `--mode`（PsychQuant/pdf-to-latex-swift#11）。
+            /// 封閉列舉：只有這兩個值；其他值（例如手動改壞的設定檔）回 nil。
+            static func mode(forConfiguredBackend backend: String) -> String? {
+                switch backend {
+                case "ollama": return "ollama"
+                case "mlx": return "local"
+                default: return nil
+                }
+            }
+
+            /// #218 (Codex round-1 finding #3): resolves the runner mode and
+            /// model, calling `loadConfig` only when the mode needs it.
+            ///
+            /// `--mode` 的優先序（PsychQuant/pdf-to-latex-swift#11）：明確給的 flag >
+            /// `config ocr set-backend` 明確設定的值（`ocrDefaultBackendOverride`）> 內建
+            /// local。只讀 override，不讀舊的 `ocrDefaultBackend`：後者的 struct 預設值就是
+            /// "ollama"，分不出是不是使用者選的。
+            ///
+            /// - 明確 `--mode local`：完全不讀設定檔。
+            /// - 明確 `--mode ollama`：讀設定檔（host／model），讀不到就丟錯。
+            /// - 沒給 `--mode`：讀設定檔看 override；讀不到，或 override 是未知值時，
+            ///   退回 local 並透過 `warn` 告知——壞掉的設定檔不能讓預設模式失敗，也不能靜默。
+            /// `--mode local` does not use `config ocr` at all (see the
+            /// reasoning above `resolveModel` and inline in `run()`), so it
+            /// must not fail just because the user's config file happens to
+            /// be unreadable or malformed — this used to load it
+            /// unconditionally before the mode check, which meant a broken
+            /// config file broke the *default* mode too. `loadConfig` is a
+            /// parameter (not a direct `configOptions.load()` call) so a
+            /// test can prove the "never called for local mode" property
+            /// without touching a real file, and can simulate a load
+            /// failure without corrupting one.
+            static func resolveRunSettings(
+                mode: String?,
+                host: String?,
+                model: String?,
+                loadConfig: () throws -> AIConfig,
+                warn: (String) -> Void = { FileHandle.standardError.write(Data("⚠ \($0)\n".utf8)) }
+            ) throws -> (runnerMode: PageOCRRunner.Mode, model: String) {
+                let local: (runnerMode: PageOCRRunner.Mode, model: String) = (.local, model ?? defaultLocalModel)
+                let aiConfig: AIConfig
+                switch mode {
+                case "local"?:
+                    return local
+                case "ollama"?:
+                    aiConfig = try loadConfig()
+                case let other?:
+                    throw ValidationError("未知的 --mode: \(other)。可用: local, ollama")
+                case nil:
+                    let loaded: AIConfig
+                    do {
+                        loaded = try loadConfig()
+                    } catch {
+                        warn("無法讀取設定檔（\(error.localizedDescription)），--mode 使用預設的 local")
+                        return local
+                    }
+                    guard let backend = loaded.ocrDefaultBackendOverride else { return local }
+                    guard let configured = Self.mode(forConfiguredBackend: backend) else {
+                        warn("設定檔的 OCR backend「\(backend)」無法辨識（可用: ollama, mlx），--mode 使用預設的 local")
+                        return local
+                    }
+                    guard configured == "ollama" else { return local }
+                    aiConfig = loaded
+                }
+                let resolvedHost = resolveHost(explicit: host, config: aiConfig)
+                let resolvedModel = resolveModel(explicit: model, mode: "ollama", configDefaultModel: aiConfig.ocrDefaultModel)
+                return (.ollama(host: resolvedHost), resolvedModel)
+            }
 
             mutating func run() async throws {
                 let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
@@ -219,17 +400,17 @@ extension MacDoc {
                     firstPage: firstPage, lastPage: lastPage
                 )
 
-                let runnerMode: PageOCRRunner.Mode
-                if mode == "ollama" {
-                    runnerMode = .ollama(host: host)
-                } else {
-                    runnerMode = .local
-                }
+                // #218：--host 與 --model 的優先序是「明確給的 flag > config ocr
+                // 設定 > 內建預設」。--mode 的優先序（pdf-to-latex-swift#11）與設定
+                // 檔讀取時機見 resolveRunSettings 上的註解。
+                let (runnerMode, resolvedModel) = try Self.resolveRunSettings(
+                    mode: mode, host: host, model: model, loadConfig: configOptions.load
+                )
 
                 let runner = PageOCRRunner(
                     mode: runnerMode,
                     withPDFKit: withPdfkit,
-                    model: model
+                    model: resolvedModel
                 )
 
                 let results = try await runner.run(
@@ -732,7 +913,7 @@ extension MacDoc {
         struct Compare: AsyncParsableCommand {
             static let configuration = CommandConfiguration(
                 commandName: "compare",
-                abstract: "比較原始 PDF 和重製 PDF 的相似度（章節對齊、詞彙覆蓋、序列相似度）。"
+                abstract: "比較原始 PDF 和重製 PDF：章節對齊、詞彙覆蓋、序列相似度，以及頁面幾何（各頁尺寸、是否為精確 A4、尺寸不同的頁）。"
             )
 
             @Option(name: .long, help: "原始 PDF 路徑。")

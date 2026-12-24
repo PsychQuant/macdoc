@@ -9,25 +9,26 @@
   "plugins": [
     {
       "name": "che-word-mcp",
-      "version": "3.22.0",
-      "description": "Word (.docx) MCP server — Swift-native OOXML 讀寫，245 tools（段落/表格/樣式/註腳/追蹤修訂/方程式/內容控制/欄位/腳本管線 export_script·get_script_coverage·execute_script 等），無需安裝 Word。Built on ooxml-swift v1.5.0。release history 見 CHANGELOG。",
+      "version": "4.10.0",
+      "description": "Word (.docx) MCP server — Swift-native OOXML 讀寫，245 tools（段落/表格/樣式/註腳/追蹤修訂/方程式/內容控制/欄位/腳本管線 export_script·get_script_coverage·execute_script 等），無需安裝 Word。Built on ooxml-swift（版本以 binary repo 的 Package.swift 為準）。release history 見 CHANGELOG。",
       "author": {
         "name": "Che Cheng"
       },
       "source": "./plugins/che-word-mcp",
       "category": "productivity",
-      "binary_version": "3.22.0"
+      "binary_version": "4.10.0"
     },
     {
       "name": "macdoc",
-      "version": "1.2.0",
+      "version": "1.14.0",
       "description": "macOS 原生文件處理 CLI — 格式轉換、VLM OCR（含 host profile 設定）、SRT 處理。v1.2.0: session-start hook 自動安裝 signed CLI binary（arm64）。",
       "author": {
         "name": "Che Cheng"
       },
       "source": "./plugins/macdoc",
       "category": "productivity",
-      "binary_version": "0.5.0"
+      "binary_version": "0.17.0",
+      "binary_sha256": "26b5fc0a8bcfc40b06ab4f8e3975a720f4e395077efc2211660d00d56c756796"
     },
     {
       "name": "che-pdf-mcp",
@@ -42,14 +43,24 @@
     },
     {
       "name": "che-pptx-mcp",
-      "version": "0.1.2",
+      "version": "0.5.0",
       "description": "PowerPoint (.pptx) MCP server — PresentationML 解析與生成：slides、shapes、tables、notes、theme、markdown 匯出。v0.1.0: 首次 marketplace 發布（signed + notarized universal binary）。",
       "author": {
         "name": "Che Cheng"
       },
       "source": "./plugins/che-pptx-mcp",
       "category": "productivity",
-      "binary_version": "0.1.0"
+      "binary_version": "0.5.0"
+    },
+    {
+      "name": "docflow",
+      "version": "1.0.1",
+      "description": "Git-flow analog for documents — semantic synthesis, multi-version comparison, evidence-after-commit workflows for .tex / .md / .ipynb / .docx. v1.0.1 ships doc-synth skill (semantic merge between 2+ document versions, dimension-level take/leave decisions, provenance tracking; v1.0.1 adds 3+ source Pattern α spec, cross-language edge case from ASSG3 dogfood). Future: doc-compare, doc-verdict, doc-multiimpl.",
+      "author": {
+        "name": "Che Cheng"
+      },
+      "source": "./plugins/docflow",
+      "category": "productivity"
     }
   ]
 }

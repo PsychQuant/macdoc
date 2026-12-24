@@ -48,15 +48,15 @@ public struct APAStyler {
 
     private static func styleArticle(_ entry: BibEntry) -> APAArticleRef {
         let title = buildTitle(entry)
-        let journal = field(entry, "JOURNALTITLE").map(stripBraces) ?? ""
+        let journal = field(entry, "JOURNALTITLE").map(plainText) ?? ""
 
         return APAArticleRef(
             authors: formatAuthorsString(entry),
             date: formatDate(entry),
             title: title,
             journal: journal,
-            volume: field(entry, "VOLUME"),
-            issue: field(entry, "NUMBER"),
+            volume: field(entry, "VOLUME").map(plainText),
+            issue: field(entry, "NUMBER").map(plainText),
             pages: field(entry, "PAGES").map(normalizePages),
             doi: normalizeDOI(entry),
             url: doi(entry) == nil ? field(entry, "URL").map(stripBraces) : nil
@@ -64,23 +64,23 @@ public struct APAStyler {
     }
 
     private static func styleBook(_ entry: BibEntry) -> APABookRef {
-        let title = buildTitleWithSubtitle(entry)
+        let title = buildTitle(entry)
 
         return APABookRef(
             authors: formatAuthorsString(entry),
             date: formatDate(entry),
             title: title,
             edition: formatEdition(field(entry, "EDITION")),
-            volume: field(entry, "VOLUME"),
-            publisher: field(entry, "PUBLISHER").map(stripBraces),
+            volume: field(entry, "VOLUME").map(plainText),
+            publisher: field(entry, "PUBLISHER").map(plainText),
             doi: normalizeDOI(entry),
             url: doi(entry) == nil ? field(entry, "URL").map(stripBraces) : nil
         )
     }
 
     private static func styleChapter(_ entry: BibEntry) -> APAChapterRef {
-        let chapterTitle = toSentenceCase(stripBraces(entry.title ?? ""))
-        let bookTitle = toSentenceCase(stripBraces(field(entry, "BOOKTITLE") ?? ""))
+        let chapterTitle = buildTitle(entry)
+        let bookTitle = sentenceCaseText(field(entry, "BOOKTITLE") ?? "")
         let editorStr = buildEditorString(entry)
         let pages = field(entry, "PAGES").map { "pp. \(normalizePages($0))" }
 
@@ -91,9 +91,9 @@ public struct APAStyler {
             editors: editorStr,
             bookTitle: bookTitle,
             edition: formatEdition(field(entry, "EDITION")),
-            volume: field(entry, "VOLUME").map { "Vol. \($0)" },
+            volume: field(entry, "VOLUME").map { "Vol. \(plainText($0))" },
             pages: pages,
-            publisher: field(entry, "PUBLISHER").map(stripBraces),
+            publisher: field(entry, "PUBLISHER").map(plainText),
             doi: normalizeDOI(entry),
             url: doi(entry) == nil ? field(entry, "URL").map(stripBraces) : nil
         )
@@ -102,7 +102,7 @@ public struct APAStyler {
     private static func styleThesis(_ entry: BibEntry) -> APAThesisRef {
         let thesisType: String
         if let addon = field(entry, "TITLEADDON"), !addon.isEmpty {
-            thesisType = stripBraces(addon)
+            thesisType = plainText(addon)
         } else if entry.normalizedType == "MASTERSTHESIS" {
             thesisType = "Master's thesis"
         } else if let bibType = field(entry, "TYPE")?.lowercased(), bibType.contains("mathesis") {
@@ -111,12 +111,12 @@ public struct APAStyler {
             thesisType = "Doctoral dissertation"
         }
 
-        let institution = (field(entry, "INSTITUTION") ?? field(entry, "SCHOOL")).map(stripBraces)
+        let institution = (field(entry, "INSTITUTION") ?? field(entry, "SCHOOL")).map(plainText)
 
         return APAThesisRef(
             authors: formatAuthorsString(entry),
             date: formatDate(entry),
-            title: toSentenceCase(stripBraces(entry.title ?? "")),
+            title: buildTitle(entry),
             thesisType: thesisType,
             institution: institution,
             doi: normalizeDOI(entry),
@@ -125,14 +125,14 @@ public struct APAStyler {
     }
 
     private static func styleReport(_ entry: BibEntry) -> APAReportRef {
-        let titleAddon = field(entry, "TITLEADDON").map(stripBraces)
+        let titleAddon = field(entry, "TITLEADDON").map(plainText)
         let number: String?
         if let num = field(entry, "NUMBER"), !num.isEmpty {
             let typeLabel = field(entry, "TYPE") ?? ""
             if !typeLabel.isEmpty {
-                number = "\(stripBraces(typeLabel)) \(num)"
+                number = "\(plainText(typeLabel)) \(plainText(num))"
             } else {
-                number = "No. \(num)"
+                number = "No. \(plainText(num))"
             }
         } else {
             number = nil
@@ -141,10 +141,10 @@ public struct APAStyler {
         return APAReportRef(
             authors: formatAuthorsString(entry),
             date: formatDate(entry),
-            title: toSentenceCase(stripBraces(entry.title ?? "")),
+            title: buildTitle(entry),
             titleAddon: titleAddon,
             number: number,
-            institution: field(entry, "INSTITUTION").map(stripBraces),
+            institution: field(entry, "INSTITUTION").map(plainText),
             doi: normalizeDOI(entry),
             url: doi(entry) == nil ? field(entry, "URL").map(stripBraces) : nil
         )
@@ -153,7 +153,7 @@ public struct APAStyler {
     private static func stylePresentation(_ entry: BibEntry) -> APAPresentationRef {
         let presentationType: String
         if let addon = field(entry, "TITLEADDON"), !addon.isEmpty {
-            presentationType = stripBraces(addon)
+            presentationType = plainText(addon)
         } else {
             presentationType = "Conference presentation"
         }
@@ -161,10 +161,10 @@ public struct APAStyler {
         return APAPresentationRef(
             authors: formatAuthorsString(entry),
             date: formatDate(entry),
-            title: toSentenceCase(stripBraces(entry.title ?? "")),
+            title: buildTitle(entry),
             presentationType: presentationType,
-            conference: field(entry, "EVENTTITLE").map(stripBraces),
-            venue: field(entry, "VENUE").map(stripBraces),
+            conference: field(entry, "EVENTTITLE").map(plainText),
+            venue: field(entry, "VENUE").map(plainText),
             doi: normalizeDOI(entry),
             url: doi(entry) == nil ? field(entry, "URL").map(stripBraces) : nil
         )
@@ -174,8 +174,8 @@ public struct APAStyler {
         return APAOnlineRef(
             authors: formatAuthorsString(entry),
             date: formatDate(entry),
-            title: toSentenceCase(stripBraces(entry.title ?? "")),
-            publisher: field(entry, "PUBLISHER").map(stripBraces),
+            title: buildTitle(entry),
+            publisher: field(entry, "PUBLISHER").map(plainText),
             doi: normalizeDOI(entry),
             url: doi(entry) == nil ? field(entry, "URL").map(stripBraces) : nil
         )
@@ -193,23 +193,31 @@ public struct APAStyler {
         return clean.hasPrefix("http") ? clean : "https://doi.org/\(clean)"
     }
 
+    /// The rendered title of an entry: `TITLE`, plus a standalone `SUBTITLE`
+    /// field folded in as `Main title: The subtitle`.
+    ///
+    /// **Every per-type styling function must call this** rather than inlining
+    /// `toSentenceCase(stripBraces(entry.title ?? ""))`. Five of them did inline
+    /// it, and each silently dropped `SUBTITLE` (macdoc#183): a real
+    /// bibliography rendered 8 `@PRESENTATION` entries with half a title, and
+    /// nothing reported an error. There used to be a `buildTitleWithSubtitle`
+    /// alias with identical behaviour, which made `buildTitle` read as if it
+    /// did NOT handle subtitles — it is gone; this is the only spelling.
     private static func buildTitle(_ entry: BibEntry) -> String {
-        let cleanTitle = stripBraces(entry.title ?? "")
-        var full = toSentenceCase(cleanTitle)
+        var full = sentenceCaseText(entry.title ?? "")
         if let sub = field(entry, "SUBTITLE"), !sub.isEmpty {
-            full += ": \(capitalizeFirst(toSentenceCase(stripBraces(sub)).lowercased()))"
+            // Neither `.lowercased()` nor `capitalizeFirst`: sentence case already
+            // capitalises the first unprotected word, and protected text must
+            // survive as written — `{SEM}`, `{GitHub}`, `{iPhone}` (#201).
+            full += ": \(sentenceCaseText(sub))"
         }
         return full
     }
 
-    private static func buildTitleWithSubtitle(_ entry: BibEntry) -> String {
-        buildTitle(entry)
-    }
 
     private static func buildEditorString(_ entry: BibEntry) -> String? {
         guard let edRaw = field(entry, "EDITOR"), !edRaw.isEmpty else { return nil }
-        let editors = edRaw.components(separatedBy: " and ")
-            .map { parseSingleAuthor($0.trimmingCharacters(in: .whitespaces)) }
+        let editors = parseNameList(edRaw)
         let edNames = editors.map(formatSingleAuthorForIn).joined(separator: ", ")
         let edLabel = editors.count == 1 ? "Ed." : "Eds."
         return "\(edNames) (\(edLabel))"

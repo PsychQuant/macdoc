@@ -148,7 +148,9 @@ export_all_images(doc_id, output_dir)
 
 ### Tables (v3.11.0+)
 
-`insert_table`, `get_tables`, `update_cell`, `add_row_to_table`, `delete_row_from_table`, `add_column_to_table`, `delete_column_from_table`, `merge_cells`, `set_cell_width`, `set_cell_vertical_alignment`, `set_row_height`, `set_header_row`, `set_table_alignment`, `set_table_style`, `delete_table`
+`insert_table`, `get_tables`, `update_cell`, `get_cell_paragraphs`, `update_cell_paragraph`, `add_row_to_table`, `delete_row_from_table`, `add_column_to_table`, `delete_column_from_table`, `merge_cells`, `set_cell_width`, `set_cell_vertical_alignment`, `set_row_height`, `set_header_row`, `set_table_alignment`, `set_table_style`, `delete_table`
+
+**多段落儲存格（4.2.0+）**：`update_cell` 會把整格 N 段塌成一段；官方表單的 checkbox 欄（`□(1)`／`□(2)`…）改用 `get_cell_paragraphs` 列出 `[k] 文字`，再以 `update_cell_paragraph`（`table_index`／`row`／`col`／`paragraph_index`，皆從 0 起算）只改那一段。同格其他段落、已建模的段落格式與其他列的同字串都不動；座標越界時失敗，文件不變。`replace_text` 是全域取代，定位字串不唯一時不要用它填表。
 
 ### Hyperlinks (v3.11.0+)
 
@@ -180,7 +182,9 @@ export_all_images(doc_id, output_dir)
 
 ### Bookmarks / Indexes / TOC / Watermarks
 
-`insert_bookmark`, `delete_bookmark`, `list_bookmarks`, `insert_index`, `insert_index_entry`, `insert_toc`, `insert_table_of_figures`, `insert_watermark`, `insert_image_watermark`, `remove_watermark`, `get_watermark`, `list_watermarks`
+`insert_bookmark`, `delete_bookmark`, `list_bookmarks`, `insert_index`, `insert_index_entry`, `insert_toc`, `insert_table_of_figures`, `get_watermark`, `list_watermarks`
+
+Watermark write tools (`insert_watermark`, `insert_image_watermark`, `remove_watermark`) are listed by the server but not implemented: each call returns `isError`. Do not use them to add or remove a watermark (PsychQuant/che-word-mcp#208).
 
 ### Fields
 
@@ -192,11 +196,45 @@ export_all_images(doc_id, output_dir)
 
 ### Document Protection
 
-`protect_document`, `unprotect_document`, `set_document_password`, `remove_document_password`, `restrict_editing_region`
+Not implemented. `protect_document`, `unprotect_document`, `set_document_password`, `remove_document_password` and `restrict_editing_region` are listed by the server, but each call returns `isError` (PsychQuant/che-word-mcp#172). Tell the user protection has to be set in Word.
 
 ### Compare / Export
 
 `compare_documents`, `compare_documents_markdown`, `export_text`, `export_markdown`
+
+### Script Pipeline
+
+`export_script`, `get_script_coverage`, `execute_script`
+
+把 docx 變成 `.mdocx.swift` 重建腳本、再放回 docx。三個工具都是 `macdoc` CLI 同一條 transcoder 的薄包裝，兩邊呼叫同一個實作。
+
+| Tool | 參數 | 回傳 |
+|------|------|------|
+| `export_script` | `source_path`, `output_path`, 選填 `slots: [{name, para_id}]`、`paragraphs_only`（預設 false，4.3.0+） | JSON：`dsl_parts` / `form_gaps_empty` / `slot_count` / `output_path`；`paragraphs_only: true` 時改回 `paragraphs_only` / `byte_equal: false` / `omitted_body_blocks` / `slot_count` / `output_path` |
+| `get_script_coverage` | `source_path` | JSON：每個 part 的 `channel`（`dsl`/`raw`）、`bytes`、`dsl_ratio`，加 `aggregate_ratio`；raw part 另帶 `raw_reason`（4.3.0+，原樣透傳，DSL part 不帶） |
+| `execute_script` | `script_path`, `output_path`, 選填 `verify_byte_equal_against`、`overwrite` | 成功時 JSON：`written`；**只有**傳了參考檔才有 `verified` / `broken_parts`。驗證失敗**不是**回應，是 tool error |
+
+**CLI 對應**：`export_script` ↔ `macdoc word reverse`，`execute_script` ↔ **`macdoc word render`**。同一個操作在兩個面的名字不同——MCP 這邊的名字是已發布 tool schema 的一部分，CLI 那邊的名字由 `mdocx-grammar` spec 固定。
+
+**`verified` 缺席 ≠ 通過**：沒傳 `verify_byte_equal_against` 時回應**不會有** `verified` 與 `broken_parts` 欄位。只檢查 `broken_parts` 是否為空的 client 會把「沒驗」讀成「驗過且乾淨」——要判斷驗證結果，先確認 `verified` 這個欄位存在。
+
+**驗證失敗是 tool error，不是回應欄位**：`verified: false` 不會出現在成功回應裡。不符時整個 tool call 失敗，錯誤文字列出每一個不符的 part。這是刻意的——舊行為把失敗的 verdict 放進一個**成功**回應，只判斷「呼叫有沒有成功」的 client 會把驗證失敗讀成通過。代價是不符的 part 清單降級成字串而非結構化陣列（追蹤中）。
+
+**失敗不寫出任何東西**：驗證失敗時 `output_path` 保持原狀——原本有檔就原封不動，原本沒檔就不會憑空出現。重建結果先寫到輸出檔同目錄的暫存路徑，驗過才搬進位。
+
+**`overwrite` 預設拒絕**：`output_path` 已存在時，沒帶 `overwrite: true` 就直接失敗並具名該路徑，檔案不動。這是**行為變更**——舊版無條件覆寫。把同一路徑同時當 `output_path` 與 `verify_byte_equal_against`（問「這份腳本能不能逐位元組重建這份文件？」）**必須**帶 `overwrite: true`，因為那必然指向既有檔案。
+
+`written` 只在真的 publish 了才出現；沒 publish 就整個欄位缺席，不會給你一個 `null`。
+
+`slots` 是 strict mode：指定失敗（paraId 不存在、名稱不合法、重複）直接報錯且不寫檔，不會靜默降級。
+
+#### 產物可讀嗎？先看 coverage
+
+腳本有兩條 channel：typed DSL（可讀）與 raw（整個 XML part 逐字塞進一行）。**DSL 升級是 per-part 全有全無**——canonical minimal table 可用 typed `appendTable` 升級；只要 part 內任何一處（含不支援的 rich／foreign-form 表格、或缺 `w14:paraId` 的段落）無法以 typed 形式試重建 byte-equal，整個 part 才會落到 raw。判準細節與各原因的對應策略見 macdoc plugin 的 `swiftify` skill，不在此重複。
+
+實測真實官方表單（`REC-O-01`）：`0.0% DSL (0 / 190479 XML bytes across 16 parts)`，產出 24 行 / 212 KB，其中 document.xml 那行約 118 KB。**可完美重播，但不可讀、不可手改、無法有意義 diff。**這是這一份文件的量測結果，不是「含表格就必然 0% DSL」的通則——`swiftify` skill 有 canonical table 成功升級的對照案例。
+
+所以先跑 `get_script_coverage` 再決定期待值。4.3.0 起每個 raw part 都帶 `raw_reason`，說明它為什麼沒能升級（值原樣透傳，例如 `sibling-part`、`table`、`paragraph-no-paraId`、`byte-mismatch`，**不是封閉列舉**）。`word/document.xml` 的 `raw_reason` 是 `paragraph-no-paraId` 時，可以改走 `export_script` 帶 `paragraphs_only: true`，等同 CLI 的 `macdoc word reverse --paragraphs-only`，兩邊寫出的腳本逐位元組相同。代價要先講清楚：只匯出段落文字與 styleId，**省略表格等非段落內容、不保證 byte-equal**，所以對含省略內容的來源，`execute_script` 的 `verify_byte_equal_against` 會回報不符；來源旁有 oplog sidecar 時 MCP 會直接拒絕（CLI 會改匯出 sidecar）；`export_script` 會覆寫既有的 `output_path`（CLI 預設拒絕）。其他根因沒有這條備援路徑。完整工作流見 macdoc plugin 的 `swiftify` skill。
 
 ## Tips
 
@@ -207,6 +245,8 @@ export_all_images(doc_id, output_dir)
 5. **Check structure first** — `get_document_info` / `get_paragraphs` before editing.
 6. **Export for AI processing** — `export_markdown` for easier text analysis.
 7. **Direct Mode for read-only inspection** — pass `source_path`, skip the open/close lifecycle.
+8. **Pass integers, booleans and numbers as JSON types (binary 4.4.0+).** `"row_index": "3"` or `"bold": "true"` is now rejected with `Invalid parameter '<name>'`; before 4.4.0 such values were silently treated as absent and the default was applied. A parameter is validated whenever it is present, even when another argument means it would not be used. Whole-valued decimals (`3.0`) are accepted; `null` still means "not provided". String parameters are not yet checked this way: a wrongly typed or unknown enum value (e.g. `wrap_type: "bogus"`) still falls back to the default (PsychQuant/che-word-mcp#240).
+9. **Out-of-range values are rejected instead of crashing the server (binary 4.4.0+).** Font sizes, spacing, margins, image sizes, list levels, table dimensions (≤ 63 columns, `rows × cols` ≤ 65,536) and similar values are checked against Word's limits. Before 4.4.0 an extreme value could terminate the server process and lose every open document's unsaved changes. `insert_floating_image` takes an integer EMU offset in `horizontal_position`／`vertical_position` and an alignment keyword in `horizontal_align`／`vertical_align`.
 
 ## Examples
 

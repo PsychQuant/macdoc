@@ -26,12 +26,7 @@ public struct AuthorName: Equatable, Sendable {
 /// Handles: "Last, First and Last, First" / "{Corporate Name}" / "Last, First, Jr."
 public func parseAuthors(_ entry: BibEntry) -> [AuthorName] {
     guard let raw = field(entry, "AUTHOR") else { return [] }
-
-    let authorStrings = raw.components(separatedBy: " and ")
-        .map { $0.trimmingCharacters(in: .whitespaces) }
-        .filter { !$0.isEmpty }
-
-    return authorStrings.map(parseSingleAuthor)
+    return parseNameList(raw)
 }
 
 public func parseSingleAuthor(_ raw: String) -> AuthorName {
@@ -179,6 +174,273 @@ public func stripBraces(_ text: String) -> String {
     return result
 }
 
+// MARK: - LaTeX text decoding (macdoc#197)
+
+/// Accent commands and their combining marks. Symbol accents (`\'`) are control
+/// symbols and letter accents (`\c`, `\v`, …) are control words; either way
+/// the accent macro reads an undelimited argument, which skips leading spaces
+/// (`\' e`, `\c  c`). A letter accent must be the whole command name.
+private let latexSymbolAccents: [Character: Character] = [
+    "'": "\u{0301}", "`": "\u{0300}", "^": "\u{0302}", "\"": "\u{0308}",
+    "~": "\u{0303}", "=": "\u{0304}", ".": "\u{0307}",
+]
+private let latexLetterAccents: [String: Character] = [
+    "u": "\u{0306}", "v": "\u{030C}", "H": "\u{030B}", "c": "\u{0327}",
+    "k": "\u{0328}", "r": "\u{030A}", "d": "\u{0323}", "b": "\u{0331}",
+]
+
+/// Letter macros that stand for a whole character, matched by full command name.
+private let latexLetterMacros: [String: String] = [
+    "ss": "ß", "o": "ø", "O": "Ø", "ae": "æ", "AE": "Æ", "oe": "œ", "OE": "Œ",
+    "aa": "å", "AA": "Å", "l": "ł", "L": "Ł", "i": "ı", "j": "ȷ",
+]
+
+/// Zero-argument text commands that appear in bibliography titles. They are
+/// decoded explicitly because an unknown command's arity cannot be known: an
+/// unknown command keeps a following brace group as its argument (verbatim),
+/// which would be wrong for these (`\LaTeX {SEM}` is LaTeX followed by a
+/// protected group, not a one-argument call).
+private let latexTextCommands: [String: String] = [
+    "LaTeX": "LaTeX", "TeX": "TeX", "BibTeX": "BibTeX", "LaTeXe": "LaTeX2ε",
+    "ldots": "…", "dots": "…", "textendash": "–", "textemdash": "—",
+]
+
+/// Escaped special characters (braces are handled separately as literals).
+private let latexEscapes: [Character: String] = ["&": "&", "%": "%", "$": "$", "#": "#", "_": "_"]
+
+/// Stand-ins for literal braces (`\{`, `\}`, and the argument braces of a
+/// command we keep verbatim), so removing *protective* braces cannot delete
+/// them. Chosen per call from the private-use areas (BMP and planes 15–16,
+/// ~137k scalars) so they never collide with a character already present in
+/// the input. If an input somehow uses every one of them, fall back to plain
+/// braces: literal braces are then removed with the protective ones — a
+/// degraded rendering, never a crash.
+struct LiteralBraces {
+    let open: Character
+    let close: Character
+
+    init(avoiding text: String) {
+        let used = Set(text.unicodeScalars.map(\.value))
+        let pool = [0xE000...0xF8FF, 0xF0000...0xFFFFD, 0x100000...0x10FFFD]
+        var free = pool.lazy.joined().filter { !used.contains(UInt32($0)) }.makeIterator()
+        if let a = free.next().flatMap({ Unicode.Scalar(UInt32($0)) }),
+           let b = free.next().flatMap({ Unicode.Scalar(UInt32($0)) }) {
+            open = Character(a); close = Character(b)
+        } else {
+            open = "{"; close = "}"
+        }
+    }
+
+    func restore(_ text: String) -> String {
+        String(text.map { $0 == open ? "{" : $0 == close ? "}" : $0 })
+    }
+
+    /// Drop protective braces, then turn the literal stand-ins back into braces.
+    func removeProtectiveBraces(_ text: String) -> String {
+        restore(String(text.filter { $0 != "{" && $0 != "}" }))
+    }
+}
+
+/// Decode biblatex text markup to Unicode: accent macros, letter macros and
+/// escaped special characters. Protective braces are left in place (sentence
+/// case still needs them); only an accent's own argument is consumed. Unknown
+/// commands are kept verbatim, including their argument.
+public func decodeLaTeX(_ text: String) -> String {
+    let literal = LiteralBraces(avoiding: text)
+    return literal.restore(decodeLaTeX(text, literal: literal, protectUnknown: false))
+}
+
+/// Core decoder. Literal braces come back as `literal.open` / `literal.close`.
+/// With `protectUnknown`, a verbatim-kept command is wrapped in a protective
+/// brace pair so sentence case leaves its spelling alone.
+func decodeLaTeX(_ text: String, literal: LiteralBraces, protectUnknown: Bool) -> String {
+    guard text.contains("\\") else { return text }
+    let chars = Array(text)
+    var out = ""
+    var i = 0
+    while i < chars.count {
+        guard chars[i] == "\\", i + 1 < chars.count else { out.append(chars[i]); i += 1; continue }
+        let cmd = chars[i + 1]
+        if let escaped = latexEscapes[cmd] { out += escaped; i += 2; continue }
+        if cmd == "{" { out.append(literal.open); i += 2; continue }
+        if cmd == "}" { out.append(literal.close); i += 2; continue }
+        if let mark = latexSymbolAccents[cmd] {
+            // Lexing: no spaces are skipped after a control symbol. Argument
+            // reading: the accent macro's undelimited argument skips leading
+            // spaces, so `\' e` is é in LaTeX.
+            if let (base, next) = latexAccentBase(chars, from: skipWhitespace(chars, from: i + 2)) {
+                out += (base + String(mark)).precomposedStringWithCanonicalMapping
+                i = next
+            } else {
+                out.append(chars[i]); out.append(cmd); i += 2
+            }
+            continue
+        }
+        guard cmd.isLetter else { out.append(chars[i]); out.append(cmd); i += 2; continue }
+
+        var j = i + 1
+        while j < chars.count, chars[j].isLetter { j += 1 }
+        let name = String(chars[(i + 1)..<j])
+        let afterSpaces = skipWhitespace(chars, from: j)
+        if let mark = latexLetterAccents[name], let (base, next) = latexAccentBase(chars, from: afterSpaces) {
+            out += (base + String(mark)).precomposedStringWithCanonicalMapping
+            i = next; continue
+        }
+        if let text = latexTextCommands[name] {
+            // Protected in sentence case, like a verbatim command: "LaTeX" keeps its case.
+            out += protectUnknown ? "{\(text)}" : text
+            var k = afterSpaces
+            if k + 1 < chars.count, chars[k] == "{", chars[k + 1] == "}" { k += 2 }
+            // TeX swallows the spaces after a control word, so `\LaTeX {SEM}` prints
+            // "LaTeXSEM" — almost always an authoring slip. Word-level commands keep
+            // one space when the source had one; in-word letter macros (`Stra\ss e`)
+            // below follow TeX, because that idiom depends on the space vanishing.
+            if k == afterSpaces, afterSpaces > j, afterSpaces < chars.count { out += " " }
+            i = k; continue
+        }
+        if let letter = latexLetterMacros[name] {
+            out += letter
+            // TeX swallows the spaces after a control word; `\ss{}` ends it explicitly.
+            var k = afterSpaces
+            if k + 1 < chars.count, chars[k] == "{", chars[k + 1] == "}" { k += 2 }
+            i = k; continue
+        }
+        // Unknown command: keep `\name` and any argument groups exactly as written.
+        var verbatim = "\\" + name
+        var k = j
+        while true {
+            let groupStart = skipWhitespace(chars, from: k)
+            guard groupStart < chars.count, chars[groupStart] == "{",
+                  let close = matchingBrace(chars, from: groupStart) else { break }
+            verbatim += String(chars[k..<groupStart])   // the spacing, as written
+            k = groupStart
+            verbatim.append(literal.open)
+            verbatim += String(chars[(k + 1)..<close].map { $0 == "{" ? literal.open : $0 == "}" ? literal.close : $0 })
+            verbatim.append(literal.close)
+            k = close + 1
+        }
+        out += protectUnknown ? "{\(verbatim)}" : verbatim
+        i = k
+    }
+    return out
+}
+
+/// The base character of an accent: a braced group whose content (ignoring
+/// nested braces) is one character or `\i`/`\j`, a bare letter, or a bare
+/// `\i`/`\j` that is the whole command name. Returns nil when the argument is
+/// not something we can compose, so the caller keeps the macro verbatim.
+private func latexAccentBase(_ chars: [Character], from start: Int) -> (String, Int)? {
+    guard start < chars.count else { return nil }
+    if chars[start] == "{" {
+        guard let close = matchingBrace(chars, from: start) else { return nil }
+        let content = String(chars[(start + 1)..<close]).filter { $0 != "{" && $0 != "}" && !$0.isWhitespace }
+        if content.hasPrefix("\\"), let base = latexAccentMacroBase(String(content.dropFirst())) {
+            return (base, close + 1)
+        }
+        guard content.count == 1, let only = content.first, only != "\\" else { return nil }
+        return (String(only), close + 1)
+    }
+    if chars[start] == "\\" {
+        var j = start + 1
+        while j < chars.count, chars[j].isLetter { j += 1 }
+        let name = String(chars[(start + 1)..<j])
+        guard let base = latexAccentMacroBase(name) else { return nil }
+        // Like any control word: `{}` ends it explicitly, otherwise the spaces
+        // that terminate the name are swallowed (`\'\o berg` is ǿberg).
+        var k = j
+        if k + 1 < chars.count, chars[k] == "{", chars[k + 1] == "}" { k += 2 }
+        else { k = skipWhitespace(chars, from: k) }
+        return (base, k)
+    }
+    guard chars[start].isLetter else { return nil }
+    return (String(chars[start]), start + 1)
+}
+
+/// A letter macro used as an accent's base: dotless `\i`/`\j` take the accent
+/// as plain i/j (an accented dotless i has no precomposed form); others keep
+/// their letter (`\'{\aa}` → ǻ, `\'{\o}` → ǿ).
+private func latexAccentMacroBase(_ name: String) -> String? {
+    if name == "i" || name == "j" { return name }
+    return latexLetterMacros[name]
+}
+
+private func skipWhitespace(_ chars: [Character], from start: Int) -> Int {
+    var i = start
+    while i < chars.count, chars[i].isWhitespace { i += 1 }
+    return i
+}
+
+/// Index of the `}` that closes the `{` at `open`, or nil if it is unbalanced.
+private func matchingBrace(_ chars: [Character], from open: Int) -> Int? {
+    var depth = 0
+    var i = open
+    while i < chars.count {
+        if chars[i] == "\\" { i += 2; continue }   // an escaped brace does not count
+        if chars[i] == "{" { depth += 1 }
+        if chars[i] == "}" { depth -= 1; if depth == 0 { return i } }
+        i += 1
+    }
+    return nil
+}
+
+/// Rendered plain text for a non-sentence-case field: decode LaTeX, then drop
+/// every protective brace. Escaped braces and unknown commands survive.
+public func plainText(_ text: String) -> String {
+    let literal = LiteralBraces(avoiding: text)
+    return literal.removeProtectiveBraces(decodeLaTeX(stripBraces(text), literal: literal, protectUnknown: false))
+}
+
+/// Remove protective braces from already-decoded text (no escapes to restore).
+public func removeProtectiveBraces(_ text: String) -> String {
+    String(text.filter { $0 != "{" && $0 != "}" })
+}
+
+/// Split a name list on ` and ` only at brace depth 0: inside `{…}` the word
+/// "and" is part of a corporate name, not a separator (#202).
+func splitNamesAtTopLevel(_ list: String) -> [String] {
+    let chars = Array(list)
+    var names: [String] = []
+    var current = ""
+    var depth = 0
+    var i = 0
+    while i < chars.count {
+        let c = chars[i]
+        if c == "{" { depth += 1 } else if c == "}" { depth = max(0, depth - 1) }
+        if depth == 0, c == " ", i + 4 < chars.count, String(chars[i..<(i + 5)]) == " and " {
+            names.append(current); current = ""; i += 5; continue
+        }
+        current.append(c); i += 1
+    }
+    names.append(current)
+    return names
+}
+
+/// Parse a biblatex name list (AUTHOR / EDITOR): decode accents, split on
+/// ` and `, parse each name, then drop protective braces. The outer braces of
+/// a corporate name must survive until `parseSingleAuthor` has seen them.
+public func parseNameList(_ raw: String) -> [AuthorName] {
+    let literal = LiteralBraces(avoiding: raw)
+    let decoded = decodeLaTeX(raw, literal: literal, protectUnknown: false)
+    return splitNamesAtTopLevel(decoded)
+        .map { $0.trimmingCharacters(in: .whitespaces) }
+        .filter { !$0.isEmpty }
+        .map(parseSingleAuthor)
+        .map {
+            AuthorName(lastName: literal.removeProtectiveBraces($0.lastName),
+                       firstName: literal.removeProtectiveBraces($0.firstName),
+                       suffix: literal.removeProtectiveBraces($0.suffix))
+        }
+}
+
+/// Rendered text for a sentence-case field (titles): decode LaTeX first so an
+/// accent macro's argument braces are not mistaken for protection, apply APA
+/// sentence case (which needs the protective braces), then drop what is left.
+public func sentenceCaseText(_ text: String) -> String {
+    let literal = LiteralBraces(avoiding: text)
+    return literal.removeProtectiveBraces(
+        toSentenceCase(decodeLaTeX(stripBraces(text), literal: literal, protectUnknown: true)))
+}
+
 /// Convert to APA sentence case. Preserves content inside braces as-is.
 public func toSentenceCase(_ title: String) -> String {
     var segments: [(text: String, protected: Bool)] = []
@@ -211,7 +473,12 @@ public func toSentenceCase(_ title: String) -> String {
 
     var isFirst = true
     let processed = segments.map { segment -> String in
-        if segment.protected { return segment.text }
+        if segment.protected {
+            // A protected segment with letters is a word: it stays as written and
+            // uses up "first word", so the next word is lowercased (#203).
+            if segment.text.contains(where: \.isLetter) { isFirst = false }
+            return segment.text
+        }
 
         let words = segment.text.components(separatedBy: " ")
         let result = words.enumerated().map { (_, word) -> String in
@@ -260,7 +527,7 @@ public func capitalizeFirst(_ word: String) -> String {
 
 public func formatEdition(_ edition: String?) -> String? {
     guard let ed = edition, !ed.isEmpty else { return nil }
-    let clean = stripBraces(ed)
+    let clean = plainText(ed)
     if clean.contains("ed") { return clean }
     guard let num = Int(clean), num > 1 else { return nil }
     let suffix: String
@@ -274,7 +541,7 @@ public func formatEdition(_ edition: String?) -> String? {
 
 /// Normalize pages: "1--51" → "1–51"
 public func normalizePages(_ pages: String) -> String {
-    var result = stripBraces(pages)
+    var result = plainText(pages)
     result = result.replacingOccurrences(of: "--", with: "–")
     result = result.replacingOccurrences(of: "—", with: "–")
     if let regex = try? NSRegularExpression(pattern: "(\\d)-(\\d)") {

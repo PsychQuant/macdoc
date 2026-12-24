@@ -1,7 +1,7 @@
 import ArgumentParser
 import Foundation
 import CommonConverterSwift
-import WordToMDSwift
+import WordToMD
 import WordToHTML
 import HTMLToMD
 import HTMLToWord
@@ -17,17 +17,44 @@ import BibAPAToMD
 import MarkerWordConverter
 import NoteToHTML
 import NoteToPDF
+import NotabilityContainerDetection
+import TokenCounter
+import OOXMLSwift
 
 // MARK: - Convert 子命令（textutil-compatible 統一入口）
 extension MacDoc {
     struct Convert: AsyncParsableCommand {
+        private enum MathOption: String, CaseIterable, ExpressibleByArgument {
+            case literal
+            case omath
+
+            var converterMode: MarkdownMathMode {
+                switch self {
+                case .literal: .literal
+                case .omath: .omath
+                }
+            }
+        }
+
         static let configuration = CommandConfiguration(
             commandName: "convert",
             abstract: "Convert documents between formats (textutil-compatible)"
         )
 
-        @Option(name: .long, help: "Target format (md, html, docx, pdf, json, marker)")
+        @Option(name: .long, help: "Target format (md, html, docx, pdf, json, marker, tokens)")
         var to: String
+
+        @Option(help: "DOCX 文件格式：inherit 或 official；優先於新文件預設設定")
+        var profile: DocumentProfileOption?
+
+        @Option(name: .customLong("document-config"), help: "文件設定檔路徑")
+        var documentConfig: String?
+
+        @Option(name: .long, help: "Token model: gpt-4o or claude-sonnet-4-6")
+        var model: String?
+
+        @Flag(name: .long, help: "Allow sending the complete input text to a network provider")
+        var allowNetwork: Bool = false
 
         @Option(name: .long, help: "Output file path (or directory for marker)")
         var output: String?
@@ -35,8 +62,12 @@ extension MacDoc {
         @Flag(name: .long, help: "Force output to stdout")
         var stdout: Bool = false
 
+        // 沒有全域預設值（#216）：bib／srt／note 三條路由接受的樣式互斥
+        // （bib 是 minimal/web，srt 與 note 是 dark/light），任何單一預設值
+        // 都會讓另一邊在沒帶 --css 時失敗。留 nil，各路由自己決定沒帶
+        // --css 時要用什麼樣式。
         @Option(name: .long, help: "CSS style: minimal|web (bib), dark|light (srt)")
-        var css: CSSStyle = .web
+        var css: CSSStyle?
 
         @Flag(name: .long, help: "Treat soft breaks as hard line breaks")
         var hardBreaks: Bool = false
@@ -50,6 +81,9 @@ extension MacDoc {
         @Flag(name: .long, help: "Preserve <u>/<sup>/<sub>/<mark> as raw HTML in Markdown")
         var htmlExtensions: Bool = false
 
+        @Option(name: .long, help: "Markdown math mode: literal|omath (Markdown to DOCX only; default: literal)")
+        private var math: MathOption?
+
         @Argument(help: "Input file")
         var input: String
 
@@ -58,6 +92,32 @@ extension MacDoc {
 
             let ext = inputURL.pathExtension.lowercased()
             let target = to.lowercased()
+
+            if (profile != nil || documentConfig != nil) && target != "docx" {
+                throw ValidationError("--profile 與 --document-config 只支援轉換為 DOCX")
+            }
+
+            if math != nil && !(["md", "markdown"].contains(ext) && target == "docx") {
+                throw ValidationError("--math 只支援 Markdown 轉 DOCX")
+            }
+
+            if target == "tokens" {
+                try validateTokenRouteOptions()
+                let outputURL = resolveOutputPath().map(URL.init(fileURLWithPath:))
+                try await TokenCountCommandRunner.live.execute(
+                    inputURL: inputURL,
+                    modelName: model,
+                    allowNetwork: allowNetwork,
+                    outputURL: outputURL,
+                    stdout: { FileHandle.standardOutput.write($0) },
+                    stderr: { FileHandle.standardError.write($0) }
+                )
+                return
+            }
+
+            if model != nil || allowNetwork {
+                throw ValidationError("--model 與 --allow-network 只適用於 --to tokens")
+            }
 
             switch (ext, target) {
             case ("docx", "md"):
@@ -105,10 +165,12 @@ extension MacDoc {
             case ("tex", "docx"):
                 try convertTeXToWord(inputURL: inputURL)
 
-            case ("note", "html"):
+            case ("note", "html"), ("ntb", "html"):
+                try rejectUnsupportedNotabilityGeneration(inputURL: inputURL)
                 try convertNoteToHTML(inputURL: inputURL)
 
-            case ("note", "pdf"):
+            case ("note", "pdf"), ("ntb", "pdf"):
+                try rejectUnsupportedNotabilityGeneration(inputURL: inputURL)
                 try convertNoteToPDF(inputURL: inputURL)
 
             default:
@@ -209,7 +271,7 @@ extension MacDoc {
 
         private func convertHTMLToWord(inputURL: URL) throws {
             let outputURL = try resolveDocxOutputURL(inputURL: inputURL)
-            try HTMLToWordConverter().convertToFile(input: inputURL, output: outputURL)
+            try writeProfiledDocument(HTMLToWordConverter().convertToDocument(input: inputURL), to: outputURL)
             FileHandle.standardError.write(Data("已寫入: \(outputURL.path)\n".utf8))
         }
 
@@ -290,21 +352,24 @@ extension MacDoc {
             options.hardLineBreaks = hardBreaks
 
             let outputURL = try resolveDocxOutputURL(inputURL: inputURL)
-            try MarkdownToWordConverter().convertToFile(input: inputURL, output: outputURL, options: options)
+            let converter = MarkdownToWordConverter(mathMode: (math ?? .literal).converterMode)
+            try writeProfiledDocument(converter.convertToDocument(input: inputURL, options: options), to: outputURL)
             FileHandle.standardError.write(Data("已寫入: \(outputURL.path)\n".utf8))
         }
 
         // MARK: - SRT → HTML
 
         private func convertSRTToHTML(inputURL: URL) throws {
-            if css != .dark && css != .light {
+            // 沒帶 --css 時用這條路由自己的預設值 dark（#216）。
+            let effectiveCSS = css ?? .dark
+            if effectiveCSS != .dark && effectiveCSS != .light {
                 throw ValidationError("SRT → HTML 的 --css 只支援 dark 或 light")
             }
 
             let converter = SRTConverter()
 
             if full {
-                let cssString = css == .light ? SRTCSS.light : SRTCSS.dark
+                let cssString = effectiveCSS == .light ? SRTCSS.light : SRTCSS.dark
                 let html = try converter.convertFull(input: inputURL, css: cssString)
                 try writeStringOutput(html, to: resolveOutputPath())
             } else {
@@ -320,12 +385,14 @@ extension MacDoc {
         // MARK: - Bib → HTML
 
         private func convertBibToHTML(inputURL: URL) throws {
-            if css != .minimal && css != .web {
+            // 沒帶 --css 時用這條路由自己的預設值 web（#216；與改動前的全域預設值相同，行為不變）。
+            let effectiveCSS = css ?? .web
+            if effectiveCSS != .minimal && effectiveCSS != .web {
                 throw ValidationError("Bib → HTML 的 --css 只支援 minimal 或 web")
             }
 
             let entries = try loadBibEntries(from: inputURL)
-            let cssString = css == .minimal ? APACSS.minimal : APACSS.web
+            let cssString = effectiveCSS == .minimal ? APACSS.minimal : APACSS.web
 
             let html: String
             if full {
@@ -396,7 +463,7 @@ extension MacDoc {
             options.hardLineBreaks = hardBreaks
 
             let outputURL = try resolveDocxOutputURL(inputURL: inputURL)
-            try PDFToDOCXConverter().convertToFile(input: inputURL, output: outputURL, options: options)
+            try writeProfiledDocument(PDFToDOCXConverter().convertToDocument(input: inputURL, options: options), to: outputURL)
             FileHandle.standardError.write(Data("已寫入: \(outputURL.path)\n".utf8))
         }
 
@@ -404,19 +471,33 @@ extension MacDoc {
 
         private func convertTeXToWord(inputURL: URL) throws {
             let outputURL = try resolveDocxOutputURL(inputURL: inputURL)
-            try TeXToDOCXConverter().convertToFile(input: inputURL, output: outputURL)
+            try writeProfiledDocument(TeXToDOCXConverter().convertToDocument(input: inputURL), to: outputURL)
             FileHandle.standardError.write(Data("已寫入: \(outputURL.path)\n".utf8))
         }
 
         // MARK: - Note → HTML
 
+        private func rejectUnsupportedNotabilityGeneration(inputURL: URL) throws {
+            switch NotabilityContainerDetector.classify(at: inputURL) {
+            case .legacy:
+                return
+            case .modernFlatBuffers:
+                throw ValidationError(NotabilityContainerDetector.modernContainerDiagnostic)
+            case .unknown:
+                guard inputURL.pathExtension.lowercased() == "ntb" else { return }
+                throw ValidationError(NotabilityContainerDetector.unrecognizedNTBContainerDiagnostic)
+            }
+        }
+
         private func convertNoteToHTML(inputURL: URL) throws {
-            if css != .dark && css != .light {
+            // 沒帶 --css 時用這條路由自己的預設值 dark（#216）。
+            let effectiveCSS = css ?? .dark
+            if effectiveCSS != .dark && effectiveCSS != .light {
                 throw ValidationError("Note → HTML 的 --css 只支援 dark 或 light")
             }
 
             let converter = NoteConverter()
-            let theme: NoteConverter.Theme = css == .dark ? .dark : .light
+            let theme: NoteConverter.Theme = effectiveCSS == .dark ? .dark : .light
 
             if stdout {
                 // --stdout: 完全內嵌（base64），單一 HTML 輸出到 stdout
@@ -457,6 +538,22 @@ extension MacDoc {
 
         // MARK: - Helpers
 
+        private func validateTokenRouteOptions() throws {
+            var unsupported: [String] = []
+            // css 已無全域預設值（#216），所以「有沒有給 --css」直接看是否為 nil，
+            // 不再需要跟舊的全域預設值 .web 比較。
+            if css != nil { unsupported.append("--css") }
+            if hardBreaks { unsupported.append("--hard-breaks") }
+            if full { unsupported.append("--full") }
+            if frontmatter { unsupported.append("--frontmatter") }
+            if htmlExtensions { unsupported.append("--html-extensions") }
+            guard unsupported.isEmpty else {
+                throw ValidationError(
+                    "--to tokens 不支援格式轉換選項：\(unsupported.joined(separator: ", "))"
+                )
+            }
+        }
+
         /// Resolve the output path: --stdout forces nil (stdout), overriding --output.
         /// If neither is specified, defaults to stdout.
         private func resolveOutputPath() -> String? {
@@ -488,6 +585,41 @@ extension MacDoc {
         /// Convenience for docx output (backward compat).
         private func resolveDocxOutputURL(inputURL: URL) throws -> URL {
             try resolveBinaryOutputURL(inputURL: inputURL, ext: "docx")
+        }
+
+        private func writeProfiledDocument(_ converted: WordDocument, to outputURL: URL) throws {
+            var document = converted
+            defer { document.close() }
+            let store = DocumentProfileStore(configURL: documentConfig.map { URL(fileURLWithPath: $0) } ?? DocumentProfileStore.defaultConfigURL)
+            if let selected = try store.resolve(explicit: profile?.kind, context: .newDocument) {
+                try document.applyFormattingProfile(selected, context: .newDocument)
+            }
+            let fm = FileManager.default
+            func checkDestination() throws {
+                var isDirectory: ObjCBool = false
+                if fm.fileExists(atPath: outputURL.path, isDirectory: &isDirectory), isDirectory.boolValue {
+                    throw ValidationError("輸出路徑是目錄：\(outputURL.path)")
+                }
+                if WordLock.isLockedByWord(outputURL) {
+                    throw SyncError.fileLockedByWord(lockURL: WordLock.lockFileURL(for: outputURL))
+                }
+            }
+            try checkDestination()
+            let staging = outputURL.deletingLastPathComponent()
+                .appendingPathComponent(".\(outputURL.lastPathComponent).profile-staging-\(UUID().uuidString)", isDirectory: true)
+            try fm.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            defer { try? fm.removeItem(at: staging) }
+            let stagedFile = staging.appendingPathComponent("document.docx")
+            try DocxWriter.write(document, to: stagedFile)
+            // Inspect the final profiled package before its first publication.
+            var checked = try DocxReader.read(from: stagedFile)
+            checked.close()
+            try checkDestination()
+            if fm.fileExists(atPath: outputURL.path) {
+                _ = try fm.replaceItemAt(outputURL, withItemAt: stagedFile)
+            } else {
+                try fm.moveItem(at: stagedFile, to: outputURL)
+            }
         }
 
         private func loadBibEntries(from inputURL: URL) throws -> [BibEntry] {
