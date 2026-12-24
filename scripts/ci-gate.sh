@@ -18,13 +18,15 @@
 #   scripts/ci-gate.sh                 # root + packages + shell tests
 #   scripts/ci-gate.sh --shell-only    # scripts/tests/*.sh only (no Swift toolchain needed)
 #   scripts/ci-gate.sh --skip-packages # root swift test + shell tests
+#   scripts/ci-gate.sh --resolver-fingerprint-checking warn   # see below
 #
 # Point the IDD gate at it: `ci.command` in .claude/.idd/local.json
 # → "scripts/ci-gate.sh".
 #
-# Every `swift test` runs with --resolver-fingerprint-checking warn, as the
-# gate command did before this script: a recorded fingerprint that differs
-# from the remote tag is reported, not fatal.
+# SwiftPM's fingerprint check stays strict by default: a dependency whose tag
+# no longer matches the recorded fingerprint fails the run. A machine that has
+# to accept such a tag says so in its own gate command, with
+# `--resolver-fingerprint-checking warn`; it is passed to every `swift test`.
 #
 # The shebang is /bin/bash, which is bash 3.2 on macOS: no mapfile, no
 # associative arrays (#287). The shell tests run under /bin/bash too, not the
@@ -37,16 +39,22 @@ cd "$ROOT" || exit 2
 
 RUN_SWIFT=1
 RUN_PACKAGES=1
-for arg in "$@"; do
-    case "$arg" in
+SWIFT_TEST=(swift test)
+while [ $# -gt 0 ]; do
+    case "$1" in
         --shell-only) RUN_SWIFT=0; RUN_PACKAGES=0 ;;
         --skip-packages) RUN_PACKAGES=0 ;;
         -h|--help) awk 'NR > 1 { if (!/^#/) exit; print }' "$ROOT/scripts/ci-gate.sh"; exit 0 ;;
-        *) echo "ci-gate: unknown option: $arg" >&2; exit 64 ;;
+        --resolver-fingerprint-checking)
+            case "${2:-}" in
+                strict|warn) SWIFT_TEST+=("$1" "$2"); shift ;;
+                *) echo "ci-gate: $1 needs strict or warn" >&2; exit 64 ;;
+            esac ;;
+        *) echo "ci-gate: unknown option: $1" >&2; exit 64 ;;
     esac
+    shift
 done
 
-SWIFT_TEST=(swift test --resolver-fingerprint-checking warn)
 FAILED=()
 
 step() {
