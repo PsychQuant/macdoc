@@ -84,3 +84,7 @@ plugins/*/.bin-cache/
 
 # IDD parallel worktree isolation (idd-worktree.sh #167) — not tracked in main tree
 .claude/worktrees/
+
+# Python bytecode: it embeds the absolute path of the machine that compiled it
+__pycache__/
+*.pyc
