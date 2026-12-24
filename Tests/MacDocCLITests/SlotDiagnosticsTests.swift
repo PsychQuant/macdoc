@@ -54,6 +54,32 @@ final class SlotDiagnosticsTests: XCTestCase {
         XCTAssertEqual(SlotInlineContent.scan(paraIds: ["0000A001"], documentXML: Data("<not xml".utf8)), [:])
     }
 
+    /// `--paragraphs-only` is mostly used on documents without `w14:paraId`,
+    /// where a slot names a paragraph by its position.
+    func testPositionalIdsReachParagraphsWithoutAnId() {
+        let tab = "<w:r><w:tab/></w:r>"
+        let body = "<w:p><w:r><w:t>一</w:t></w:r></w:p>"
+            + "<w:tbl><w:tr><w:tc><w:p>\(tab)</w:p></w:tc></w:tr></w:tbl>"
+            + "<w:p w14:paraId=\"0000A001\">\(tab)\(tab)</w:p><w:p>\(tab)</w:p>"
+        let ids: Set<String> = ["p1", "p2", "p3", "p4", "0000A001"]
+        XCTAssertEqual(
+            SlotInlineContent.scan(paraIds: ids, documentXML: doc(body), positionalIds: true),
+            ["p1": SlotInlineContent(), "0000A001": SlotInlineContent(tabs: 2), "p3": SlotInlineContent(tabs: 1)])
+        XCTAssertEqual(SlotInlineContent.scan(paraIds: ids, documentXML: doc(body)),
+                       ["0000A001": SlotInlineContent(tabs: 2)])
+        XCTAssertEqual(
+            SlotInlineContent.warnings(for: [(name: "h", paraId: "p3")],
+                                       parts: [DocxPackage.documentPart: doc(body)], paragraphsOnly: true),
+            ["警告: slot「h」（p3）的段落有 1 個 tab；--paragraphs-only 的腳本只保留段落文字，這些內容不在腳本裡，不改值也會消失"])
+    }
+
+    func testAlternateContentAroundRunsCountsOnce() {
+        let body = "<w:p w14:paraId=\"0000A001\"><mc:AlternateContent><mc:Choice Requires=\"wps\"><w:r><w:drawing/></w:r></mc:Choice>"
+            + "<mc:Fallback><w:r><w:pict/><w:tab/></w:r></mc:Fallback></mc:AlternateContent><w:r><w:tab/></w:r></w:p>"
+        XCTAssertEqual(SlotInlineContent.scan(paraIds: ["0000A001"], documentXML: doc(body))["0000A001"],
+                       SlotInlineContent(tabs: 1, objects: 1))
+    }
+
     func tableBody(_ ids: [String]) -> String {
         "<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"3000\"/></w:tblGrid>"
             + ids.map { "<w:tr><w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/></w:tcPr><w:p w14:paraId=\"\($0)\"><w:r><w:t>值</w:t></w:r></w:p></w:tc></w:tr>" }.joined()
