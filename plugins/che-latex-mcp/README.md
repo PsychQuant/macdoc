@@ -117,11 +117,11 @@ Pillar 5 是 **generic primitive**：MCP 只負責「抽出 raw annotation」+�
 ## 安裝
 
 ```bash
-claude plugin marketplace add PsychQuant/psychquant-claude-plugins
-claude plugin install che-latex-mcp@psychquant-claude-plugins
+claude plugin marketplace add PsychQuant/macdoc
+claude plugin install che-latex-mcp@macdoc
 ```
 
-首次使用會自動從 GitHub Release 下載 binary 到 `~/bin/che-latex-mcp`。
+首次使用會自動從 GitHub Release 下載 binary 到 `~/bin/che-latex-mcp`。SHA-256 與 release 公布的不符或讀不到、簽章不是 Developer ID Team `6W377FS7BS`，或 release 沒有這個檔案時，都不安裝也不啟動。
 
 ## 系統需求
 

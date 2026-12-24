@@ -33,7 +33,8 @@
 ## 2. 結構驗證器
 
 **upstream 做什麼。** `validate.py <檔案或解開的資料夾> [--original <原檔>] [--auto-repair] [--author 名稱]`
-對 docx、pptx、xlsx 與它們的範本格式做下面幾類檢查，每一類的失敗訊息都點名檔案與行號：
+對 docx、pptx 與它們的範本格式做下面幾類檢查，失敗訊息都點名檔案，多數也有行號（XSD 錯誤只有檔名與訊息）。
+xlsx 一類只印出「不做 XSD 驗證」就以 0 結束，什麼都沒檢查，所以 #135、#244 沒有現成的驗證可以參考：
 
 - 每個 XML part 格式正確；`mc:Ignorable` 列出的前綴都有宣告。
 - 該唯一的 id 沒有重複（註解、書籤、投影片、母片、版面配置、圖形等）。
@@ -42,7 +43,8 @@
 - 依 ISO/IEC 29500-4:2016 的 transitional schema、ECMA OPC 的 schema 與 Microsoft 的延伸 schema 做 XSD 驗證。
 - 給了 `--original` 時，XSD 與投影片的檢查以原檔為基準，原檔本來就有的錯誤不算；封裝層的檢查
   （relationship、content type、圖表）不看基準，原檔帶來的問題照樣報。
-- `--auto-repair` 只修兩件事：超出上限的 `paraId`／`durableId`，以及有頭尾空白卻沒標 `xml:space="preserve"` 的 `w:t`。
+- `--auto-repair` 修三件事：超出上限的 `durableId`（檔頭說明也寫了 `paraId`，但程式只檢查、不修）；有頭尾空白卻沒標
+  `xml:space="preserve"` 的 `w:t`、`w:delText`、`w:instrText`、`w:delInstrText`；移除 zip 裡的資料夾條目並重寫檔案。
 
 upstream 自己寫明「通過不代表檔案有效」：有些 PowerPoint 會修復的問題它抓不到。
 
@@ -72,8 +74,8 @@ upstream 自己寫明「通過不代表檔案有效」：有些 PowerPoint 會�
 | `validate_id_constraints` | `w14:paraId` 必須小於 `0x80000000`；`durableId` 也有上限 | `ooxml-script-transcode` 規格已要求**自動產生**的 paraId 落在 `0x00000000` 與 `0x80000000` 之間（不含兩端） | **手寫的 paraId 沒有這條**：PR #341 的 `mdocx-author` skill 只寫「8 位十六進位」。補一句「第一位只能是 0–7，且不能是 `00000000`」（上限來自 upstream 的檢查，下限比照 macdoc 規格對自動產生值的要求）；`word render` 遇到超出範圍的手寫 paraId 應該拒絕或警告（#337、#327） |
 | `validate_style_ids` | `styles.xml` 裡同一個 style id 定義兩次時，Word 只用最後一個，不會警告 | 沒有對應的檢查 | 手寫腳本定義樣式（#324、#338 的範圍）時會遇到，列入那兩張的測試 |
 | `validate_comment_markers` | `commentRangeStart`／`End`／`commentReference` 與 `comments.xml` 的條目互相對得上 | `word form apply` 刪除時會留下沒有引用的註解條目，或只剩引用（#262） | #262 決定做法時，「對得上」的定義可以直接用這一條 |
-| `validate_deletions`／`validate_insertions` | `w:del` 裡必須用 `w:delText`（與 `w:delInstrText`），`w:ins` 裡不該有不在 `w:del` 內的 `w:delText` | `docx-revision-parsing` 規格管讀取；PR #243 的腳本寫修訂 | 已有：PR #243 的腳本在刪除的 run 寫 `w:delText`，測試依修訂種類檢查標籤 |
-| `RedliningValidator`（`--author`） | 比對原檔與改後的文字，找出沒有包在該作者 `w:ins`／`w:del` 裡的改動 | PR #243 的腳本在寫出前做 reject-all／accept-all 的比對，範圍內更嚴 | 已有，不必補 |
+| `validate_deletions`／`validate_insertions` | `w:del` 裡必須用 `w:delText`（與 `w:delInstrText`），`w:ins` 裡不該有不在 `w:del` 內的 `w:delText` | `docx-revision-parsing` 規格管讀取；PR #243 的腳本寫修訂 | PR #243 合併後就有：腳本在刪除的 run 寫 `w:delText`，測試依修訂種類檢查標籤 |
+| `RedliningValidator`（`--author`） | 比對原檔與改後的文字，找出沒有包在 `w:ins`／`w:del` 裡的改動；不論作者，`--author` 只標示這是修訂工作，不用來過濾 | PR #243 的腳本在寫出前做 reject-all／accept-all 的比對，範圍內更嚴 | PR #243 合併後就有，不必另外補 |
 
 ## 4. pptx：會讓檔案損毀或被要求修復的寫法
 
@@ -81,7 +83,9 @@ upstream 的清單大半是 pptxgenjs 的 API 陷阱，macdoc 不用這個函式
 **PresentationML 本身的限制**，不論用什麼寫都成立，值得進 #291 的版面陷阱與 #290 的規格（以下是它的說法，
 macdoc 這邊都還沒有實測）：
 
-- `<p:presentation>` 的子元素順序不能動；`<p:notesMasterIdLst>` 要緊接在 `<p:sldIdLst>` 之後。
+- `<p:presentation>` 的子元素要照 schema 的順序：`sldMasterIdLst`、`notesMasterIdLst`、`handoutMasterIdLst`、`sldIdLst`
+  （ISO/IEC 29500-4 的 `CT_Presentation`）。upstream 叫人不要搬動 `sldIdLst` 之後的 `notesMasterIdLst`，說的是 pptxgenjs
+  輸出的特例，不是格式的規定；自己寫檔時不要照那個順序。
 - 顏色是 6 位十六進位，不帶 `#`；把透明度寫進 8 位色碼會讓檔案損毀。透明度另有屬性。
 - 陰影的位移不能是負的。
 - 堆疊長條圖與堆疊直條圖的資料標籤位置只能在內側（置中、內側末端、內側底端），放外側末端會讓檔案損毀。

@@ -2,6 +2,12 @@
 # Wrapper for che-latex-mcp
 # Auto-download binary from GitHub Release if missing or stale.
 # Source builds in $HOME/Developer/... are NEVER auto-replaced.
+#
+# A download is started only when its SHA-256 is the published one and it is signed with the Developer ID of team
+# 6W377FS7BS; the installed copy is checked again before every start. Anything else is refused, as in the other MCP
+# plugins of this marketplace. Tests: scripts/tests/che-latex-mcp-wrapper.sh
+#
+# Issue numbers below without a repository name are of PsychQuant/psychquant-claude-plugins, where this file came from.
 
 BINARY_NAME="che-latex-mcp"
 GITHUB_REPO="PsychQuant/che-latex-mcp"
@@ -24,15 +30,16 @@ do
 done
 
 # --- Install from a GitHub release ---
-# Plugins are installed one by one and cannot share a file: keep the functions down to the end marker identical in all
-# wrappers (tests/binary-install checks it). They do not use api.github.com: its limit for callers without a login, 60
-# requests an hour, is shared by everyone behind one address (#170).
+# These functions do not use api.github.com: its limit for callers without a login, 60 requests an hour, is shared by
+# everyone behind one address (#170).
 
-# Prints the version of the latest release of repository $1, or nothing.
-latest_version() {
-    # -L: a renamed or transferred repository answers with its new name first, and only then with the tag
-    curl -sIL --max-time 10 "https://github.com/$1/releases/latest" 2>/dev/null |
-        sed -nE 's|^[Ll]ocation: https://github\.com/[^/]+/[^/]+/releases/tag/v([0-9]+\.[0-9]+\.[0-9]+)[[:space:]]*$|\1|p' | tail -1
+# Succeeds when file $1 is signed with a Developer ID Application certificate of team 6W377FS7BS. The requirement is
+# what makes this sound: --verify alone accepts an ad-hoc signature, and the text of `codesign -dvv` can be forged
+# (PsychQuant/macdoc#112).
+is_ours() {
+    codesign --verify --strict \
+        -R '=anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "6W377FS7BS"' \
+        "$1" 2>/dev/null
 }
 
 # Prints the SHA-256 published for asset $2 of release v$3 of repository $1, or nothing.
@@ -79,45 +86,39 @@ is_program() {
     return 1
 }
 
-# Installs asset $2 of repository $1 at $3, from release v$4 or, when v$4 does not have the file, from the latest one.
+# Installs asset $2 of repository $1 at $3, from release v$4. A release without the file is an error: the latest one is
+# not what this plugin was released with.
 # $3 is replaced by a rename, only once the new file is complete and checked: writing into it would make macOS kill
 # every server started from it while an older one runs (#171).
-# Sets INSTALLED_FROM. On failure it returns 1, INSTALL_ERROR says why, and $3 is as it was.
+# On failure it returns 1, INSTALL_ERROR says why, and $3 is as it was.
 install_release() {
-    local base="https://github.com/$1/releases" version="$4" url tmp result=2 sum got
-    INSTALLED_FROM="" INSTALL_ERROR=""
+    local base="https://github.com/$1/releases" version="$4" tmp result sum got
+    INSTALL_ERROR=""
     # left behind by a wrapper that was killed during a download; the slash makes find enter a symbolic link
     find "$(dirname "$3")/" -maxdepth 1 -name "$2.download.*" -mmin +60 -delete 2>/dev/null
     if ! tmp=$(mktemp "$3.download.XXXXXX" 2>&1); then
         INSTALL_ERROR="$tmp"
         return 1
     fi
-    if [[ -n "$version" ]]; then
-        download "$base/download/v$version/$2" "$tmp"; result=$?
-        INSTALLED_FROM="v$version"
-    fi
-    if [[ $result -eq 2 ]]; then
-        version=$(latest_version "$1")
-        url="$base/latest/download/$2"
-        [[ -z "$version" ]] || url="$base/download/v$version/$2"
-        download "$url" "$tmp"; result=$?
-        INSTALLED_FROM="the latest release${version:+, v$version}${4:+ (v$4 does not have the file)}"
-    fi
+    download "$base/download/v$version/$2" "$tmp"; result=$?
     # A network that answers every request with a page of its own hides the checksum as well (#179)
     if [[ $result -eq 0 ]] && ! is_program "$tmp"; then
         INSTALL_ERROR="the download is not a program: the login or filter page of a network can come in its place"
         result=1
     fi
     if [[ $result -eq 0 ]]; then
-        sum=""
-        [[ -z "$version" ]] || sum=$(published_sha256 "$1" "$2" "$version")
+        sum=$(published_sha256 "$1" "$2" "$version")
         if [[ -z "$sum" ]]; then
-            INSTALLED_FROM="$INSTALLED_FROM, not checked: its published SHA-256 could not be read"
+            INSTALL_ERROR="its published SHA-256 could not be read, so the download cannot be checked"
+            result=1
         elif ! got=$(shasum -a 256 2>/dev/null < "$tmp"); then
             INSTALL_ERROR="the SHA-256 of the download could not be computed with shasum"
             result=1
         elif [[ "${got%% *}" != "$sum" ]]; then
             INSTALL_ERROR="the download does not match its published SHA-256 (expected $sum, got ${got%% *})"
+            result=1
+        elif ! is_ours "$tmp"; then
+            INSTALL_ERROR="the download is not signed with the Developer ID of team 6W377FS7BS"
             result=1
         fi
     fi
@@ -148,6 +149,10 @@ elif [[ "$BINARY" == "$INSTALLED_BINARY" ]] && [[ "$INSTALLED_VERSION" != "$DESI
         NEED_DOWNLOAD=true
         REASON="plugin wants v${DESIRED_VERSION}, installed is v${INSTALLED_VERSION:-unknown}"
     fi
+elif [[ "$BINARY" == "$INSTALLED_BINARY" ]] && ! is_ours "$INSTALLED_BINARY"; then
+    # Installed by a wrapper that did not check signatures, or changed since.
+    NEED_DOWNLOAD=true
+    REASON="the installed copy is not signed with the Developer ID of team 6W377FS7BS"
 fi
 
 if $NEED_DOWNLOAD; then
@@ -156,9 +161,9 @@ if $NEED_DOWNLOAD; then
     if install_release "$GITHUB_REPO" "$BINARY_NAME" "$INSTALLED_BINARY" "$DESIRED_VERSION"; then
         echo "$DESIRED_VERSION" > "$VERSION_FILE"
         xattr -d com.apple.quarantine "$INSTALLED_BINARY" 2>/dev/null || true
-        echo "$BINARY_NAME: installed $INSTALLED_FROM" >&2
+        echo "$BINARY_NAME: installed v$DESIRED_VERSION (SHA-256 and Developer ID checked)" >&2
         BINARY="$INSTALLED_BINARY"
-    elif [[ -x "$INSTALLED_BINARY" ]]; then
+    elif [[ -x "$INSTALLED_BINARY" ]] && is_ours "$INSTALLED_BINARY"; then
         echo "$BINARY_NAME: WARNING — $INSTALL_ERROR. Keeping the existing binary" >&2
         BINARY="$INSTALLED_BINARY"      # another session can have installed it during the download
     else
@@ -169,6 +174,12 @@ if $NEED_DOWNLOAD; then
         echo "    cd ~/Developer/che-mcps/che-latex-mcp && swift build -c release" >&2
         exit 1
     fi
+fi
+
+# Also reached without a download, by a session that runs a replaced copy of the plugin.
+if [[ "$BINARY" == "$INSTALLED_BINARY" ]] && ! is_ours "$BINARY"; then
+    echo "$BINARY_NAME: ERROR — $BINARY is not signed with the Developer ID of team 6W377FS7BS; not starting it" >&2
+    exit 1
 fi
 
 exec "$BINARY" "$@"
