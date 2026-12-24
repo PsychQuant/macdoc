@@ -39,7 +39,8 @@ xlsx 一類只印出「不做 XSD 驗證」就以 0 結束，什麼都沒檢查�
 - 每個 XML part 格式正確；`mc:Ignorable` 列出的前綴都有宣告。
 - 該唯一的 id 沒有重複（註解、書籤、投影片、母片、版面配置、圖形等）。
 - `.rels` 指到的檔案都存在；relationship id 不重複，文件裡引用的 `r:id` 都找得到，型別也對。
-- 每個 part 在 `[Content_Types].xml` 都有宣告。
+- `[Content_Types].xml` 的宣告：只查八種根元素的 XML part（`sld`、`sldLayout`、`sldMaster`、`presentation`、`document`、
+  `workbook`、`worksheet`、`theme`）與非 XML 檔的副檔名。沒登記的 `comments.xml`、`footnotes.xml` 抓不到。
 - 依 ISO/IEC 29500-4:2016 的 transitional schema、ECMA OPC 的 schema 與 Microsoft 的延伸 schema 做 XSD 驗證。
 - 給了 `--original` 時，XSD 與投影片的檢查以原檔為基準，原檔本來就有的錯誤不算；封裝層的檢查
   （relationship、content type、圖表）不看基準，原檔帶來的問題照樣報。

@@ -98,7 +98,7 @@ description: 查出一段文字印在 PDF 的第幾頁，或反過來驗證「�
 
 ## ⚠ 平面化的交付版抽不到文字
 
-參考解答等交付物會加浮水印並**平面化**（見 educator 的 `release-record.md`）。
+參考解答等交付物會加浮水印並**平面化**。
 平面化之後整頁是一張圖，`get_page_content` 與 `pdftotext` 都抽不到任何文字。
 
 遇到這種 PDF：
@@ -141,6 +141,4 @@ description: 查出一段文字印在 PDF 的第幾頁，或反過來驗證「�
 
 ## 相關
 
-- educator `CLAUDE.md`「頁碼要用 che-latex-mcp 查」節
-- educator `.claude/rules/release-record.md`（`location` 以學生手上那版為準）
-- kiki830621/educator#198（`_validate_location` 只驗格式的缺口）
+- 勘誤的 `location` 以讀者手上那一版為準，不是最新編譯的那一版；勘誤工具通常只驗頁碼的格式，不驗頁碼對不對。

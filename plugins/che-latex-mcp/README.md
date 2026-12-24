@@ -132,7 +132,7 @@ claude plugin install che-latex-mcp@macdoc
 ## 從 source build
 
 ```bash
-git clone https://github.com/kiki830621/che-latex-mcp.git ~/Developer/che-mcps/che-latex-mcp
+git clone https://github.com/PsychQuant/che-latex-mcp.git ~/Developer/che-mcps/che-latex-mcp
 cd ~/Developer/che-mcps/che-latex-mcp
 swift build -c release
 ```
