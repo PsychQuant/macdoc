@@ -1,6 +1,6 @@
 ---
 name: track-changes-edit
-description: 用追蹤修訂改別人的 .docx 時使用——只改有證據的地方、逐字標記（只標不同的字）、每處修訂附 Word 註解引用來源原文、編輯決定改用註解提問、改完驗證「全部拒絕＝原稿、全部接受＝預期」。觸發語：「用追蹤修訂改」「直接改他的草稿」「幫我 redline」「改完要讓作者看得出改了哪裡」「對照來源修正這份文件」。也管查證：判斷文件是否與來源相符時，搜尋只用來定位，結論要讀來源的段落本身。
+description: 用追蹤修訂改別人的 .docx 時使用——只改有證據的地方、逐字標記（只標不同的字）、每處修訂附 Word 註解引用來源原文、編輯決定改用註解提問、改完驗證「拒絕這次的修訂＝原稿、接受＝預期」。觸發語：「用追蹤修訂改」「直接改他的草稿」「幫我 redline」「改完要讓作者看得出改了哪裡」「對照來源修正這份文件」。也管查證：判斷文件是否與來源相符時，搜尋只用來定位，結論要讀來源的段落本身。
 ---
 
 # track-changes-edit — 用追蹤修訂改別人的文件
@@ -63,7 +63,7 @@ PsychQuant/che-word-mcp#276、#292、#296。修好之前用本 skill 附的腳�
 
 - 修訂只標**不同的字**。把「甲」改成「乙」，修訂就是刪「甲」插「乙」，不是刪掉整句再插入整句。
 - 一處修訂若同時涉及刪與插，兩者都附在同一則註解下。
-- 插入的字沿用插入位置原本的格式（字型、顏色）。
+- 插入的字沿用插入位置原本的格式（字型、顏色）；插在兩種格式交界處時，沿用左邊那個字的格式。
 
 ## 寫入
 
@@ -93,7 +93,7 @@ python3 scripts/track_revise.py spec.json 原檔.docx 新檔名.docx
 }
 ```
 
-- 段落用 `paragraph`（`w14:paraId`，可用 che-word-mcp 的 `get_paragraphs` 查）或 `find`（只出現在一個段落的文字）指定。
+- 段落用 `paragraph`（`w14:paraId`，用 che-word-mcp 4.10.0 起的 `classify_form` 帶 `source_path` 查，或 `macdoc word form classify <檔案>`；`get_paragraphs` 只給索引，不給 paraId）或 `find`（只出現在一個段落的文字）指定。
 - 註解不帶 `anchor` 時掛在整段；帶 `anchor` 時只掛在段落中**恰好出現一次**的那段文字上，文字本身不變。段落很長、只想問其中一句時用 `anchor`。
 - `old` 必須在該段落中**恰好出現一次**；寫長一點直到唯一。
 - 每組修訂**必須**有 `comment`，沒有就拒絕執行。
@@ -101,13 +101,17 @@ python3 scripts/track_revise.py spec.json 原檔.docx 新檔名.docx
 
 腳本在寫檔前自動檢查，任何一項失敗就**什麼都不寫**：
 
-- 全部拒絕後，每一段文字都等於原稿；
-- 全部接受後，被改的段落等於預期的文字；
+- 拒絕這次新增的修訂後，每一段文字都等於原稿；
+- 接受這次新增的修訂後，被改的段落等於預期的文字；
 - 修訂與註解以外的段落逐位元組不變；
 - 所有 XML part 格式正確；含 DOCTYPE／ENTITY 宣告的文件直接拒絕。
 
-目標段落裡若有定位字元、分行、欄位、圖片這類非純文字的 run，腳本會拒絕並說明，這種段落在
-Word 裡手動改。
+下列情況腳本會拒絕並說明，請在 Word 裡手動處理：
+
+- 要修訂或用 `anchor` 掛註解的段落，含定位字元、分行、欄位、圖片這類非純文字的 run；
+- 要修訂或用 `anchor` 掛註解的段落，已經有別人（或上一輪）的修訂。整段掛註解（不帶 `anchor`）可以。文件**其他段落**已有的修訂不影響，會原樣保留；
+- 目標段落含文字方塊，或目標在文字方塊裡；目標是空段落；
+- 文件解壓後超過 512 MB。
 
 ## 驗證（腳本通過之後仍要做）
 
@@ -124,6 +128,6 @@ Word 裡手動改。
 
 ## 相關
 
-- [`che-word-mcp`](../che-word-mcp/SKILL.md) skill：讀文件、查 paraId、讀回修訂與註解的工具參考。
+- [`che-word-mcp`](../che-word-mcp/SKILL.md) skill：讀文件、用 `classify_form` 查 paraId、讀回修訂與註解的工具參考。
 - [`swiftify`](../../../macdoc/skills/swiftify/SKILL.md)（macdoc plugin）：slot 填寫是為了**可重現的範本填寫**，會把段落坍縮成一個 run、不留修訂。要給人審閱的修改用本 skill，不用 slot。
 - [PsychQuant/claude-code-logos](https://github.com/PsychQuant/claude-code-logos) 的 `skill-best-practices` Practice 7：規則二的研究依據，以及在執行時提醒截斷搜尋的 hook。

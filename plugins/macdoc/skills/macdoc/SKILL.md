@@ -22,7 +22,7 @@ description: |
 | `config` | 設定管理 | AI CLI 工具、OCR host/model 預設值、文件格式 profile |
 | `pdf` | PDF→LaTeX | 學術 PDF 處理（較少用） |
 | `bib` | BibLaTeX→APA | 參考文獻格式轉換 |
-| `word` | docx ⇄ `.mdocx.swift` 腳本 | 把文件變成可重播的重建腳本、再放回 docx |
+| `word` | docx ⇄ `.mdocx.swift` 腳本；表單整理（`word form`，CLI 0.17.0+） | 把文件變成可重播的重建腳本、再放回 docx；填好的官方表單統一字級、置中與方框 |
 
 ---
 
@@ -152,6 +152,42 @@ macdoc word render form.mdocx.swift --to-docx rebuilt.docx [--verify-against for
 
 > 完整工作流（含 slot 填寫與 MCP 對應工具）見 [`swiftify`](../swiftify/SKILL.md) skill；本節只是命令參考。
 
+### word form — 表單整理（CLI 0.17.0+）
+
+render 填好值之後，範本本身的不一致（欄位字級 9／11／12 pt 混用、註解文字樣式、首行縮排、分散對齊、儲存格沒垂直置中、多餘空段落、方框跟 Latin 字同 run 而變小）會原樣留在輸出。`word form` 在 render **之後**整理這些，只改 `word/document.xml` 裡被點名的元素，其他 part 的內容逐位元組不變（zip 容器本身重新寫出）；不經 typed 模型，所以落在 raw channel 的表單也不會被改寫正文（PsychQuant/macdoc#249）。
+
+```bash
+# 列出每個帶 w14:paraId 的段落與類型（stdout：paraId<TAB>類型<TAB>前 30 字）
+macdoc word form classify filled.docx
+# --grid：類型與文字之間多一欄儲存格的格線位置（t1:r2c3，合併儲存格寫範圍），給 --table-defaults 用
+macdoc word form classify --grid filled.docx
+
+# 整理（輸出已存在時預設拒絕，要 --force）
+macdoc word form apply filled.docx --to-docx final.docx \
+  --field <paraId> --field <paraId> [--field-size 12] \
+  --table-defaults <paraId>=col:2,4 --table-defaults <paraId>=col:2-4/row:3 \
+  --checkbox-font 標楷體 --tick-list <paraId> \
+  --insert-after <paraId>=<文字> --remove <paraId> --remove-table <paraId> --truncate-from <paraId>
+```
+
+`classify` 只列出 `w14:paraId` 是 8 位十六進位的段落，其他值（損壞或刻意構造的檔案）不印出、只在 stderr 計數；前 30 字裡，tab、換行與其他控制字元、行／段分隔符、雙向文字控制字元都換成空白。`word/numbering.xml` 不是合法 XML（以 XML parser 判定）時，只停用 `list-checkbox` 判定，其餘照常列出，stderr 會說明；`word reverse --slot` 遇到同樣情況也會印同一行說明。
+
+類型是封閉列舉，依結構判定（依序取第一個符合的）：`list-checkbox`（段落自己的 `w:numPr` 指到的清單層級文字是方框）、`checkbox-line`（段落文字含 □ ■ ☐ ☑ ☒）、`table-field`（最近的容器是表格儲存格；穿過內容控制項計算，儲存格裡文字方塊內的段落不算）、`body`（其餘）。**提示行不是類型**——「說明：」這類段落結構上和內文一樣，只能用 `--remove` 明確點名。
+
+| 選項 | 做什麼 | 什麼情況拒絕 |
+|------|--------|-------------|
+| `--field <paraId>` | 去掉段落樣式與縮排、靠左、段落標記與每個 run 同一字級、所在儲存格垂直置中、刪同格的空段落（只有空 run 與 `w:proofErr` 才算空；書籤、修訂、欄位、圖等都算內容，段落自己帶清單編號（`w:numId` 為 0 的除外）或段落標記修訂的也算；被其他選項點名的段落不刪；格內有巢狀表格、內容控制項或 `w:customXml` 時不刪，這樣留下空段落時 stderr 會註明是哪一欄、哪一種結構）；欄位段落裡內容控制項既有的 `w:sdtPr/w:rPr` 也設成同一字級。字級與字型插在 `w14:` 等擴充元素之前 | 段落不在儲存格內（文字方塊裡的段落即使方塊在儲存格中也拒絕） |
+| `--table-defaults <paraId>=<選取>` | 整張表的填寫欄一次照 `--field` 處理（PsychQuant/macdoc#250）。`<paraId>` 是表格裡任一段落（巢狀表格就指那張巢狀表）；`<選取>` 是 `col:<欄>`、`row:<列>` 或 `col:<欄>/row:<列>`（交集），欄列號從 1 開始，逗號分隔，可寫 `A-B` 或 `A-`（到最後）。欄是**格線欄**（`w:gridBefore`、`w:gridSpan`），不是每列的第幾格，用 `classify --grid` 查看；垂直合併的儲存格涵蓋它延續的每一列，延續格不算一格。整格落在選取範圍內的才是填寫欄，取它有內容的段落（全空時取第一段），和 `--field` 合併、共用字級、一起做衝突檢查；完全在外的標籤欄不動；只有一部分在範圍內的儲存格（例如橫跨全表的標題列）不動，列在 stderr。同一張表點名多次取聯集（例如 `col:2,4` 加 `col:2-4/row:3` 處理跨三欄的地址欄）；stderr 印每個選取處理了幾格 | 段落不在表格裡，或在表格裡的文字方塊裡；格線無法判讀（`w:gridSpan`／`w:gridBefore` 不是合法數字、舊式 `w:hMerge`、無法辨識的 `w:vMerge`、上方沒有對應合併格的延續格）；欄號或列號超出這張表；這個選取沒有任何一格整個落在範圍內；有內容的填寫格段落沒有 `w14:paraId`（全空且沒有 paraId 的格、沒有段落的格不動並列在 stderr，選取的填寫格全是這種格時拒絕）；語法錯誤（用法錯誤，引用寫錯的值）；選到的段落被 `--remove` 點名等，同 `--field` 的衝突 |
+| `--field-size <pt>` | 填寫欄字級，0.5 為單位；省略時取指定欄位（含 `--table-defaults` 選到的段落）字級的眾數、同票取大，選定值印在 stderr | 不是 1–1638 之間 0.5 的倍數；省略時指定欄位都沒有明確字級；沒有搭配 `--field` 或 `--table-defaults`（用法錯誤） |
+| `--checkbox-font <字型>` | 本文（`word/document.xml`；頁首、頁尾、註腳不處理）只含一個 `w:t` 的 run 裡的方框拆成獨立 run，四種 script 都用該字型，其他格式（含字級，所以各方框仍是原本的大小）保留；另含其他內容、需要拆開卻帶有格式修訂（`w:rPrChange`）、或在原生核取方塊內容控制項（`w14:checkbox`）裡的 run 不動並在 stderr 計數 | 字型名稱空白 |
+| `--tick-list <paraId>` | 方框是清單符號時（文字 slot 換不到）：拿掉清單編號，前面加 ■，格式取第一個有文字的 run；清單層級帶來的縮排與符號後的間隔不保留 | 段落沒有自己的 `w:numPr`，或 `w:numId` 是 0 |
+| `--insert-after <paraId>=<文字>` | 在錨點後插入一段，沿用錨點的段落格式（去掉清單編號、分節符、段前分頁、修訂標記）與第一個有文字的 run 的格式；同一錨點多次依序接續；錨點自己帶分節符時，分節符移到最後插入的段落，插入的內容留在錨點那一節；文字裡的換行與 tab 照字面寫入 | 文字含 XML 1.0 不允許的字元 |
+| `--remove <paraId>` | 刪除段落；段落裡的書籤、註解範圍、移動範圍、權限範圍等標記，另一半不在這次要刪的範圍（所有 `--remove` 段落加上截斷範圍）裡、或沒有另一半的，留在原處（在儲存格或文字方塊裡、後面已經沒有留下的區塊時，移到前面最近一個留下的段落結尾），兩半都要刪的一起刪 | 儲存格（或文字方塊）唯一的段落；刪掉後儲存格會以表格結尾；同一格裡要刪的幾段合起來是全部的段落，或一起刪完會以表格結尾（多段一起判斷，錯誤訊息列出造成問題的段落）；帶分節符的段落；會把一個欄位（`w:fldChar` 的開頭、分隔、結尾）拆開，跨段落的欄位要把開頭、分隔、結尾所在的段落都列入 `--remove` 才能整個刪；含有註解的引用（`w:commentReference`）而註解範圍沒有一起刪；要保留的標記本身、它外層被刪的元素或要移入的段落帶 Markup Compatibility 標記（`mc:Ignorable` 等屬性，或 `mc:AlternateContent` 這類元素，Word 的文字方塊就包在裡面）；違反下方的本文層結構規則。儲存格的段落數穿過內容控制項（`w:sdt`）與 `w:customXml` 計算 |
+| `--remove-table <paraId>` | 刪除段落所在的整張表格（同一張表被點名幾次都只刪一次）；表格裡另一半留下的書籤等範圍標記留在表格原本的位置；表格裡有自帶分節符的段落時拒絕，否則不改任何分節設定，表格後面帶分節符的段落照留 | 段落不在表格裡；段落在文字方塊裡（文字方塊外面的表格不算它的表格）；段落最近的表格巢狀在儲存格或文字方塊裡；表格裡有自帶分節符的段落；表格裡的段落被其他選項點名；表格在 `--truncate-from` 會截掉的範圍內；會把欄位拆開、讓註解失去引用，或要保留的標記受 Markup Compatibility 標記影響（同 `--remove`） |
+| `--truncate-from <paraId>` | 從本文這一段刪到結尾，被刪範圍裡第一個有效的分節設定（不含修訂歷史裡的舊設定）成為本文最後的分節設定；保留內容的最後一個區塊是自己帶分節符的段落時（從某一節的第一段截斷），改用那個分節設定，不留下空白的最後一節；最後一個區塊是表格、`w:altChunk` 等其他內容時不搬（書籤、註解範圍這類標記不算區塊）；被刪範圍裡的範圍標記，另一半在保留內容裡（或沒有另一半）的移到保留內容的結尾、最後的分節設定之前 | 不是 `w:body` 的直屬段落；是本文第一個元素；之前的內容全部列在 `--remove` 裡；會把一個欄位拆開；會刪掉註解的引用而註解範圍留在保留內容裡；要移到結尾的標記本身或外層被刪的元素帶 Markup Compatibility 標記；違反下方的本文層結構規則（保留內容會以表格結尾時改成補一個空段落） |
+
+**全有全無**：所有 paraId 先對照原檔驗過（恰好一個 `w:p` 帶它）；被 `--remove` 的段落又被其他選項點名、被點名的段落位在要刪的段落裡（例如文字方塊）、或落在 `--truncate-from` 會截掉的範圍內，都整次拒絕。輸出已存在時預設拒絕；不支援排他 rename 的磁碟（exFAT、FAT）改用「存在檢查 + rename」，指向不存在目標的 symlink 也算已存在；暫存檔寫在輸出目錄旁權限 0700 的暫存資料夾裡（程序被強制終止時這個隱藏資料夾會留下，可自行刪除），輸出檔沿用輸入檔的權限；`--force` 遇到 symlink 時取代的是 link 本身，不寫入它指向的檔案。之後依固定順序執行 field（含 `--table-defaults` 選到的段落）→ tick-list → insert → checkbox-font → remove（段落與表格）→ truncate；任何一步失敗（包括前一步讓後一步的條件不再成立）都整次不寫檔，輸出路徑維持原狀。**本文層的結構**（`--remove`、`--remove-table`、`--truncate-from` 合起來判斷，原檔本來就是這樣的不擋，PsychQuant/macdoc#250）：原本被表格以外的區塊隔開的兩張表，刪完後會緊鄰（Word 會把它們併成一張）時拒絕，原本就緊鄰的表格之間可以刪；本文刪到沒有內容時拒絕；本文原本以段落結尾、刪完會以表格（或 `w:altChunk` 等其他區塊）結尾時，在最後、緊接最後的分節設定之前補一個空段落並在 stderr 註明；沒有截斷時，保留的最後一段帶分節符、本文另有最後的分節設定，而那一段之後的區塊都被刪掉時（最後一節會沒有內容）拒絕。`word reverse --slot` 在 full-fidelity 模式下會為 `table-field`、`checkbox-line`、`list-checkbox` 的 slot 各印一行 note，指出對應的選項。讀取上限（兩個命令都適用）：封裝最多 10,000 個 entry、解壓後 512 MB（`classify` 只解壓並計算 `word/document.xml` 與 `word/numbering.xml`）；entry 名稱以 `/`、`\` 或磁碟機代號（英文字母加 `:`）開頭，或任一段是 `..` 時整次拒絕（名稱逐個 Unicode scalar 判讀）；XML part 最多 257 層巢狀、5,000,000 個 tag；字元參照只接受純數字（十進位，或小寫 `x` 後的十六進位）且落在 XML 1.0 允許的字元範圍，其餘照原文保留（PsychQuant/macdoc#252）。MCP（che-word-mcp）目前沒有這些操作（PsychQuant/che-word-mcp#300）。已知限制：只認 □ ■ ☐ ☑ ☒ 五個方框字元，符號字型（如 Wingdings）私用區的方框不算；沒有 `w14:paraId` 的段落無法點名；`--table-defaults` 的欄號是格線欄，不規則的表單上不一定等於在 Word 裡數到的欄，先用 `classify --grid` 查看；工具不從內容判斷哪一格是填寫欄（PsychQuant/macdoc#250）；`--remove-table` 只刪本文層的表格，儲存格裡的巢狀表格變得緊鄰不檢查；表格是本文層內容控制項裡唯一的內容時，刪掉後留下空的內容控制項；空段落判定只看段落自己的 `w:numPr`，樣式繼承來的編號看不到（PsychQuant/macdoc#260）；行內的內容控制項也會讓整格不清空段落（PsychQuant/macdoc#261）；整個落在被刪範圍裡的註解連同引用一起刪掉，`word/comments.xml` 裡的條目留著不改。
+
 ---
 
 ## ocr —（已移除，改用 bestOCR）
@@ -260,6 +296,7 @@ macdoc config document gc --force                             # 實際刪除；�
 
 - **1.10.0**：`word reverse --paragraphs-only` 改用 ooxml-swift 的共用實作（與 che-word-mcp 一致）；讀寫 Word 文件時保留未建模的段落屬性（`w:kinsoku`、`w:snapToGrid` 等）、非 UTF-8 宣告的 part 正確轉碼、依 relationship 找格式 part（需要 CLI 0.13.0）
 - **1.10.1**：typed 編輯後段落框線與網底不再消失、段落屬性依 schema 順序寫出；CLI 與 che-word-mcp 4.4.0 用同一版 ooxml-swift（需要 CLI 0.13.1）
+- **1.14.0**：新增 `word form classify|apply`，render 之後整理填好的表單（統一填寫欄字級、靠左、垂直置中，方框同一字型，勾選以方框為清單符號的選項，插入、移除段落與截斷）；`word reverse --slot` 為需要整理的 slot 印出對應選項（需要 CLI 0.17.0）
 - **1.13.0**：安全修正——讀入 .docx 時的圖片路徑穿越，惡意文件不能再經 marker 轉換寫出本機檔案；同時帶進解壓大小上限與多項 typed 重寫修正（需要 CLI 0.16.0）
 - **1.12.0**：`docx apply` 的 `set_bold` 依 `substring` 只加粗該段文字（過去一律失敗）；同時帶進表格格式保留與 typed 重寫的多項修正（需要 CLI 0.15.1）
 - **1.11.0**：`docx apply` 改為認證式交易：通過 Layer 1 關卡與 `verify` 才寫出輸出，失敗時輸出路徑不動（**BREAKING**）；新增 `--certificate` 寫出證書 JSON（需要 CLI 0.14.0）

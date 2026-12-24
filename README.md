@@ -4,24 +4,51 @@
 > - Token 計數／離線 GPT-4o 層：macOS 27.0（arm64）、Apple Swift 6.3.3；狀態為 `verified`，compiled executable 已在禁用網路並隔離 HOME／cache 的環境通過 `hello world` exact-byte acceptance；package suite 另以五組官方 Python `tiktoken` vectors 驗證 bundled `o200k_base`。
 > - Anthropic token-count transport 層：macOS 27.0（arm64）、Apple Swift 6.3.3；狀態為 `implemented-not-live-verified`，固定 endpoint、錯誤映射與資料遮蔽只以注入 transport 驗證，沒有呼叫 live Anthropic。
 > - Windows／Linux token 計數：macdoc CLI 與 `TokenCounter` package；狀態為 `not-supported`，目前 manifests 僅宣告 macOS 14+，不得由離線演算法外推 runtime 支援。
+> - `docflow` plugin（`doc-synth` skill）：只有提示詞、沒有 binary，不綁平台；`.docx` 的段落抽取要用 `che-word-mcp`（macOS），`.tex` 輸出的驗證要用 `xelatex`；狀態為 `prompt-only`，沒有自動化測試。
 > - 證據：`swift test --filter TokenCountCommandTests`、`swift test`（`packages/token-counter-swift`），以及 `Tests/MacDocCLITests/TokenCountCommandTests.swift`。
 
-原生 macOS 文件處理工具集，專注於文件格式轉換和 OCR。使用 Swift 開發，充分利用 Apple 平台原生能力（PDFKit、Vision.framework）。
+原生 macOS 文件處理工具集，使用 Swift 開發，專注於**直接、格式感知（format-aware）的文件轉換**、PDF 工作流與文件自動化，並充分利用 Apple 平台原生能力（PDFKit、Vision.framework）。通用 OCR CLI 已移交 [`PsychQuant/bestOCR`](https://github.com/PsychQuant/bestOCR)；macdoc 仍在特定 PDF 管線內使用 Vision OCR 作為流程元件。
+
+## Why macdoc?
+
+macdoc 並不是要取代 [Pandoc](https://pandoc.org/)。兩者解決的問題層級不同，也採取不同的轉換取捨。
+
+Pandoc 的核心架構是 **reader → Pandoc AST → writer**：各種輸入格式先被解析為共同的中介表示，再由 writer 輸出成目標格式。這讓 Pandoc 能以少量 readers / writers 支援廣泛的 M × N 格式轉換。macdoc 則依照本專案的 [conversion rules](CONVERSIONS.md) 優先採用 **direct source → target converter**；例如 Word → HTML 與 Word → Markdown 可以直接理解 OOXML 的來源語意，而不要求所有格式先正規化成同一個通用 AST。
+
+這不是單純的優劣差異，而是不同 trade-off：Pandoc 強在**格式廣度、跨平台與統一轉換生態**；macdoc 則把範圍集中在**格式感知的直接轉換、macOS 原生文件能力、PDF 工作流與 agent/MCP 文件操作**。
+
+| 面向 | macdoc | Pandoc |
+|------|--------|--------|
+| 主要目標 | Native macOS document-processing stack | Universal document converter |
+| 轉換架構 | 優先 direct source → target | reader → Pandoc AST → writer |
+| 格式策略 | 選擇性支援需要深入處理的路徑 | 以共享 AST 支援廣泛 M × N 轉換 |
+| PDF / OCR | PDFKit、Vision OCR、PDF → LaTeX 重建工作流 | 不是以 OCR / PDF 文件重建為核心定位 |
+| 平台整合 | Swift + Apple frameworks | 跨平台 CLI / library |
+| Agent 整合 | Word / PDF / PowerPoint MCP、AI pipeline | CLI、library、Lua / JSON filters 生態 |
+
+兩者也可以組合使用，例如：
+
+```text
+PDF ──macdoc──> Markdown ──Pandoc──> EPUB / JATS / Typst / ...
+```
+
+Pandoc 架構可參考官方的 [Using the pandoc API](https://pandoc.org/using-the-pandoc-api.html)。
 
 ## Claude Code Plugin Marketplace
 
-本 repo 同時是 Claude Code plugin marketplace，提供 macdoc 生態系的 4 個 plugins：
+本 repo 同時是 Claude Code plugin marketplace，提供 macdoc 生態系的 5 個 plugins：
 
 | Plugin | 內容 |
 |--------|------|
-| `che-word-mcp` | Word (.docx) MCP server（OOXML 讀寫，242 工具） |
+| `che-word-mcp` | Word (.docx) MCP server（OOXML 讀寫，248 工具） |
 | `che-pdf-mcp` | PDF MCP server（PDFKit 解析、Vision OCR） |
 | `che-pptx-mcp` | PowerPoint (.pptx) MCP server（PresentationML 解析與生成） |
+| `docflow` | 文件多版本的語意整合（`doc-synth` skill：.tex / .md / .ipynb / .docx 依段落維度取捨，並記錄每段來源） |
 | `macdoc` | macdoc CLI 使用指南 skill |
 
 ```bash
 claude plugin marketplace add PsychQuant/macdoc
-claude plugin install che-word-mcp@macdoc   # 或 che-pdf-mcp / che-pptx-mcp / macdoc
+claude plugin install che-word-mcp@macdoc   # 或 che-pdf-mcp / che-pptx-mcp / macdoc / docflow
 ```
 
 MCP plugins 的 wrapper 會自動從各 repo 的 GitHub Releases 下載 universal binary，並在安裝前**強制驗證** sha256 與 Developer ID 簽章鏈（Team `6W377FS7BS`）；驗證不過即拒裝。
@@ -264,11 +291,43 @@ macdoc pdf consolidate --project textbook-latex
 macdoc pdf status --project textbook-latex
 
 # 偵測 PDF 來源格式（LaTeX / Word / 掃描件）
-macdoc pdf detect-source --project textbook-latex
+macdoc pdf detect-source textbook.pdf
 
-# 比較原始 PDF 與重製 PDF 的相似度
-macdoc pdf compare --project textbook-latex
+# 比較原始 PDF 與重製 PDF：文字層、字型，以及頁面幾何（各頁尺寸、是否為精確 A4、尺寸不同的頁）
+macdoc pdf compare --original textbook.pdf --reproduced textbook-latex/main.pdf
 ```
+
+### 表單疊印與逐像素比對（`pdf form-skeleton` / `form-fill` / `visual-diff`）
+
+在空白 PDF 表單上疊印文字，原表不經過 TeX，填完後逐像素證明原表沒被動到。
+
+```bash
+# 從空白表單產生 .tex 疊印骨架（bp、原點左上；每個印刷標籤一個欄位巨集與一行註解）
+macdoc pdf form-skeleton --pdf blank.pdf --output filled.tex
+# 不給 --output 時寫到 stdout（\BlankForm 用絕對路徑）；用 > 轉向會覆寫既有檔案，要防覆寫請用 --output
+macdoc pdf form-skeleton --pdf blank.pdf | less
+
+# 編疊印層 → 1:1 蓋到原表副本 → 五項逐像素檢查（預設輸出 filled.pdf，精確 A4）
+macdoc pdf form-fill filled.tex --diff-dir diff/
+
+# 指定成品檔名（--output 必須是檔案，不能是資料夾）
+macdoc pdf form-fill filled.tex --output filled-final.pdf
+
+# 不接近 A4 的表單：骨架已用原表尺寸，保留原表尺寸填
+macdoc pdf form-fill large.tex --page original
+
+# 任意兩份 PDF 的逐像素比對（有號 RGB 差值，不設門檻）
+# overlay.pdf 是只含打字內容的疊印層，在 filled.tex 所在資料夾把
+# xelatex -jobname=overlay filled.tex 執行兩次編出（tikz 定位要第二次才正確；
+# 不加 -jobname 會寫成 filled.pdf，蓋掉 form-fill 的成品）
+macdoc pdf visual-diff --original blank.pdf --reproduced filled.pdf --overlay overlay.pdf
+```
+
+五項檢查（疊印以外的差異、原表變亮、疊印壓到原表、裁掉的邊條有墨、打的字沒進成品）全部為 0 才以 0 結束；
+`--diff-dir` 寫出 `diff_signed.png`、`diff_abs.png`、`diff.bin`、`report.json`。多行欄位用
+`\atbox{x}{y}{寬}{字級}{文字}`，在寬度內自動換行。成品不能是原表或 .tex 本身；旋轉或帶註解（連結、表單欄位）
+的原表會被拒絕；疊印層的繪圖超出頁緣時也拒絕（離頁緣一頁內逐像素檢查，更遠的從內容串流找），因為被裁掉的部分任何算繪都看不到，帶註解的疊印層同樣拒絕。寫出的檔案在 stderr 報「已寫入」，
+錯誤訊息為繁體中文。.tex 視為可信任的輸入：TeX 能讀使用者能讀的任何檔案，只填自己寫或看過的疊印層。
 
 ### AI 設定（`config`）
 
@@ -328,20 +387,22 @@ CLI 與新版 Word MCP 共用 `~/.config/macdoc/config.json` 的 `document` 區�
 
 ## MCP Servers
 
-macdoc 附帶兩個 MCP server，讓 AI 助手直接操作文件：
+macdoc marketplace 提供三個 MCP server，讓 AI 助手直接操作不同文件格式。各 server 的 binary 由 plugin wrapper 從對應 GitHub Releases 下載，不需要在 macdoc repo 內另外編譯：
 
-| Server | Binary | 工具數 | 用途 |
-|--------|--------|--------|------|
-| che-word-mcp | `mcp/che-word-mcp/.build/release/CheWordMCP` | 145 | Word 文件讀寫 |
-| che-pdf-mcp | `mcp/che-pdf-mcp/.build/release/ChePDFMCP` | 25 | PDF 解析與 OCR |
+| Server | 上游 repo | 用途 |
+|--------|-----------|------|
+| `che-word-mcp` | [`PsychQuant/che-word-mcp`](https://github.com/PsychQuant/che-word-mcp) | Word / OOXML 文件讀寫 |
+| `che-pdf-mcp` | [`PsychQuant/che-pdf-mcp`](https://github.com/PsychQuant/che-pdf-mcp) | PDF 解析與 OCR |
+| `che-pptx-mcp` | [`PsychQuant/che-pptx-mcp`](https://github.com/PsychQuant/che-pptx-mcp) | PowerPoint / PresentationML 解析與生成 |
 
-Build MCP servers：
+安裝範例：
 
 ```bash
-cd mcp/che-word-mcp && swift build -c release
-cd mcp/che-pdf-mcp && swift build -c release
+claude plugin install che-word-mcp@macdoc
+claude plugin install che-pdf-mcp@macdoc
+claude plugin install che-pptx-mcp@macdoc
 ```
 
 ## License
 
-Private repository. All rights reserved.
+目前此 repository 未附 `LICENSE` 檔案。GitHub 上的 public visibility 本身不等同於授權重製、修改或散布。
