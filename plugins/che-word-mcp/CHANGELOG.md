@@ -9,6 +9,356 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `plugin.json` description field. Section categorization is best-effort —
 > review and refine `Added` / `Changed` / `Fixed` etc. as needed.
 
+> **回填說明（2026-08-20）**：以下 4.0.x 條目是**事後從 commit 重建**的，不是當時寫下的。
+> 內容來自各次 bump 的 commit message（`ac9ea54` / `7ac1401` / `c30798f` / `b89790c` /
+> `7ffc050`），那些訊息本身寫得夠詳細，所以重建的是敘述、不是事實。
+>
+> **仍然缺的：3.21.0、3.21.1、3.22.0、3.23.0 四個版本沒有條目。** 那四次 bump 只留下
+> 一行 commit subject（marketplace sync / script-pipeline tools / binary+shell bump），
+> 資訊量不足以寫出對得起「紀錄」二字的條目。刻意留白並在此標明，勝過用 subject 擴寫成
+> 看起來完整、實際上是我推測的內容。要查那段請直接看
+> `git log -- plugins/che-word-mcp/`。
+
+## [4.10.0] - 2026-11-11
+
+### Changed
+
+- binary 4.8.0 → 4.10.0，一併帶入先前沒同步的 4.9.0。
+- 細節見 che-word-mcp 的 CHANGELOG。
+
+## [4.8.0] - 2026-09-28
+
+### Security
+
+- `binary_version` **4.7.0 → 4.8.0**（ooxml-swift 3.18.1）：修正 `export_all_images`／`export_image` 的圖片路徑穿越。4.7.0 以前，惡意 .docx 的圖片關係 `Target` 若帶足夠的 `../`，`open_document` 會把封裝之外的本機檔案讀進記憶體，匯出工具再把它寫進呼叫端指定的輸出目錄。以下載的 4.8.0 release binary 與惡意文件實測：只匯出合法圖片。
+
+### Changed
+
+- 32 個寫側工具的 JSON 字面拒絕改為 `isError`；`execute_script` 驗證失敗的 body 改為 JSON；工具回應可能在主要內容之後多出 `Advisory: ` 區塊（PsychQuant/che-word-mcp#182、#214、#192）。
+- `restrict_editing_region` 改為真的寫入；`export_script` 新增 `from_oplog`；存檔的圖片一致性守門改查實際寫出的位元組（PsychQuant/che-word-mcp#184、#169、#220）。
+- 讀取 .docx 套用解壓大小上限（ooxml-swift 3.17.0）。詳見 che-word-mcp 的 CHANGELOG「升級注意」。
+- gitlink `mcp/che-word-mcp` 指向 4.8.0 的 release commit。
+
+## [4.7.0] - 2026-09-28
+
+### Changed
+
+- `binary_version` **4.6.0 → 4.7.0**：
+  - 過去回報成功卻沒有真的寫入的工具改為真的寫入或回 `isError`：`set_columns` 等六個格式工具、浮水印三件組（`insert_watermark`／`insert_image_watermark`／`remove_watermark` 現在真的寫入 VML）、欄位代碼與內容控制對越界 `paragraph_index` 的靜默附加（PsychQuant/che-word-mcp#245、#208、#250、#251）。
+  - JSON-RPC batch 內有請求超過深度上限時整批不執行，每個請求都在同一個回應陣列裡拿到錯誤（PsychQuant/che-word-mcp#242）。
+  - 圖片：`list_images`／`get_document_info` 以 package 引用為準、列出 header／footer 圖片與孤兒媒體檔；`insert_image_from_path` 支援 PDF 來源；`insert_floating_image` 接上 `relative_to_h`／`relative_to_v`（PsychQuant/che-word-mcp#199、#217、#219、#16、#233、#209）。**`list_images` 輸出格式改變**，見 che-word-mcp 的 CHANGELOG「升級注意」。
+  - 表單類文件：`replace_text` 跨 run 替換保留各段格式、`update_cell` 寫入空儲存格時繼承字型、純空白 run 遺失時的搜尋備援、巢狀表格可讀可寫（PsychQuant/che-word-mcp#190、#191、#187、#188、#189）。
+  - 字串參數的型別與列舉值改為嚴格驗證；`tools/list` 補齊陣列參數的 `items`（PsychQuant/che-word-mcp#240、#236）。
+  - ooxml-swift 3.16.2：兩層以上巢狀表格的文件編輯外層儲存格後存檔，不再讓行程當掉（PsychQuant/ooxml-swift#195）。
+- gitlink `mcp/che-word-mcp` 指向 4.7.0 的 release commit。
+
+## [4.6.0] - 2026-09-27
+
+### Changed
+
+- `binary_version` **4.5.0 → 4.6.0**：
+  - `insert_equation`：`latex`／`components` 的 `null` 視為未提供；有給但型別錯一律報錯並指名參數；錯誤訊息回顯收到的值（PsychQuant/che-word-mcp#122、#125、#129）。
+  - comment 工具：`list_comments` 等三個工具加上 `limit`／`offset` 分頁並標示截斷；`bulk_resolve_comments` 去重並設上限；拒絕回覆一則回覆；回傳補上 `parent_id`（PsychQuant/che-word-mcp#131–#137）。**JSON 輸出形狀改變**，見 che-word-mcp 的 CHANGELOG「升級注意」。
+  - `insert_text`、`set_paragraph_border` 家族的邊界檢查改用與實際修改一致的段落清單；5 個數值參數依 OOXML 型別驗證範圍（PsychQuant/che-word-mcp#139、#140、#235）。
+  - ooxml-swift 3.15.0：`update_cell` 對多段落儲存格只改第一段、其餘保留；typed 重寫時多項格式不再遺失。
+- gitlink `mcp/che-word-mcp` 指向 4.6.0 的 release commit。
+
+## [4.5.0] - 2026-09-27
+
+### Changed
+
+- `binary_version` **4.4.0 → 4.5.0**：
+  - 任何工具呼叫帶巢狀很深的 JSON 引數不再讓 server 行程當掉，改回 JSON-RPC 錯誤（PsychQuant/che-word-mcp#116）；`estimate_paragraph_for_page` 讀到文件內超界的頁面尺寸不再當掉（PsychQuant/che-word-mcp#237）。
+  - Direct Mode 與 `revert_to_disk`／`reload_from_disk`／`recover_from_autosave` 不再洩漏解壓暫存目錄（PsychQuant/che-word-mcp#221）。
+  - 幾個過去回報成功、實際沒做事的呼叫改回 `isError`：`set_table_style` 沒命中任何樣式、`splice_paragraph_omath_from_source` 來源沒有 OMath、`create_numbering_definition` 的 level 全部無效（PsychQuant/che-word-mcp#215、PsychQuant/che-word-mcp#238）。
+  - ooxml-swift 3.14.0：`update_cell` 後存檔，表格其他地方的垂直合併、空段落的段落格式、列的對齊不再被靜默改掉（PsychQuant/che-word-mcp#185、PsychQuant/che-word-mcp#224）。
+- 文件保護五個工具與浮水印寫入三個工具目前未實作，CLAUDE.md、README.md、skill 都改為明講（PsychQuant/che-word-mcp#210）。
+- gitlink `mcp/che-word-mcp` 指向 4.5.0 的 release commit。
+
+## [4.4.0] - 2026-09-25
+
+### Changed
+
+- `binary_version` **4.3.0 → 4.4.0**：
+  - **BREAKING（輸入驗證收緊）**：整數、布林、number 參數只接受 JSON 型別；型別錯的值過去被當成沒給、套用預設值後回報成功，現在回 `Invalid parameter`。參數只要出現就驗證，不論這次呼叫會不會用到（PsychQuant/che-word-mcp#232）。
+  - 單一參數能讓 server 行程當掉的輸入（字級、間距、邊界、圖片尺寸、編號層級、表格大小、目錄層級等的極端值）改為回報錯誤（PsychQuant/che-word-mcp#234）。
+  - `set_header_row` 只保留一個註冊，`row_count` 真正生效（PsychQuant/che-word-mcp#230）。
+  - `insert_floating_image` 的位置改為 `*_position`（整數 EMU 偏移）與 `*_align`（對齊關鍵字）兩組參數。
+  - ooxml-swift 3.13.0：typed 編輯後段落框線與網底不再消失、`w:pPr` 子元素依 schema 順序寫出（PsychQuant/ooxml-swift#175、PsychQuant/ooxml-swift#176）；`export_script(paragraphs_only: true)` 改用與 macdoc CLI 共用的實作（PsychQuant/ooxml-swift#172）。
+- skill 的 Tips 補上參數型別與範圍檢查兩條，並寫明字串參數尚未套用同樣規則（PsychQuant/che-word-mcp#240）。
+- gitlink `mcp/che-word-mcp` 指向 4.4.0 的 release commit。
+
+## [4.3.0] - 2026-09-24
+
+### Added
+
+- **`get_script_coverage` 的 raw part 帶上 `raw_reason`**、**`export_script` 新增 `paragraphs_only`**（PsychQuant/che-word-mcp#227，PsychQuant/macdoc#193）。
+  純走 MCP 的呼叫端現在能自己分辨 part 落 raw 的原因；`paragraph-no-paraId` 時可改走 paragraphs-only（不保證 byte-equal）。
+  skill 的「已知缺口」段落改寫為新的判讀方式。
+
+### Changed
+
+- `binary_version` **4.2.0 → 4.3.0**（ooxml-swift 3.11.0：格式 profile 依 relationship 解析 part、匯入只收 UTF-8、缺欄位錯誤指名欄位；PsychQuant/macdoc#212–#214）。
+- gitlink `mcp/che-word-mcp` 指向 4.3.0 的 release commit。
+
+## [4.2.0] - 2026-09-24
+
+### Added
+
+- **表格儲存格逐段定址：`get_cell_paragraphs`、`update_cell_paragraph`**（PsychQuant/macdoc#156、PsychQuant/che-word-mcp#194）。
+  多段落的儲存格（官方表單的 checkbox 欄）過去只能整格覆寫（塌成一段）或全域取代（誤改其他列）。現在可以列出
+  `[k] 文字`，只改第 k 段；座標越界時失敗且文件不變。skill、CLAUDE.md、README 同步補上用法。
+
+### Changed
+
+- `binary_version` **4.1.0 → 4.2.0**（ooxml-swift 3.10.0：格式 profile 的 OPC relationship 檢查、設定檔跨程序鎖、快照清理）。
+- gitlink `mcp/che-word-mcp` 指向 4.2.0 的 release commit。
+
+## [4.1.1] - 2026-09-24
+
+### Changed
+
+- **`SKILL.md` 修正「任一表格必落 raw」的錯誤概括**（PsychQuant/macdoc#200、#193）：改成與 macdoc plugin 的
+  `swiftify` skill 一致的措辭——canonical minimal table 可用 typed `appendTable` 升級；只有 part 內任何一處
+  （含不支援的 rich／foreign-form 表格、或缺 `w14:paraId` 的段落）無法以 typed 形式試重建 byte-equal，整個
+  part 才會落到 raw。REC-O-01 的 `0.0% DSL` 實測數字補上但書：那是該份文件的量測結果，不是通則。
+- **`SKILL.md` 誠實記錄一個已知缺口**：`get_script_coverage` 的回應目前沒有具名 part 落 raw 的根因（`table`／
+  `paragraph-no-paraId`／…），`export_script` 的回應也沒有對應的提示欄位；che-word-mcp 目前也**沒有** CLI
+  `--paragraphs-only` 的對應工具或參數。純走 MCP 的呼叫端無法單從回應本身判斷「這份文件缺 paraId，可以改走
+  paragraphs-only」——這是本次確認過現況後如實記錄，**沒有**新增任何工具參數或欄位（暫緩，先記錄需求）。
+- `binary_version` 不變（4.1.0）——本次是 shell-only 文件修正，未改 binary。
+
+
+
+### Changed
+
+- `binary_version` 4.0.11 → **4.1.0**；shell 4.0.14 → 4.1.0。binary 4.1.0（Developer ID 簽章、Apple 公證，universal）的變化：
+  - **`create_document`、`open_document`、`execute_script` 可選 `profile`（`inherit` / `official`）**，與 macdoc CLI 0.9.0+
+    共用 `~/.config/macdoc/config.json` 的文件格式設定（PsychQuant/macdoc#185、PsychQuant/che-word-mcp#223）。
+    不給 `profile` 時行為與 4.0.x 相同。
+  - 套用 profile 之後，theme 工具的修改會真的保存；`open_document` 套用 official 後 autosave 失敗時回滾 session。
+  - 依賴 ooxml-swift 3.9.0：`execute_script` 以 raw-channel slot 填官方表單的**空白欄位**時，填入的文字沿用段落標記的
+    字型，不再落到 docDefaults（PsychQuant/macdoc#199）。
+  - MCP handshake 回報的 server 版本由停在 `1.17.0` 改為實際版號（PsychQuant/che-word-mcp#211 第 2 項）。
+- README 的文件格式 profile 一節由「原始碼建置功能，尚未發布」改為版本下限說明。
+
+## [4.0.14] - 2026-09-23
+
+### Changed
+
+- shell 4.0.13 → 4.0.14，`binary_version` 維持 4.0.11。只為了把 `README.md` 的文件修正帶給 marketplace 使用者：寫著
+  「當前版本 Plugin shell v3.20.2 / Binary v3.20.0」的舊段落改標為歷史紀錄，「OOXML 引擎」一行不再寫死 `ooxml-swift v0.24.0`
+  （版本以 binary repo 的 `Package.swift` 為準）。沒有行為變更。
+
+## [4.0.13] - 2026-09-23
+
+### Changed
+
+- `binary_version` 4.0.10 → **4.0.11**；shell 4.0.12 → 4.0.13。binary 4.0.11 帶進 ooxml-swift **3.8.0**：
+  - `format_text` 的 `bold` / `italic` / `underline: false` 真的取消格式（過去是回報成功的 no-op），省略的欄位維持不變；
+    `as_revision: true` 以該 run 既有的屬性為起點，取消粗體時不再順帶清掉沒指定的斜體、字型等（che-word-mcp#197；
+    PsychQuant/macdoc#173、#174）。`update_style` / `create_style` 的 `false` 同理生效。
+  - 讀進來的 `<w:b w:val="0"/>`（以及 italic / strike / noProof 的明確關）不再被當成開：過去任何觸發 typed 重寫的存檔，都會把
+    沒動過的 run 改成粗體（ooxml-swift#115）。
+  - 同時帶出 binary 端先前已合併、尚未發布的修正：三個浮水印寫側工具改為誠實失敗（#201）、所有以 `Error:` 字串回傳的拒絕
+    在協定層都是 `isError: true`（#202）。升級注意見 binary repo CHANGELOG 的 4.0.11。
+- `CLAUDE.md` 新增「`false` 是明確取消」一節（三態語意、`paragraph_index` 與 `get_paragraphs` 編號不同），並記下已知問題：
+  未建模的 run 屬性（`vanish` 等）在 typed 編輯後存檔會遺失（PsychQuant/ooxml-swift#164）。`README.md` 裡寫著「當前版本 v3.17.6」
+  的舊段落改標為歷史紀錄——同一份 README 的「版本」段已規定不再寫死版號。
+
+## [4.0.12] - 2026-09-03
+
+### Changed
+
+- `binary_version` 4.0.9 → **4.0.10**；shell 4.0.11 → 4.0.12。PsychQuant/macdoc#175 verify **R3 PASS** 後的 in-scope 修正：
+  binary 4.0.10 的無圖短路改為封包級（open-time 計數，footnotes / charts / diagrams 圖不再被跳過）並帶進
+  ooxml-swift **3.6.4**（graft 的命名空間宣告改放移植段落、root 完全不動——3.6.3 曾把 70/80 份真實文件的 CRLF prolog
+  改成 LF）。三處 CHANGELOG 敘述依 R3 實測更正（graft 僅在插圖為該 part 第一個 typed 變更時生效，見 ooxml-swift#133）。
+  R1 → R3 全程紀錄在 macdoc#175。
+
+## [4.0.11] - 2026-09-03
+
+### Changed
+
+- `binary_version` 4.0.8 → **4.0.9**；shell 4.0.10 → 4.0.11。binary 4.0.9 只是把 ooxml-swift 下限升到 3.6.3：
+  3.6.2 的 graft 對 root 只宣告 `xmlns:w` 的文件會寫出未宣告前綴的 `document.xml`（Word 拒開，
+  PsychQuant/macdoc#175 verify R3 codex F1），3.6.3 在 root 補宣告；另修 `PackageInspector` 巢狀 part 的
+  OPC rels 路徑。真實 Word 文件與 `create_document` 產出的文件 root 本來就宣告齊全、不受 3.6.2 影響。
+
+## [4.0.10] - 2026-09-03
+
+### Changed
+
+- `binary_version` 4.0.6 → **4.0.8**；shell 4.0.8 → 4.0.10（4.0.9 未出貨：其三個版本檔在 `26c434f` 被漏出 commit，
+  見下方 Fixed 第二項；本條目併入）。
+- plugin / marketplace description 不再寫死「Built on ooxml-swift v2.0.1」（已過時三個大版），改為指向 binary repo 的
+  `Package.swift`（PsychQuant/macdoc#175 verify R1 表 #14）。
+
+### Fixed
+
+- **submodule pin 指向不存在的 commit**（macdoc#175 R1 表 #1）。4.0.8 的 `7bf161b` 把 `mcp/che-word-mcp` 釘在手打的
+  `56ac6c8674…`（真值 `56ac6c8a71…`），`clone --recurse-submodules` 必壞。`26c434f` 以 `rev-parse` 讀真值修正。
+- **版本檔漏出 commit**（macdoc#175 R2 表 #1）。`26c434f` 的 commit message 宣稱 shell 4.0.9 / binary 4.0.7，實際只含
+  gitlink；remote `binary_version` 停在 4.0.6，wrapper 據此下載帶 R1 四條 blocking 的舊 binary。本 commit 補齊並直接指向 4.0.8。
+- binary **4.0.7 + 4.0.8**：image-consistency gate 的 baseline 改 open-time 快照、autosave / shutdown flush / checkpoint
+  三側門全部過 gate（checkpoint 顯式路徑一律過、含 `allow_orphan_images` 逃生口）、fail-closed inspection、`.unsaved`
+  sidecar 不覆蓋既有檔＋清理、短路改看 header/footer 圖；ooxml-swift **3.6.1 + 3.6.2**：`appendParagraph` 白名單補齊
+  Paragraph 與 Run 層、不可投影的 append 改 graft 進 live tree（不再整份 typed 重序列化）、`PackageInspector` per-part
+  比對＋註解／`>`／巢狀 parts 三修。細節見各 binary repo CHANGELOG。
+
+## [4.0.8] - 2026-09-01
+
+### Changed
+
+- `binary_version` 4.0.5 → **4.0.6**；shell 4.0.7 → 4.0.8。
+
+### Fixed
+
+- **append 模式插圖不再於存檔時靜默消失**（PsychQuant/macdoc#175）。binary v4.0.6 把
+  ooxml-swift 依賴下限升到 3.6.0（ooxml-swift#128：`appendParagraph` 快路徑以正面白名單
+  `isOpPayloadRepresentable` 把關，含 `<w:drawing>` 的段落一律走 typed fallback）。實際
+  事故：7 張圖的交付文件少了 4 張，插入／列表／存檔全程回報成功。
+
+### Added
+
+- **存檔前 image-consistency gate**（`E_IMAGE_CONSISTENCY`）。`save_document` /
+  `finalize_document` 寫檔前先序列化檢查：若會寫出本 session 新產生的孤兒 image
+  relationship（#175 簽名），拒絕寫檔並回報孤兒 rId 與三計數；開檔時既有的孤兒以
+  open-baseline diff 放行；新參數 `allow_orphan_images: true` 供刻意刪圖段落的情境放行。
+  拒絕發生在任何磁碟寫入之前，session 存活。autosave / shutdown-flush 刻意不設 gate。
+
+## [4.0.7] - 2026-08-20
+
+### Changed
+
+- `binary_version` 4.0.4 → **4.0.5**；shell 4.0.6 → 4.0.7。
+
+- **五個文件保護工具改為誠實失敗**（binary #172）。`protect_document` /
+  `unprotect_document` / `set_document_password` / `remove_document_password` /
+  `restrict_editing_region` 過去都回報成功卻什麼都沒寫；現在會失敗，並在訊息中指名缺少的
+  OOXML。
+
+  **這是刻意讓功能「變得不可用」**，因為它本來就不可用——差別只在使用者是否被告知。一位
+  在寄出前把文件設成唯讀保護的人，過去拿到的是一份未受保護的文件**外加一句成功訊息**；
+  他會從收件人口中發現。錯誤讓他多繞一步，假的成功讓他失去他正想保護的東西。
+
+  `set_document_password` 尤其值得提：它過去把**密碼長度**回傳出來，讀起來像密碼已被接收
+  並套用。
+
+### 驗證
+
+對**下載回來的 release binary** 實測：`protect_document` 與 `set_document_password`
+皆回 `isError: true`，訊息分別指名 `<w:documentProtection …/>` 與「整個 .docx 容器的
+OLE Compound Document 加密（非 OOXML part）」。sha256 相符、Gatekeeper 通過、tag 指向的
+commit 與推送的 HEAD 一致。
+
+## [4.0.6] - 2026-08-20
+
+### Changed
+
+- `binary_version` 4.0.3 → **4.0.4**；shell 4.0.5 → 4.0.6。
+
+  與 4.0.5 那次不同，**這一版對使用者有實際行為改變**：
+
+  - **新建文件不再以「追蹤修訂模式 ON」出貨**（binary #170）。`create_document`
+    產出的文件不再在 `settings.xml` 帶 `<w:trackChanges/>`，收件人在 Word 打開時
+    「追蹤修訂」按鈕不再是亮的。建檔後第一件事做 `disable_track_changes` 的習慣可以
+    停了。要追蹤修訂改為明確傳 `track_changes: true`。
+  - **四個工具不再截斷沒人要求截斷的文字**（binary #178）。`get_paragraphs` /
+    `list_footnotes` / `list_endnotes` 預設回傳完整文字，且**不再對沒被截斷的內容
+    附加省略號**——內容只有 `Hi` 的段落不會再印成 `Hi...`。`list_all_formatted_text`
+    的 60 字上限一併移除。四者都接受 `summarize`。
+  - **欄間距不再被改寫**（binary 帶 ooxml-swift 3.4.0，#176）。A4 表單只做
+    `update_cell` / `replace_text` 這類非版面編輯後存檔，`<w:cols w:space>` 保持原值。
+
+### 驗證
+
+對**下載回來的 release binary** 實測（非本機建置）：`create_document` 回報
+`Track changes disabled`、存出的 `settings.xml` 無 `<w:trackChanges/>`、
+`get_paragraphs` 對兩字段落輸出 `[0] (Normal) Hi` 而非 `Hi...`。sha256 相符、
+Developer ID 簽章與 notarization 通過、tag 指向的 commit 與推送的 HEAD 一致。
+
+## [4.0.5] - 2026-08-20
+
+### Changed
+
+- `binary_version` 4.0.2 → **4.0.3**（帶進 ooxml-swift 3.3.0）；shell 4.0.4 → 4.0.5。
+- README 修正兩處過期宣稱（見下方 Fixed）。
+- 本 CHANGELOG 回填 4.0.x 全線（見開頭回填說明）。
+
+### Fixed
+
+- **README「版本」段整段過期，且與自己矛盾**。相鄰兩行同時錯：`Plugin shell: v3.20.2`
+  （實際 4.0.4）與 `Binary: v3.20.0（CheWordMCP，242 tools）`（實際 4.0.2 / 245）。
+  後者還與本文第 3 行的「245 個工具」直接打架——使用者信哪個數字，取決於他從哪裡開始讀。
+
+  改法不是把數字換新，而是**移除寫死的版號**，改指向 `plugin.json` 的 `version` /
+  `binary_version`。理由與 4.0.3 移除 ooxml-swift 版號那次相同：每次 bump 都要記得回來
+  改的東西，遲早不會被改到——上面那兩行就是證據。
+
+  順帶記錄一個檢查缺口：plugin-update 的 README staleness 六信號抓到了 binary 那行
+  （靠工具數比對），但**沒抓到 shell 版號那行**，因為沒有任何信號在比那個字串。
+
+### 誠實邊界：binary 4.0.3 對現有工具表面沒有行為改變
+
+上游 ooxml-swift#106 修的是 **typed view**（`body.children`），不是位元組。本 server
+觸及該修法的唯一路徑是 `execute_script`，而它只回傳 `written` / `verified` /
+`broken_parts`，從不讀 `body.children`。所以這一版是乾淨的依賴前移，**不是**把某個修法
+送到使用者手上。價值在於下一個真正的修法不必同時扛一次未經測試的依賴跳版。
+
+## [4.0.4] - 2026-08-19
+
+### Changed
+
+- `binary_version` → **4.0.2**，帶進 ooxml-swift 3.2.0：cell inside borders 在 mutation
+  後存活，`tcBorders` 子元素依 schema sequence 輸出（PsychQuant/ooxml-swift#99）。
+
+Shell 之所以也跟著動到 4.0.4，是因為**只改 `binary_version` 不會觸發 `plugin update`**；
+不動 shell 版號，修正就停在一個沒人拉取的 release 裡。
+
+## [4.0.3] - 2026-08-19
+
+### Fixed
+
+- **CLAUDE.md 不再寫死 ooxml-swift 版號**。收尾的 doc-sync 掃描第三次抓到這行過期——它
+  點名一個上游版本，所以每次 ooxml-swift 發版都會讓它失效，再修一次只是預約第四次。改成
+  指向 binary repo 的 `Package.swift`，那才是真正的 source of truth。
+
+`binary_version` 維持 4.0.1（binary 未變）。
+
+## [4.0.2] - 2026-08-19
+
+### Changed
+
+- `binary_version` → **4.0.1**，帶進 ooxml-swift 3.1.0 的目錄保護修法
+  （PsychQuant/ooxml-swift#109）。
+
+Shell 到 4.0.2 而 binary 到 4.0.1：兩者刻意解耦，而這次必須分開動——binary 發版了但
+shell 本身沒有改動。不動 shell 版號，`plugin update` 就看不到新東西、wrapper 也不會
+重新檢查。
+
+## [4.0.1] - 2026-08-19
+
+### Fixed
+
+- CLAUDE.md 的更正在 shell 標成 4.0.0 之後才落地，已經更新過的人不會再拉到。
+
+`binary_version` 維持 4.0.0——binary 沒變，這兩個欄位刻意解耦。
+
+## [4.0.0] - 2026-08-19
+
+### Changed
+
+- 指向已簽章 + notarized 的 che-word-mcp **4.0.0** binary。沒有這一步，binary 存在但
+  沒有任何安裝器搆得到它，release 等於只做了一半。
+
+### Note
+
+同一次改動也在 macdoc 的兩份 skill 標註了相反方向的問題：那兩份文件描述了 overwrite gate
+與「失敗不破壞」，但**帶著這些行為的 macdoc CLI 當時尚未發布**（最新 tag 仍是 v0.6.0）。
+出貨的文件承諾多於出貨的二進位——這正是 #180 / #181 在講的缺陷本身。當時的處置是在文件裡
+明寫版本需求與「0.6.0 使用者實際會得到什麼」，而不是安靜放著。
+
 ## [3.20.2] - 2026-07-02
 
 ### Fixed

@@ -1,9 +1,80 @@
 import Foundation
 import Markdown
 import CommonConverterSwift
+import LaTeXMathSwift
 import OOXMLSwift
 
 private typealias WordParagraph = OOXMLSwift.Paragraph
+
+struct RenderedMarkdownMathToken {
+    let placeholder: String
+    let omml: String
+    let kind: MarkdownMathScanner.TokenKind
+    let line: Int
+    let column: Int
+}
+
+enum MarkdownInlineMathMatcher {
+    static func nextMatch(
+        in text: String,
+        from cursor: String.Index,
+        tokensByPlaceholder: [String: RenderedMarkdownMathToken],
+        searchPrefix: String?,
+        maximumPlaceholderLength: Int
+    ) -> (range: Range<String.Index>, token: RenderedMarkdownMathToken)? {
+        guard !tokensByPlaceholder.isEmpty,
+              let searchPrefix,
+              maximumPlaceholderLength > 0 else {
+            return nil
+        }
+
+        var searchStart = cursor
+        while searchStart < text.endIndex,
+              let prefixRange = text.range(
+                  of: searchPrefix,
+                  range: searchStart..<text.endIndex
+              ) {
+            let boundedEnd = text.index(
+                prefixRange.lowerBound,
+                offsetBy: maximumPlaceholderLength,
+                limitedBy: text.endIndex
+            ) ?? text.endIndex
+            if let closingSentinel = text.range(
+                of: "\u{E000}",
+                range: prefixRange.upperBound..<boundedEnd
+            ) {
+                let range = prefixRange.lowerBound..<closingSentinel.upperBound
+                let candidate = String(text[range])
+                if let token = tokensByPlaceholder[candidate], token.kind == .inline {
+                    return (range, token)
+                }
+            }
+            searchStart = prefixRange.upperBound
+        }
+        return nil
+    }
+}
+
+enum MarkdownMathConsumptionValidator {
+    static func validate(
+        tokens: [RenderedMarkdownMathToken],
+        consumedPlaceholders: [String: Int]
+    ) throws {
+        for token in tokens where consumedPlaceholders[token.placeholder, default: 0] != 1 {
+            throw MarkdownMathConversionError.formulaPlacementMismatch(
+                line: token.line,
+                column: token.column
+            )
+        }
+    }
+}
+
+/// Controls whether dollar-delimited Markdown is preserved as text or converted
+/// to native Word math.
+public enum MarkdownMathMode: String, Sendable {
+    case literal
+    case omath
+}
 
 /// Direct Markdown → Word (.docx) converter.
 ///
@@ -12,8 +83,11 @@ private typealias WordParagraph = OOXMLSwift.Paragraph
 /// for full `.docx` output.
 public struct MarkdownToWordConverter: DocumentConverter {
     public static let sourceFormat = "md"
+    private let mathMode: MarkdownMathMode
 
-    public init() {}
+    public init(mathMode: MarkdownMathMode = .literal) {
+        self.mathMode = mathMode
+    }
 
     public func convert<W: CommonConverterSwift.StreamingOutput>(
         input: URL,
@@ -53,29 +127,141 @@ public struct MarkdownToWordConverter: DocumentConverter {
         options: ConversionOptions = .default
     ) throws -> WordDocument {
         let extracted = FrontmatterExtractor.extract(from: source)
+        let markdown: String
+        let mathTokens: [RenderedMarkdownMathToken]
+        let mathPlaceholderSearchPrefix: String?
+        if mathMode == .omath {
+            let scanned: MarkdownMathScanner.Result
+            do {
+                scanned = try MarkdownMathScanner().scan(extracted.body)
+            } catch let error as MarkdownMathScanner.ScanError {
+                switch error {
+                case .misplacedDisplayFormula(let line, let column):
+                    throw MarkdownMathConversionError.misplacedDisplayFormula(
+                        line: line + extracted.bodyStartLine - 1,
+                        column: column
+                    )
+                }
+            }
+            markdown = scanned.markdown
+            mathPlaceholderSearchPrefix = scanned.placeholderSearchPrefix
+            mathTokens = try scanned.tokens.map { token in
+                do {
+                    let components = try LaTeXMathParser.parse(token.latex)
+                    return RenderedMarkdownMathToken(
+                        placeholder: token.placeholder,
+                        omml: components.map { $0.toOMML() }.joined(),
+                        kind: token.kind,
+                        line: token.line + extracted.bodyStartLine - 1,
+                        column: token.column
+                    )
+                } catch let error as LaTeXParseError {
+                    switch error {
+                    case .unrecognizedToken(let unsupportedToken):
+                        throw MarkdownMathConversionError.unsupportedFormula(
+                            token: unsupportedToken,
+                            line: token.line + extracted.bodyStartLine - 1,
+                            column: token.column
+                        )
+                    case .empty, .malformed:
+                        throw MarkdownMathConversionError.malformedFormula(
+                            line: token.line + extracted.bodyStartLine - 1,
+                            column: token.column
+                        )
+                    }
+                }
+            }
+        } else {
+            markdown = extracted.body
+            mathTokens = []
+            mathPlaceholderSearchPrefix = nil
+        }
         var builder = MarkdownWordBuilder(
             options: options,
             baseURL: baseURL,
             sourceName: sourceName,
-            frontmatter: extracted.metadata
+            frontmatter: extracted.metadata,
+            mathTokens: mathTokens,
+            mathPlaceholderSearchPrefix: mathPlaceholderSearchPrefix
         )
-        return try builder.build(markdown: extracted.body)
+        var document = try builder.build(markdown: markdown)
+        if !mathTokens.isEmpty {
+            document.documentRootAttributes["xmlns:m"] =
+                "http://schemas.openxmlformats.org/officeDocument/2006/math"
+        }
+        return document
+    }
+
+    /// Tier 3 metadata-sidecar-aware overload of `convertMarkdown(_:baseURL:sourceName:options:)`
+    /// (PsychQuant/macdoc#206). Converts `source` exactly as the base method
+    /// does, then — when `metadata` is non-nil — restores the paragraph
+    /// formatting fields captured in the sidecar (alignment, spacing,
+    /// indentation, keepNext/keepLines/pageBreakBefore, border, shading)
+    /// back onto the resulting paragraphs by `ParagraphMeta.index`.
+    ///
+    /// `metadata: nil` behaves identically to the base overload (no
+    /// restoration pass runs). See `Tier3MetadataRestorer` for the full
+    /// scope of what is/isn't restored and the index-mismatch policy.
+    public func convertMarkdown(
+        _ source: String,
+        metadata: DocumentMetadata?,
+        baseURL: URL? = nil,
+        sourceName: String? = nil,
+        options: ConversionOptions = .default
+    ) throws -> WordDocument {
+        var document = try convertMarkdown(
+            source,
+            baseURL: baseURL,
+            sourceName: sourceName,
+            options: options
+        )
+        if let metadata {
+            Tier3MetadataRestorer.restore(metadata, onto: &document)
+        }
+        return document
+    }
+
+    /// Same as `convertMarkdown(_:metadata:baseURL:sourceName:options:)`
+    /// but also returns the `Tier3RestorationReport` describing which
+    /// sidecar paragraph entries were applied vs. skipped (and why)
+    /// instead of discarding that information (PsychQuant/macdoc#220 item 5
+    /// — "不再默默套錯"). Use this overload when the caller wants to know
+    /// about mismatched/out-of-range Tier 3 entries; the base overload
+    /// still applies (or skips) every entry identically, it just does not
+    /// surface the report.
+    ///
+    /// `metadata: nil` returns an empty report (`appliedCount == 0`,
+    /// `skipped == []`) and behaves identically to the base overload's
+    /// `metadata: nil` case.
+    public func convertMarkdownReportingTier3Restoration(
+        _ source: String,
+        metadata: DocumentMetadata?,
+        baseURL: URL? = nil,
+        sourceName: String? = nil,
+        options: ConversionOptions = .default
+    ) throws -> (document: WordDocument, report: Tier3RestorationReport) {
+        var document = try convertMarkdown(
+            source,
+            baseURL: baseURL,
+            sourceName: sourceName,
+            options: options
+        )
+        var report = Tier3RestorationReport()
+        if let metadata {
+            report = Tier3MetadataRestorer.restore(metadata, onto: &document)
+        }
+        return (document, report)
     }
 
     private func renderDocumentXML(_ document: WordDocument) -> String {
-        var xml = """
-        <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-                    xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-        <w:body>
-        """
+        var bodyXML = ""
 
         for child in document.body.children {
             switch child {
             case .paragraph(let paragraph):
-                xml += paragraph.toXML()
+                bodyXML += paragraph.toXML()
             case .table(let table):
-                xml += table.toXML()
+                bodyXML += table.toXML()
             default:
                 // BodyChild added .contentControl / .bookmarkMarker /
                 // .rawBlockElement in newer ooxml-swift. Skip silently —
@@ -84,9 +270,17 @@ public struct MarkdownToWordConverter: DocumentConverter {
             }
         }
 
-        xml += renderSectionPropertiesXML(document.sectionProperties)
-        xml += "</w:body></w:document>"
-        return xml
+        bodyXML += renderSectionPropertiesXML(document.sectionProperties)
+        let mathNamespace = bodyXML.contains("<m:")
+            ? "\n            xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\""
+            : ""
+        return """
+        <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+                    xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+                    xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"\(mathNamespace)>
+        <w:body>\(bodyXML)</w:body></w:document>
+        """
     }
 
     private func renderSectionPropertiesXML(_ section: SectionProperties) -> String {
@@ -146,33 +340,88 @@ private struct MarkdownWordBuilder {
     private let baseURL: URL?
     private let sourceName: String?
     private let frontmatter: [String: String]
+    private let mathTokens: [RenderedMarkdownMathToken]
+    private let mathTokensByPlaceholder: [String: RenderedMarkdownMathToken]
+    private let mathPlaceholderSearchPrefix: String?
+    private let maximumMathPlaceholderLength: Int
+    private var consumedMathPlaceholders: [String: Int] = [:]
     private var inferredTitle = false
 
     init(
         options: ConversionOptions,
         baseURL: URL?,
         sourceName: String?,
-        frontmatter: [String: String]
+        frontmatter: [String: String],
+        mathTokens: [RenderedMarkdownMathToken],
+        mathPlaceholderSearchPrefix: String?
     ) {
         self.options = options
         self.baseURL = baseURL
         self.sourceName = sourceName
         self.frontmatter = frontmatter
+        self.mathTokens = mathTokens
+        self.mathTokensByPlaceholder = Dictionary(
+            uniqueKeysWithValues: mathTokens.map { ($0.placeholder, $0) }
+        )
+        self.mathPlaceholderSearchPrefix = mathPlaceholderSearchPrefix
+        maximumMathPlaceholderLength = mathTokens.map(\.placeholder.count).max() ?? 0
     }
 
     mutating func build(markdown: String) throws -> WordDocument {
         applyDocumentMetadata()
 
         let parsed = Document(parsing: markdown, options: .parseBlockDirectives)
+        try validateDisplayMathPlacement(in: parsed)
         for child in parsed.children {
             try appendBlock(child, quoteDepth: 0)
         }
+        try validateMathTokenConsumption()
 
         if document.body.children.isEmpty {
             document.appendParagraph(WordParagraph(text: ""))
         }
 
         return document
+    }
+
+    private func validateMathTokenConsumption() throws {
+        try MarkdownMathConsumptionValidator.validate(
+            tokens: mathTokens,
+            consumedPlaceholders: consumedMathPlaceholders
+        )
+    }
+
+    private mutating func markMathTokenConsumed(_ token: RenderedMarkdownMathToken) {
+        consumedMathPlaceholders[token.placeholder, default: 0] += 1
+    }
+
+    private func validateDisplayMathPlacement(in parsed: Document) throws {
+        var standaloneDisplayPlaceholders: Set<String> = []
+
+        func collect(from markup: Markup) {
+            if let paragraph = markup as? Markdown.Paragraph {
+                let children = Array(paragraph.children)
+                if children.count == 1,
+                   let text = children[0] as? Text,
+                   let token = mathTokensByPlaceholder[text.string],
+                   token.kind == .display {
+                    standaloneDisplayPlaceholders.insert(token.placeholder)
+                }
+            }
+            for child in markup.children {
+                collect(from: child)
+            }
+        }
+
+        collect(from: parsed)
+        for token in mathTokens where token.kind == .display {
+            guard standaloneDisplayPlaceholders.contains(token.placeholder) else {
+                throw MarkdownMathConversionError.misplacedDisplayFormula(
+                    line: token.line,
+                    column: token.column
+                )
+            }
+        }
     }
 
     private mutating func applyDocumentMetadata() {
@@ -345,6 +594,13 @@ private struct MarkdownWordBuilder {
 
     private mutating func appendHorizontalRule(quoteDepth: Int) {
         var paragraph = WordParagraph(text: "")
+        // WordConverter (forward, word-to-md-swift) detects a thematic break
+        // via `paragraph.hasPageBreak || paragraph.properties.pageBreakBefore`
+        // (WordConverter.swift), not via the border below (which is purely
+        // cosmetic — a visual rule when the document is opened in Word).
+        // Without this flag the forward converter emits an empty paragraph,
+        // silently dropping the `---` round-trip. See PsychQuant/macdoc#155.
+        paragraph.hasPageBreak = true
         paragraph.properties.spacing = Spacing(before: 120, after: 120)
         paragraph.properties.border = ParagraphBorder(
             bottom: ParagraphBorderStyle(type: .single, color: "C8C8C8", size: 8, space: 1)
@@ -376,9 +632,35 @@ private struct MarkdownWordBuilder {
         extraIndentLevels: Int = 0,
         style: String? = nil
     ) throws -> WordParagraph? {
+        if let token = displayToken(in: children) {
+            markMathTokenConsumed(token)
+            var paragraph = WordParagraph(runs: [])
+            paragraph.unrecognizedChildren = [
+                UnrecognizedChild(
+                    name: "oMathPara",
+                    rawXML: "<m:oMathPara><m:oMath>\(token.omml)</m:oMath></m:oMathPara>",
+                    position: 0
+                )
+            ]
+            paragraph.properties.style = style
+            paragraph.properties.numbering = numbering
+            paragraph.properties.spacing = Spacing(
+                after: numbering == nil ? 200 : 80,
+                line: 276,
+                lineRule: .auto
+            )
+            applyQuoteStyle(
+                to: &paragraph.properties,
+                quoteDepth: quoteDepth,
+                extraIndentLevels: extraIndentLevels
+            )
+            return paragraph
+        }
+
         var runs: [Run] = []
+        var hyperlinks: [Hyperlink] = []
         for child in children {
-            try appendInline(from: child, into: &runs, properties: RunProperties())
+            try appendInline(from: child, into: &runs, hyperlinks: &hyperlinks, properties: RunProperties())
         }
         runs = coalesceRuns(runs)
 
@@ -388,12 +670,13 @@ private struct MarkdownWordBuilder {
             .joined()
             .trimmingCharacters(in: .whitespacesAndNewlines)
 
-        if textualContent.isEmpty && runs.isEmpty {
+        if textualContent.isEmpty && runs.isEmpty && hyperlinks.isEmpty {
             return nil
         }
 
         var paragraph = WordParagraph(runs: runs)
-        paragraph.properties.style = style
+        paragraph.hyperlinks = hyperlinks
+        paragraph.properties.style = style ?? (quoteDepth > 0 ? "Quote" : nil)
         paragraph.properties.numbering = numbering
         paragraph.properties.spacing = Spacing(after: numbering == nil ? 200 : 80, line: 276, lineRule: .auto)
         applyQuoteStyle(to: &paragraph.properties, quoteDepth: quoteDepth, extraIndentLevels: extraIndentLevels)
@@ -403,32 +686,33 @@ private struct MarkdownWordBuilder {
     private mutating func appendInline(
         from markup: Markup,
         into runs: inout [Run],
+        hyperlinks: inout [Hyperlink],
         properties: RunProperties
     ) throws {
         switch markup {
         case let text as Text:
             guard !text.string.isEmpty else { return }
-            runs.append(Run(text: text.string, properties: properties))
+            appendText(text.string, into: &runs, properties: properties)
 
         case let emphasis as Emphasis:
             var next = properties
             next.italic = true
             for child in emphasis.children {
-                try appendInline(from: child, into: &runs, properties: next)
+                try appendInline(from: child, into: &runs, hyperlinks: &hyperlinks, properties: next)
             }
 
         case let strong as Strong:
             var next = properties
             next.bold = true
             for child in strong.children {
-                try appendInline(from: child, into: &runs, properties: next)
+                try appendInline(from: child, into: &runs, hyperlinks: &hyperlinks, properties: next)
             }
 
         case let strikethrough as Strikethrough:
             var next = properties
             next.strikethrough = true
             for child in strikethrough.children {
-                try appendInline(from: child, into: &runs, properties: next)
+                try appendInline(from: child, into: &runs, hyperlinks: &hyperlinks, properties: next)
             }
 
         case let inlineCode as InlineCode:
@@ -468,6 +752,35 @@ private struct MarkdownWordBuilder {
                             )
                         )
                     )
+                    // The forward converter (WordConverter, word-to-md-swift)
+                    // reads `Paragraph.hyperlinks` (the typed model) to emit
+                    // markdown link syntax — it does not introspect
+                    // `Run.rawXML`. The raw `<w:hyperlink>` run above exists
+                    // so a real `.docx` write is byte-correct; this typed
+                    // entry exists so an in-memory round-trip back through
+                    // WordConverter doesn't silently drop the link (it would
+                    // render as empty text otherwise, since the raw run's
+                    // `.text` is ""). See PsychQuant/macdoc#155.
+                    //
+                    // Skipped when the label carries an inline-math
+                    // placeholder: `hyperlinkContentXML` (used by the raw
+                    // run above) substitutes the placeholder for real
+                    // `<m:oMath>` XML and marks the token consumed; a typed
+                    // `Hyperlink(text:)` has no such substitution path and
+                    // would leak the literal placeholder token into a real
+                    // `.docx` write instead of the formula (caught by
+                    // MarkdownOMathConversionTests
+                    // .testInlineMathInLinkLabelPreservesMathAndDestination).
+                    if !containsMathPlaceholder(text) {
+                        hyperlinks.append(
+                            Hyperlink(
+                                id: "link-\(relationshipId)",
+                                text: text,
+                                url: destination,
+                                relationshipId: relationshipId
+                            )
+                        )
+                    }
                 }
             } else {
                 runs.append(Run(text: text, properties: properties))
@@ -479,7 +792,7 @@ private struct MarkdownWordBuilder {
                 : "[Image: \(image.plainText)]"
             var next = properties
             next.italic = true
-            runs.append(Run(text: fallback, properties: next))
+            appendText(fallback, into: &runs, properties: next)
 
         case let inlineHTML as InlineHTML:
             let stripped = stripHTML(from: inlineHTML.rawHTML)
@@ -488,7 +801,7 @@ private struct MarkdownWordBuilder {
 
         default:
             for child in markup.children {
-                try appendInline(from: child, into: &runs, properties: properties)
+                try appendInline(from: child, into: &runs, hyperlinks: &hyperlinks, properties: properties)
             }
         }
     }
@@ -582,33 +895,50 @@ private struct MarkdownWordBuilder {
         return "rId\(baseID + usedCount)"
     }
 
-    private func makeExternalHyperlinkXML(text: String, relationshipId: String) -> String {
+    private mutating func makeExternalHyperlinkXML(text: String, relationshipId: String) -> String {
         """
         <w:hyperlink r:id="\(relationshipId)">
-            <w:r>
-                <w:rPr>
-                    <w:rStyle w:val="Hyperlink"/>
-                    <w:color w:val="0563C1"/>
-                    <w:u w:val="single"/>
-                </w:rPr>
-                <w:t xml:space="preserve">\(escapeXML(text))</w:t>
-            </w:r>
+            \(hyperlinkContentXML(text))
         </w:hyperlink>
         """
     }
 
-    private func makeInternalHyperlinkXML(text: String, anchor: String) -> String {
+    private mutating func makeInternalHyperlinkXML(text: String, anchor: String) -> String {
         """
         <w:hyperlink w:anchor="\(escapeXML(anchor))">
-            <w:r>
-                <w:rPr>
-                    <w:rStyle w:val="Hyperlink"/>
-                    <w:color w:val="0563C1"/>
-                    <w:u w:val="single"/>
-                </w:rPr>
-                <w:t xml:space="preserve">\(escapeXML(text))</w:t>
-            </w:r>
+            \(hyperlinkContentXML(text))
         </w:hyperlink>
+        """
+    }
+
+    private mutating func hyperlinkContentXML(_ text: String) -> String {
+        var xml = ""
+        var cursor = text.startIndex
+        while cursor < text.endIndex {
+            guard let match = nextInlineMathMatch(in: text, from: cursor) else {
+                xml += hyperlinkTextRunXML(String(text[cursor...]))
+                break
+            }
+            if cursor < match.range.lowerBound {
+                xml += hyperlinkTextRunXML(String(text[cursor..<match.range.lowerBound]))
+            }
+            xml += "<m:oMath>\(match.token.omml)</m:oMath>"
+            markMathTokenConsumed(match.token)
+            cursor = match.range.upperBound
+        }
+        return xml
+    }
+
+    private func hyperlinkTextRunXML(_ text: String) -> String {
+        """
+        <w:r>
+            <w:rPr>
+                <w:rStyle w:val="Hyperlink"/>
+                <w:color w:val="0563C1"/>
+                <w:u w:val="single"/>
+            </w:rPr>
+            <w:t xml:space="preserve">\(escapeXML(text))</w:t>
+        </w:r>
         """
     }
 
@@ -620,6 +950,69 @@ private struct MarkdownWordBuilder {
         var run = Run(text: "")
         run.rawXML = rawXML
         return run
+    }
+
+    private mutating func appendText(
+        _ text: String,
+        into runs: inout [Run],
+        properties: RunProperties
+    ) {
+        guard !mathTokensByPlaceholder.isEmpty else {
+            runs.append(Run(text: text, properties: properties))
+            return
+        }
+        var cursor = text.startIndex
+        while cursor < text.endIndex {
+            guard let match = nextInlineMathMatch(in: text, from: cursor) else {
+                runs.append(Run(text: String(text[cursor...]), properties: properties))
+                return
+            }
+            if cursor < match.range.lowerBound {
+                runs.append(
+                    Run(
+                        text: String(text[cursor..<match.range.lowerBound]),
+                        properties: properties
+                    )
+                )
+            }
+            runs.append(makeRawRun("<m:oMath>\(match.token.omml)</m:oMath>"))
+            markMathTokenConsumed(match.token)
+            cursor = match.range.upperBound
+        }
+    }
+
+    private func nextInlineMathMatch(
+        in text: String,
+        from cursor: String.Index
+    ) -> (range: Range<String.Index>, token: RenderedMarkdownMathToken)? {
+        MarkdownInlineMathMatcher.nextMatch(
+            in: text,
+            from: cursor,
+            tokensByPlaceholder: mathTokensByPlaceholder,
+            searchPrefix: mathPlaceholderSearchPrefix,
+            maximumPlaceholderLength: maximumMathPlaceholderLength
+        )
+    }
+
+    /// True when `text` contains an unresolved inline-math placeholder
+    /// token (see `mathTokensByPlaceholder`). Callers that would otherwise
+    /// copy `text` into a plain-text model (bypassing `appendText`'s /
+    /// `hyperlinkContentXML`'s placeholder substitution) should check this
+    /// first and fall back to the raw-XML path instead.
+    private func containsMathPlaceholder(_ text: String) -> Bool {
+        guard !mathTokensByPlaceholder.isEmpty else { return false }
+        return nextInlineMathMatch(in: text, from: text.startIndex) != nil
+    }
+
+    private func displayToken(in children: [Markup]) -> RenderedMarkdownMathToken? {
+        guard children.count == 1,
+              let text = children[0] as? Text else {
+            return nil
+        }
+        guard let token = mathTokensByPlaceholder[text.string], token.kind == .display else {
+            return nil
+        }
+        return token
     }
 
     private func plainText(from markup: Markup) -> String {
@@ -661,6 +1054,14 @@ private struct MarkdownWordBuilder {
         quoteDepth: Int,
         extraIndentLevels: Int
     ) {
+        // WordConverter (forward, word-to-md-swift) detects a code block by
+        // `paragraph.properties.style` matching one of
+        // ["code","source","listing","verbatim","preformatted"]
+        // (`isCodeStyle`, WordConverter.swift). Without this the border/
+        // shading below is purely cosmetic and the forward converter emits
+        // a plain paragraph, silently dropping the fenced-code round-trip.
+        // See PsychQuant/macdoc#155.
+        paragraph.properties.style = "Code"
         paragraph.properties.spacing = Spacing(before: 0, after: 0)
         paragraph.properties.shading = CellShading.solid("F7F7F7")
         paragraph.properties.border = ParagraphBorder(
@@ -718,18 +1119,24 @@ private struct MarkdownWordBuilder {
 }
 
 private enum FrontmatterExtractor {
-    static func extract(from source: String) -> (metadata: [String: String], body: String) {
+    struct Result {
+        let metadata: [String: String]
+        let body: String
+        let bodyStartLine: Int
+    }
+
+    static func extract(from source: String) -> Result {
         let normalized = source
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
 
         guard normalized.hasPrefix("---\n") else {
-            return ([:], normalized)
+            return Result(metadata: [:], body: normalized, bodyStartLine: 1)
         }
 
         let remainder = String(normalized.dropFirst(4))
         guard let closingRange = remainder.range(of: "\n---\n") else {
-            return ([:], normalized)
+            return Result(metadata: [:], body: normalized, bodyStartLine: 1)
         }
 
         let rawMetadata = String(remainder[..<closingRange.lowerBound])
@@ -751,6 +1158,16 @@ private enum FrontmatterExtractor {
             }
         }
 
-        return (metadata, body)
+        let consumedPrefix = "---\n" + remainder[..<closingRange.upperBound]
+        let bodyStartLine = consumedPrefix.reduce(into: 1) { line, character in
+            if character.isNewline {
+                line += 1
+            }
+        }
+        return Result(
+            metadata: metadata,
+            body: body,
+            bodyStartLine: bodyStartLine
+        )
     }
 }

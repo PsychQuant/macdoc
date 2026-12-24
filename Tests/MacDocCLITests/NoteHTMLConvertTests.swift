@@ -91,4 +91,42 @@ final class NoteHTMLConvertTests: XCTestCase {
             "index.html SHALL contain an <html tag"
         )
     }
+
+    /// Regression test for macdoc#216: the global `--css` default used to be
+    /// `web`, which this route rejects (only dark/light are valid), so the
+    /// most basic invocation — converting a `.note` without `--css` at all —
+    /// always failed with exit 64.
+    func testNoteToHTMLWithoutCSSSucceeds() throws {
+        let fixture = try CLITestHelper.noteFixture()
+
+        let outputDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("macdoc-note-html-nocss-\(UUID().uuidString).html")
+        defer { try? FileManager.default.removeItem(at: outputDir) }
+
+        let result = try CLITestHelper.convert(
+            to: "html",
+            input: fixture.path,
+            flags: ["--output", outputDir.path]
+        )
+
+        XCTAssertEqual(
+            result.exitCode, 0,
+            "macdoc convert --to html without --css SHALL exit 0\nstderr: \(result.stderr)"
+        )
+        let indexURL = outputDir.appendingPathComponent("index.html")
+        XCTAssertTrue(
+            FileManager.default.fileExists(atPath: indexURL.path),
+            "output SHALL include index.html"
+        )
+
+        // Confirm the dark fallback was actually rendered, not just that
+        // conversion exited 0 with some (unverified) output. PlayerTemplate
+        // puts the resolved theme directly on the root element as
+        // class="dark"/class="light", which is a precise, single-purpose
+        // marker — unlike a color hex code, it can't accidentally also
+        // appear in the light theme's CSS.
+        let content = try String(contentsOf: indexURL, encoding: .utf8)
+        XCTAssertTrue(content.contains(#"class="dark""#), "should render the dark theme fallback (#216)")
+        XCTAssertFalse(content.contains(#"class="light""#), "should not also carry the light theme's class")
+    }
 }

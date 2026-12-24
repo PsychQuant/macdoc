@@ -1,5 +1,12 @@
 # macdoc
 
+> 平台聲明
+> - Token 計數／離線 GPT-4o 層：macOS 27.0（arm64）、Apple Swift 6.3.3；狀態為 `verified`，compiled executable 已在禁用網路並隔離 HOME／cache 的環境通過 `hello world` exact-byte acceptance；package suite 另以五組官方 Python `tiktoken` vectors 驗證 bundled `o200k_base`。
+> - Anthropic token-count transport 層：macOS 27.0（arm64）、Apple Swift 6.3.3；狀態為 `implemented-not-live-verified`，固定 endpoint、錯誤映射與資料遮蔽只以注入 transport 驗證，沒有呼叫 live Anthropic。
+> - Windows／Linux token 計數：macdoc CLI 與 `TokenCounter` package；狀態為 `not-supported`，目前 manifests 僅宣告 macOS 14+，不得由離線演算法外推 runtime 支援。
+> - `docflow` plugin（`doc-synth` skill）：只有提示詞、沒有 binary，不綁平台；`.docx` 的段落抽取要用 `che-word-mcp`（macOS），`.tex` 輸出的驗證要用 `xelatex`；狀態為 `prompt-only`，沒有自動化測試。
+> - 證據：`swift test --filter TokenCountCommandTests`、`swift test`（`packages/token-counter-swift`），以及 `Tests/MacDocCLITests/TokenCountCommandTests.swift`。
+
 原生 macOS 文件處理工具集，使用 Swift 開發，專注於**直接、格式感知（format-aware）的文件轉換**、PDF 工作流與文件自動化，並充分利用 Apple 平台原生能力（PDFKit、Vision.framework）。通用 OCR CLI 已移交 [`PsychQuant/bestOCR`](https://github.com/PsychQuant/bestOCR)；macdoc 仍在特定 PDF 管線內使用 Vision OCR 作為流程元件。
 
 ## Why macdoc?
@@ -29,18 +36,19 @@ Pandoc 架構可參考官方的 [Using the pandoc API](https://pandoc.org/using-
 
 ## Claude Code Plugin Marketplace
 
-本 repo 同時是 Claude Code plugin marketplace，提供 macdoc 生態系的 4 個 plugins：
+本 repo 同時是 Claude Code plugin marketplace，提供 macdoc 生態系的 5 個 plugins：
 
 | Plugin | 內容 |
 |--------|------|
-| `che-word-mcp` | Word (.docx) MCP server（OOXML 讀寫） |
+| `che-word-mcp` | Word (.docx) MCP server（OOXML 讀寫，248 工具） |
 | `che-pdf-mcp` | PDF MCP server（PDFKit 解析、Vision OCR） |
 | `che-pptx-mcp` | PowerPoint (.pptx) MCP server（PresentationML 解析與生成） |
+| `docflow` | 文件多版本的語意整合（`doc-synth` skill：.tex / .md / .ipynb / .docx 依段落維度取捨，並記錄每段來源） |
 | `macdoc` | macdoc CLI 使用指南 skill |
 
 ```bash
 claude plugin marketplace add PsychQuant/macdoc
-claude plugin install che-word-mcp@macdoc   # 或 che-pdf-mcp / che-pptx-mcp / macdoc
+claude plugin install che-word-mcp@macdoc   # 或 che-pdf-mcp / che-pptx-mcp / macdoc / docflow
 ```
 
 MCP plugins 的 wrapper 會自動從各 repo 的 GitHub Releases 下載 universal binary，並在安裝前**強制驗證** sha256 與 Developer ID 簽章鏈（Team `6W377FS7BS`）；驗證不過即拒裝。
@@ -50,7 +58,7 @@ MCP plugins 的 wrapper 會自動從各 repo 的 GitHub Releases 下載 universa
 ## Prerequisites
 
 - **macOS 14+**（Sonoma 或更新）
-- **Swift 5.9+**
+- **Swift 6.2+**（`swift-tiktoken` 的 package tools requirement）
 - **Xcode Command Line Tools**
 
 ```bash
@@ -109,6 +117,9 @@ cp .build/release/macdoc ~/bin/macdoc
 macdoc convert --to md file.docx
 macdoc convert --to docx file.md
 
+# Markdown → Word：選擇性將行內 $...$ 與獨立段落 $$...$$ 轉為原生 OMath
+macdoc convert --to docx file.md --math omath
+
 # Word ↔ HTML
 macdoc convert --to html file.docx
 macdoc convert --to docx file.html
@@ -129,10 +140,69 @@ macdoc convert --to html refs.bib --full
 macdoc convert --to md refs.bib
 macdoc convert --to json refs.bib
 
-# Note → HTML（Notability 筆記互動播放器）
-macdoc convert --to html notes.note --full
+# Note → HTML / PDF（Notability 筆記；僅限舊版容器）
 macdoc convert --to html notes.note --full --css dark
+macdoc convert --to pdf notes.note --output notes.pdf
 ```
+
+Notability 轉換目前支援舊版 plist-based `.note`（`Session.plist`）。現代 `.ntb`（FlatBuffers `noteBundle`）會被辨識，但尚不支援轉換；尚未實作 FlatBuffers 的手寫／時間軸重播，也不會抽取錄音、縮圖或其他資產作為替代輸出。
+
+### Token 計數（UTF-8 measurement route）
+
+GPT-4o 使用隨 binary bundled 的 `o200k_base.tiktoken`，先驗證 SHA-256
+`446a9538cb6c348e3516120d7c08b09f57c36495e2acfffe59a5bf8b0cfb1a2d`，再於本機計數；
+不會下載 vocabulary、連線、寫 tokenizer cache 或寫入 HOME。假設 `sample.txt` 的內容是
+`hello world`：
+
+```bash
+macdoc convert --to tokens --model gpt-4o sample.txt
+```
+
+stdout 的精確 bytes 是一個十進位整數與換行：
+
+```text
+2
+```
+
+也可寫入檔案；成功時 stdout 保持空白，`tokens.txt` 的內容仍是精確的 `2\n`：
+
+```bash
+macdoc convert --to tokens --model gpt-4o --output tokens.txt sample.txt
+```
+
+Claude 計數會把**完整、已驗證的輸入文字**送到 Anthropic。每次執行都必須同時提供非空的
+`ANTHROPIC_API_KEY` 與明示的 `--allow-network`；API key 只放在 `x-api-key` header：
+
+```bash
+export ANTHROPIC_API_KEY='your-key'
+macdoc convert --to tokens --model claude-sonnet-4-6 --allow-network sample.txt
+```
+
+省略 `--model` 會依固定順序要求 GPT-4o、Claude Sonnet 4.6，因此也需要同一個網路同意與
+credential。兩個 provider 都成功後才會一次輸出下列 tab-separated 形狀（數字依檔案與
+provider 回應而異）：
+
+```text
+Model	Tokens
+gpt-4o	1234
+claude-sonnet-4-6	1198
+```
+
+限制與語意：
+
+- `--model` 僅接受 `gpt-4o`、`claude-sonnet-4-6`，大小寫必須相符。
+- 輸入必須是一般檔案、嚴格 UTF-8、最多 1,000,000 bytes；空檔合法，副檔名不參與判斷。
+- Anthropic 數值是該 provider 回報的 input-token estimate，可能隨 provider 行為改變；不是本機可重現的離線精確值。
+- 任一 provider 失敗時，stdout 不會出現部分表格，既有 `--output` 檔案也不會被改寫。
+
+Markdown → Word 的數學模式預設為 `literal`，因此未指定 `--math omath` 時，
+`$...$` 與 `$$...$$` 會保留為一般 Markdown 文字。原生 OMath 轉換採選擇性啟用，
+且只適用於 Markdown → DOCX 路由。
+
+`omath` 模式採用 [`latex-math-swift`](https://github.com/PsychQuant/latex-math-swift)
+定義的支援子集：分數與根號、上下標、重音符號、成對分隔符號、求和／積分／乘積、
+函數與極限、`\text{}`、希臘字母及常用運算子。這項功能不等同完整 TeX 引擎，
+也不追求與 Pandoc texmath 相同的語法涵蓋範圍；子集以連結套件的版本化文件為準。
 
 常用選項：
 
@@ -142,9 +212,12 @@ macdoc convert --to html notes.note --full --css dark
 | `--stdout` | 輸出到 stdout |
 | `--frontmatter` | 含 YAML frontmatter（Word → MD） |
 | `--html-extensions` | 保留 `<u>/<sup>/<sub>/<mark>`（→ MD） |
+| `--math literal\|omath` | Markdown → DOCX 數學模式（預設 `literal`；`omath` 為原生 Word 數學） |
 | `--full` | 輸出完整 HTML 文件 |
 | `--css dark\|light` | SRT 主題 |
 | `--css minimal\|web` | Bib 樣式 |
+| `--model gpt-4o\|claude-sonnet-4-6` | token 計數模型（只適用 `--to tokens`） |
+| `--allow-network` | 每次允許把完整輸入送到 Anthropic（只適用含 Claude 的 token 計數） |
 
 ### BibLaTeX 工具（`bib`）
 
@@ -218,11 +291,43 @@ macdoc pdf consolidate --project textbook-latex
 macdoc pdf status --project textbook-latex
 
 # 偵測 PDF 來源格式（LaTeX / Word / 掃描件）
-macdoc pdf detect-source --project textbook-latex
+macdoc pdf detect-source textbook.pdf
 
-# 比較原始 PDF 與重製 PDF 的相似度
-macdoc pdf compare --project textbook-latex
+# 比較原始 PDF 與重製 PDF：文字層、字型，以及頁面幾何（各頁尺寸、是否為精確 A4、尺寸不同的頁）
+macdoc pdf compare --original textbook.pdf --reproduced textbook-latex/main.pdf
 ```
+
+### 表單疊印與逐像素比對（`pdf form-skeleton` / `form-fill` / `visual-diff`）
+
+在空白 PDF 表單上疊印文字，原表不經過 TeX，填完後逐像素證明原表沒被動到。
+
+```bash
+# 從空白表單產生 .tex 疊印骨架（bp、原點左上；每個印刷標籤一個欄位巨集與一行註解）
+macdoc pdf form-skeleton --pdf blank.pdf --output filled.tex
+# 不給 --output 時寫到 stdout（\BlankForm 用絕對路徑）；用 > 轉向會覆寫既有檔案，要防覆寫請用 --output
+macdoc pdf form-skeleton --pdf blank.pdf | less
+
+# 編疊印層 → 1:1 蓋到原表副本 → 五項逐像素檢查（預設輸出 filled.pdf，精確 A4）
+macdoc pdf form-fill filled.tex --diff-dir diff/
+
+# 指定成品檔名（--output 必須是檔案，不能是資料夾）
+macdoc pdf form-fill filled.tex --output filled-final.pdf
+
+# 不接近 A4 的表單：骨架已用原表尺寸，保留原表尺寸填
+macdoc pdf form-fill large.tex --page original
+
+# 任意兩份 PDF 的逐像素比對（有號 RGB 差值，不設門檻）
+# overlay.pdf 是只含打字內容的疊印層，在 filled.tex 所在資料夾把
+# xelatex -jobname=overlay filled.tex 執行兩次編出（tikz 定位要第二次才正確；
+# 不加 -jobname 會寫成 filled.pdf，蓋掉 form-fill 的成品）
+macdoc pdf visual-diff --original blank.pdf --reproduced filled.pdf --overlay overlay.pdf
+```
+
+五項檢查（疊印以外的差異、原表變亮、疊印壓到原表、裁掉的邊條有墨、打的字沒進成品）全部為 0 才以 0 結束；
+`--diff-dir` 寫出 `diff_signed.png`、`diff_abs.png`、`diff.bin`、`report.json`。多行欄位用
+`\atbox{x}{y}{寬}{字級}{文字}`，在寬度內自動換行。成品不能是原表或 .tex 本身；旋轉或帶註解（連結、表單欄位）
+的原表會被拒絕；疊印層的繪圖超出頁緣時也拒絕（離頁緣一頁內逐像素檢查，更遠的從內容串流找），因為被裁掉的部分任何算繪都看不到，帶註解的疊印層同樣拒絕。寫出的檔案在 stderr 報「已寫入」，
+錯誤訊息為繁體中文。.tex 視為可信任的輸入：TeX 能讀使用者能讀的任何檔案，只填自己寫或看過的疊印層。
 
 ### AI 設定（`config`）
 
@@ -239,6 +344,24 @@ macdoc config ai set transcription codex
 ```
 
 設定檔位置：`~/.config/macdoc/config.json`
+
+### 文件格式設定（CLI 0.9.0+）
+
+[#185](https://github.com/PsychQuant/macdoc/issues/185) 新增的文件格式 profile，建立在 ooxml-swift 3.9.0 的 profile／store 與 pdf-to-latex-swift 0.1.1 的設定保留修正之上。CLI 0.8.0 以前沒有以下命令與參數。
+
+```bash
+macdoc config document show
+macdoc config document import-official --template /path/to/Normal.dotm
+macdoc config document set-default official
+macdoc convert --to docx notes.md --profile inherit --output notes.docx
+macdoc word render notes.mdocx.swift --to-docx notes.docx --profile official --force
+```
+
+CLI 與新版 Word MCP 共用 `~/.config/macdoc/config.json` 的 `document` 區段。新文件採明示 `profile` → `document.defaultProfile` → `inherit`；既有文件與腳本 replay 只有明示 profile 才套用。`inherit` 保留既有文件格式；對尚未序列化的新文件，只移除可由記憶體 provenance 證明為 factory 產生的預設字型，保留呼叫者明示字型，例如程式碼 Menlo。CLI／MCP 的 creation adapter 會在首次序列化前套用；provenance 不寫入 OOXML，所以檔案讀回後的字型視為來源文件所有，不以 style ID 或相同字型值猜測並刪除。
+
+匯入只保存允許的格式快照，不複製範本正文、不修改 Normal、不自動切換預設值。官方繁中字型使用標楷體，OOXML family identifier 為 `DFKai-SB`；core `992a3d67` 產生的 DOCX 已由 Mac Word 16.112.3 與 Windows Word 16.0.20326 實際匯出驗證，兩邊皆為 1 頁 A4、12 pt、左右 90 pt／上下 72 pt、段後 8 pt，PDF 實際嵌入 DFKaiShu-SB-Estd-BF 與 Aptos，PNG 無缺字、裁切或重疊。最終 reader 修補 core `3aa221aa` 以原合成測試的固定 IDs／時間重新產檔，全部 10 個 package parts 與已驗輸入逐位元組相同，沿用該平台證據，本輪未重新執行 Word。其餘支援的格式值來自範本，不代表一套法定公文格式；詳見[最終驗收證據](docs/superpowers/reports/2026-09-09-document-profile-final-evidence.md)。省略 `--template` 時，僅該匯入命令讀取目前帳號 Office 範本目錄的 Normal.dotm；後續產檔使用保存的快照。缺失、損毀或不支援的快照會明確報錯。
+
+文件設定命令接受 `--config /path/to/config.json`；convert/render 接受 `--document-config /path/to/config.json`。`show` 只列文件設定，不列 AI/OCR 機密；設定寫入保留其他區段及未知欄位。convert 保留既有一般檔覆寫語義，拒絕 Word 開檔鎖與目錄；render 覆寫既有檔仍需 `--force`。兩者都先套用格式再檢查及發布，render 驗證失敗不覆寫舊檔。
 
 ## Supported Conversions
 
@@ -258,7 +381,9 @@ macdoc config ai set transcription codex
 | BibLaTeX → HTML | `convert --to html` |
 | BibLaTeX → Markdown | `convert --to md` |
 | BibLaTeX → JSON | `convert --to json` |
-| Note → HTML | `convert --to html` |
+| 舊版 Note → HTML | `convert --to html` |
+| 舊版 Note → PDF | `convert --to pdf` |
+| UTF-8 text → Token count | `convert --to tokens` |
 
 ## MCP Servers
 

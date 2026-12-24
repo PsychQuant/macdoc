@@ -1,7 +1,7 @@
 import XCTest
 @testable import MDToWord
 import OOXMLSwift
-import WordToMDSwift
+import WordToMD
 import CommonConverterSwift
 
 /// End-to-End round-trip tests starting from .docx files.
@@ -261,6 +261,8 @@ final class E2ETests: XCTestCase {
     }
 
     func testE2E_Tier3MetadataRestoration() throws {
+        // Was QUARANTINED via XCTSkip (PsychQuant/macdoc#155); implemented
+        // by PsychQuant/macdoc#206 — see `Tier3MetadataRestorer` for scope.
         var doc = WordDocument()
         doc.styles = Style.defaultStyles
 
@@ -290,7 +292,7 @@ final class E2ETests: XCTestCase {
 
         // Now restore: MD + YAML → Word
         let metadata = try MetadataReader.read(from: metaURL)
-        let restoredDoc = try reverse.convertMarkdown(md)
+        let restoredDoc = try reverse.convertMarkdown(md, metadata: metadata)
 
         // Convert restored doc back to MD + YAML
         let metaURL2 = tempDir.appendingPathComponent("restore2.meta.yaml")

@@ -183,6 +183,25 @@ public struct MarginsMeta {
 
 public struct ParagraphMeta {
     public var index: Int
+    /// PsychQuant/macdoc#220 item 5: "loose" content-addressed fingerprint
+    /// of this paragraph's run text, written by word-to-md-swift ≥ 1.1.0's
+    /// `MetadataCollector`. `nil` for sidecars written by an older
+    /// word-to-md-swift (or hand-constructed `DocumentMetadata` values, as
+    /// most of this file's own tests do) — `Tier3MetadataRestorer` treats
+    /// that as "no fingerprint to verify against" and falls back to its
+    /// pre-#220 positional-index behavior for this entry's paragraph-level
+    /// fields. Gates paragraph-level fields ONLY — see
+    /// `exactTextFingerprint` for what gates `runs`.
+    public var textFingerprint: String?
+    /// PsychQuant/macdoc#220 item 4 follow-up: byte-exact fingerprint of the
+    /// same run text (see `ParagraphFingerprint.exact(_:)`, in
+    /// `CommonConverterSwift`).
+    /// `Tier3MetadataRestorer` gates `RunMeta` per-run restoration on THIS
+    /// fingerprint, never on `textFingerprint` — the loose fingerprint's
+    /// normalization is length-changing and cannot guarantee
+    /// `RunMeta.range` scalar offsets are still valid even when it
+    /// matches.
+    public var exactTextFingerprint: String?
     public var alignment: String?
     public var spacing: SpacingMeta?
     public var indentation: IndentationMeta?
@@ -195,7 +214,10 @@ public struct ParagraphMeta {
     public var shading: ShadingMeta?
     public var runs: [RunMeta]
 
-    public init(index: Int, alignment: String? = nil,
+    public init(index: Int,
+                textFingerprint: String? = nil,
+                exactTextFingerprint: String? = nil,
+                alignment: String? = nil,
                 spacing: SpacingMeta? = nil,
                 indentation: IndentationMeta? = nil,
                 commentIds: [Int]? = nil,
@@ -207,6 +229,8 @@ public struct ParagraphMeta {
                 shading: ShadingMeta? = nil,
                 runs: [RunMeta] = []) {
         self.index = index
+        self.textFingerprint = textFingerprint
+        self.exactTextFingerprint = exactTextFingerprint
         self.alignment = alignment
         self.spacing = spacing
         self.indentation = indentation
@@ -262,11 +286,15 @@ public struct SpacingMeta {
     public var before: Int?
     public var after: Int?
     public var line: Int?
+    /// PsychQuant/macdoc#220 item 1: `LineRule.rawValue` ("auto" / "exact" /
+    /// "atLeast"), mirroring word-to-md-swift's `SpacingMeta.lineRule`.
+    public var lineRule: String?
 
-    public init(before: Int? = nil, after: Int? = nil, line: Int? = nil) {
+    public init(before: Int? = nil, after: Int? = nil, line: Int? = nil, lineRule: String? = nil) {
         self.before = before
         self.after = after
         self.line = line
+        self.lineRule = lineRule
     }
 }
 
@@ -551,7 +579,8 @@ public struct MetadataReader {
             spacing = SpacingMeta(
                 before: sDict["before"] as? Int,
                 after: sDict["after"] as? Int,
-                line: sDict["line"] as? Int
+                line: sDict["line"] as? Int,
+                lineRule: sDict["lineRule"] as? String
             )
         }
 
@@ -592,6 +621,8 @@ public struct MetadataReader {
 
         return ParagraphMeta(
             index: index,
+            textFingerprint: dict["textFingerprint"] as? String,
+            exactTextFingerprint: dict["exactTextFingerprint"] as? String,
             alignment: dict["alignment"] as? String,
             spacing: spacing,
             indentation: indentation,
