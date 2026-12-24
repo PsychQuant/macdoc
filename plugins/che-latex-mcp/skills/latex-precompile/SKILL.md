@@ -83,10 +83,10 @@ box_warnings(project_path, main_file?, severity_min?)
 
 ## 跟既有 make check 的關係
 
-如果 project 已有 `Makefile` 含 `check`/`check-punct`/`check-fonts` target（如 educator 暑期班的 setup），這 skill 提供更 unified 的 audit — 結果可以 cross-reference 既有 script，但不取代它們（script 跑得快，CI 用 script；互動 audit 用 skill）。
+如果 project 已有 `Makefile` 含 `check`/`check-punct`/`check-fonts` target，這 skill 提供更 unified 的 audit — 結果可以 cross-reference 既有 script，但不取代它們（script 跑得快，CI 用 script；互動 audit 用 skill）。
 
 ## 注意事項
 
 - **fonts_check 需要 `.log`**：如果 `.log` 不存在會 error。提示用戶先 compile_latex 一次
 - **punct_check 對 _archive 目錄會自動跳過**：但 `99_archive` 之類不會。如果 user 專案用不同 archive 命名，要明說
-- **不要對 ground truth 章節改 source**：如 educator 春季班 ch01-03 是 baseline，即使 punct_check 報半形也不該動（typesetting-checklist 規則：春季班源檔不改）
+- **不要改當作基準的章節**：專案若把某些章節定為基準（baseline），即使 punct_check 報半形也不要動，照專案自己的規則
