@@ -63,7 +63,7 @@ box_warnings(project_path, main_file?, severity_min?)
 
 ### ⚠️ 標點符號（punct_check）
 共 N 處：
-- 02_暑期班/.../ch04.tex:L432:C18  ',' → '，'  「⋯⋯」
+- chapters/ch04.tex:L432:C18  ',' → '，'  「⋯⋯」
 - ...
 建議：batch 修這 N 處或跑 autofix_punct.py
 

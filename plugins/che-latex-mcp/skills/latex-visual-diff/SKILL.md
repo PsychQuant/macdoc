@@ -87,8 +87,8 @@ call 對應的 tool。等 30 秒 - 2 分鐘（baseline 編譯需要時間）。
 ## 視覺 diff: HEAD~1 → 當前
 
 改動的 .tex 檔案（從 git diff）：
-- 02_暑期班/part1_心理測驗/ch04_信度/ch04.tex
-- 02_暑期班/00_common/commands.tex
+- chapters/ch04.tex
+- common/commands.tex
 
 ### 影響頁面（共 6 頁）
 
