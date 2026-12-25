@@ -70,7 +70,8 @@ struct ImagePlacementTests {
 
     /// spec-example: md-to-pdf-conversion / tall image with text on its line
     @Test("a tall image leaves room for what hangs below the text on its line", arguments: [
-        "![圖](tall.png) gypq\n", "- 前 ![圖](tall.png)\n", "> ![圖](tall.png) `gypq`\n", "[![圖](tall.png) gypq](https://example.com)\n",
+        "![圖](tall.png) gypq\n", "- 前 ![圖](tall.png)\n", "- ![圖](tall.png)\n", "3. [x] ![圖](tall.png)\n",
+        "> ![圖](tall.png) `gypq`\n", "[![圖](tall.png) gypq](https://example.com)\n",
     ])
     func tallImageBesideText(source: String) throws {
         let directory = try TemporaryDirectory()
