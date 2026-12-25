@@ -33,6 +33,32 @@ final class LinearTimeAssertionTests: XCTestCase {
         }
     }
 
+    /// Slow work must be reported after the first round that used up the CPU
+    /// budget, not measured again and again. Cubic work puts the budget a factor
+    /// of 8 away from both lengths, so a busy machine cannot blur the count.
+    func testExpensiveWorkFailsAfterOneLargeRun() {
+        let largeSteps = 400 * 400 * 400 / 4
+        let budget = threadCPUSeconds { _ = spin(largeSteps) } / 8
+        XCTAssertEqual(largeRunsOfFailingCubicWork(cpuBudget: budget), 1)
+    }
+
+    /// When the shorter input alone uses up the budget, the longer one would
+    /// take many times as long; the shorter lengths already show the growth.
+    func testVeryExpensiveWorkFailsWithoutAnyLargeRun() {
+        XCTAssertEqual(largeRunsOfFailingCubicWork(cpuBudget: 0), 0)
+    }
+
+    private func largeRunsOfFailingCubicWork(cpuBudget: Double) -> Int {
+        var largeRuns = 0
+        XCTExpectFailure("成長過快的工作必須被判定為失敗") {
+            _ = assertRoughlyLinear(largeSize: 400, input: { $0 }, cpuBudget: cpuBudget) { size in
+                if size == 400 { largeRuns += 1 }
+                return spin(size * size * size / 4)
+            }
+        }
+        return largeRuns
+    }
+
     func testWaitingDoesNotCountAsCPUTime() {
         let seconds = threadCPUSeconds { Thread.sleep(forTimeInterval: 0.5) }
         XCTAssertLessThan(seconds, 0.1)

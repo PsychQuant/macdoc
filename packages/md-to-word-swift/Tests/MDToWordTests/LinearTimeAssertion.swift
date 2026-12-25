@@ -41,25 +41,46 @@ func growthFailure(small: Double, large: Double) -> String? {
 /// The shortest time per length is kept, since interruptions and slower cores
 /// only ever add time. Rounds alternate between the lengths; when three rounds
 /// do not look linear, two more let a disturbed measurement settle.
-/// Quadratic work stays quadratic however often it is measured.
+/// Quadratic work stays quadratic however often it is measured, so a failing
+/// result is final once the rounds have used `cpuBudget` seconds of CPU time.
+/// A linear round takes at most 0.35 seconds here (four times that on a slow
+/// core), so the budget only shortens real failures. When the small input alone
+/// uses up the budget, the large one would take minutes: the small input and a
+/// quarter of it are compared instead, and the small input is returned.
 @discardableResult
 func assertRoughlyLinear<Input, Output>(
     largeSize: Int,
     input makeInput: (Int) -> Input,
+    cpuBudget: Double = 3,
     file: StaticString = #filePath,
     line: UInt = #line,
     run: (Input) throws -> Output
 ) rethrows -> (input: Input, output: Output) {
     let smallInput = makeInput(largeSize / linearGrowthFactor)
     let largeInput = makeInput(largeSize)
-    var output = try run(largeInput)  // warm-up, not timed
+    let smallerInput = makeInput(largeSize / linearGrowthFactor / linearGrowthFactor)
+    var output = try run(smallerInput)  // warm-up, not timed
+    let firstSmall = try threadCPUSeconds { output = try run(smallInput) }
+    if firstSmall >= cpuBudget {
+        let smaller = try threadCPUSeconds { _ = try run(smallerInput) }
+        if let failure = growthFailure(small: smaller, large: firstSmall) {
+            XCTFail(failure, file: file, line: line)
+            return (smallInput, output)
+        }
+    }
+
     var small = Double.infinity
     var large = Double.infinity
+    var spent = 0.0
 
     for round in 1...5 {
-        small = min(small, try threadCPUSeconds { _ = try run(smallInput) })
-        large = min(large, try threadCPUSeconds { output = try run(largeInput) })
-        if round >= 3, growthFailure(small: small, large: large) == nil { break }
+        let smallTime = try threadCPUSeconds { _ = try run(smallInput) }
+        let largeTime = try threadCPUSeconds { output = try run(largeInput) }
+        small = min(small, smallTime)
+        large = min(large, largeTime)
+        spent += smallTime + largeTime
+        let looksLinear = growthFailure(small: small, large: large) == nil
+        if looksLinear ? round >= 3 : spent >= cpuBudget { break }
     }
 
     if let failure = growthFailure(small: small, large: large) {
