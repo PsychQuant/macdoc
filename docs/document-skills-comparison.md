@@ -4,9 +4,9 @@
 > `skills/docx`、`skills/pptx`、`skills/xlsx`、`skills/pdf` 四個資料夾；upstream 會持續改動，引用的路徑與
 > 行為以這個 commit 為準。macdoc 這一側以 main `34c02f1` 的檔案與規格為準。
 >
-> 方法：只讀原始檔，也沒有複製它的程式碼；除了 §3 註明的一個檢查，沒有執行 upstream 的腳本。讀過的是四份 `SKILL.md`、
+> 方法：只讀原始檔，也沒有複製它的程式碼；只執行過 §9 列出的兩個檢查，沒有執行 upstream 的其他腳本。讀過的是四份 `SKILL.md`、
 > `pdf/FORMS.md` 的大綱、各腳本的檔頭說明，以及 `scripts/office/validators/` 各檢查的名稱與錯誤訊息；
-> 除了 §3 註明的那個檢查，沒有逐行讀實作，也沒有讀 `pdf/REFERENCE.md` 與 XSD 本身。沒有核對的地方在文中寫明，並彙整在 §9。
+> 除了那兩個檢查，沒有逐行讀實作，也沒有讀 `pdf/REFERENCE.md` 與 XSD 本身。沒有核對的地方在文中寫明，並彙整在 §9。
 >
 > 授權：四個資料夾各附 `LICENSE.txt`，內容是 Apache License 2.0；upstream 的 README 也寫這四個 skill
 > 以 Apache 2.0 開放。要引用它的文字或程式時保留授權與出處。macdoc 的實作仍用 Swift，不搬 Python。
@@ -37,7 +37,8 @@
 xlsx 一類只印出「不做 XSD 驗證」就以 0 結束，什麼都沒檢查，所以 #135、#244 沒有現成的驗證可以參考：
 
 - 每個 XML part 格式正確；`mc:Ignorable` 列出的前綴都有宣告。
-- 該唯一的 id 沒有重複（註解、書籤、投影片、母片、版面配置、投影片上的圖形等；docx 裡圖形的 `wp:docPr` id 不檢查）。
+- 該唯一的 id 沒有重複（註解、書籤、投影片、母片、版面配置等）。圖形實際上不會查到：docx 的 `wp:docPr` id
+  不在檢查範圍；投影片上的圖形，它讀的是 `p:sp` 自己的 id 屬性，但 id 寫在 `p:cNvPr`，所以兩個圖形同為 id 5 也會通過（合成檔實跑）。
 - `.rels` 指到的檔案都存在；relationship id 不重複，文件裡引用的 `r:id` 都找得到，型別也對。
 - `[Content_Types].xml` 的宣告：只查八種根元素的 XML part（`sld`、`sldLayout`、`sldMaster`、`presentation`、`document`、
   `workbook`、`worksheet`、`theme`）與非 XML 檔的副檔名。沒登記的 `comments.xml`、`footnotes.xml` 抓不到。
@@ -185,7 +186,7 @@ raw channel 的重播）有沒有可能寫出資料夾條目，**沒有核對**�
 
 ## 9. 沒有讀、沒有驗證的部分
 
-- upstream 的腳本只單獨執行過 `validate_comment_markers` 這一個函式（§3）；「會讓檔案損毀」這類說法是它的主張，macdoc 這邊沒有重現。
+- upstream 的腳本只單獨執行過兩個檢查：`validate_comment_markers`（§3）與 `validate_unique_ids`（§2，書籤、`wp:docPr` 與投影片圖形的 id）；「會讓檔案損毀」這類說法是它的主張，macdoc 這邊沒有重現。
 - 沒有讀 `pptx-swift` 的實作，`ooxml-swift` 只查了 §3 寫明實測的兩點；凡是寫「要核對」「沒有核對」的地方都是問題，不是結論。
 - 沒有讀 XSD 檔與 `pdf/REFERENCE.md`；`pdf/FORMS.md` 只讀了大綱與開頭。
 - 「libxml2 能做 XML Schema 驗證」與「PDFKit 能讀寫表單欄位的值」來自對系統函式庫的一般認識，沒有寫程式試過。
