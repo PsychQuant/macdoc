@@ -12,7 +12,7 @@
 
 ### The unit is an equation number
 
-A candidate is a text line, as PDFKit's line selection gives it, whose last token is a number in parentheses: `(3)`, `(2.14)`, `(A.1)`, `(5a)`. The same rule runs on both PDFs. Reading the numbers from the transcription's TeX instead was rejected: the check would then compare the transcription with itself.
+A candidate is a text line, as PDFKit's line selection gives it, whose last token is a number in parentheses: `(3)`, `(2.14)`, `(A.1)`, `(5a)`. Dot leaders before the parentheses and full-width characters are accepted. Not counted are a number with a part of four digits or more, since a line of prose often ends with a year (`(2020a)`), and one that starts with 0, since table cells often end with a standard error (`(0.12)`); this gives up the formulas of a chapter 0. The same rule runs on both PDFs. Reading the numbers from the transcription's TeX instead was rejected: the check would then compare the transcription with itself.
 
 ### A number that occurs twice is undecided
 
@@ -28,7 +28,7 @@ Numbers whose order differs between the two PDFs are listed as well. The reprodu
 
 ### The image is a full-width strip
 
-Each side is the page's full width, from the bottom of the previous text line that does not overlap the candidate line to the top of the next. Finding the formula's own outline would again be a guess. A strip that is too tall still shows the formula.
+Each side is the page's full width, from the nearest other numbered line above to the nearest below, or to the page's edge. A numbered line that shares no horizontal extent with this one is in another column and does not count. Finding the formula's own outline would again be a guess, and stopping at the next text line would cut a fraction or a matrix, whose rows are lines of their own. A strip that is too tall still shows the formula. A row of the formula itself that ends like a number, as in `… (2)`, does cut it: nothing on the page tells it from a neighbouring formula.
 
 ### Exit code follows the existing compare
 
@@ -36,5 +36,5 @@ Each side is the page's full width, from the bottom of the previous text line th
 
 ## Risks / Trade-offs
 
-- [Unnumbered formulas are not covered] → the report says so in every run.
-- [A scanned original has no text layer] → reported as 無法判定 for the whole document, not as "0 formulas".
+- [Formulas without a number, or with one the rule does not recognise, such as a number on the left, are not covered] → the report says so in every run.
+- [A scanned original has no text layer] → reported as 無法判定 for the whole document, not as "0 formulas". When only some pages have none, the report lists them as not checked and says that a formula reported as extra (or missing) may be on them.
