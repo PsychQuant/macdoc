@@ -15,9 +15,9 @@
 - [x] 3.2 Requirement "Page overflow warning": a test for the Example "tall image after text in one cell". Verified by that test passing.
 - [x] 3.3 Requirement "Source map": an indented block whose code starts with a fence. Failing test first for the Example "indented code that starts with a fence" in packages/md-to-pdf-swift/Tests/MDToPDFTests/SourceMapTests.swift. Verified by that test passing.
 - [x] 3.4 Requirement "Block layout of GFM elements": the new row of the Example "list markers". Failing assertion first in packages/md-to-pdf-swift/Tests/MDToPDFTests/MarkdownStylerTests.swift. Verified by that test passing.
-- [ ] 3.5 Requirement "Image handling": the marker of a list item counts as text on the line of an image. Failing test first: the two list rows of the Example "tall image with text on its line" that hold only the image. Verified by that test passing.
-- [ ] 3.6 Requirement "Block layout of GFM elements": punctuation stays as written. Failing test first for the Example "plain punctuation". Verified by that test passing.
-- [ ] 3.7 Requirement "Image handling": a data destination is named by its start only. Failing test first for the Example "image written into the destination". Verified by that test passing.
+- [x] 3.5 Requirement "Image handling": the marker of a list item counts as text on the line of an image. Failing test first: the two list rows of the Example "tall image with text on its line" that hold only the image. Verified by that test passing.
+- [x] 3.6 Requirement "Block layout of GFM elements": punctuation stays as written. Failing test first for the Example "plain punctuation". Verified by that test passing.
+- [x] 3.7 Requirement "Image handling": a data destination is named by its start only. Failing test first for the Example "image written into the destination". Verified by that test passing.
 
 ## 4. Route and documents
 
@@ -26,4 +26,4 @@
 
 ## 5. Completion check
 
-- [ ] 5.1 Run the package tests in full and the convert route and CLI specification tests of the repository after the last change. Verified by both exiting 0 and by every Example of the two specs appearing in exactly one spec-example marker.
+- [x] 5.1 Run the package tests in full and the convert route and CLI specification tests of the repository after the last change. Verified by both exiting 0 and by every Example of the two specs appearing in exactly one spec-example marker.
