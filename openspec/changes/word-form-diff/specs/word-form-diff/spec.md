@@ -6,7 +6,7 @@ Compare two copies of one Word form filled in by different people and list what 
 
 ### Requirement: Cells are compared by grid position
 
-`macdoc word form diff <a.docx> <b.docx>` SHALL pair tables by document order, counting nested tables, and cells by their rows and columns on the table's grid. For each pair it SHALL report a different text, a run `w:highlight` or `w:shd` that only one copy has, and a different text in a continuation cell of a vertical merge. It SHALL NOT report what both copies have.
+`macdoc word form diff <a.docx> <b.docx>` SHALL number tables by document order, counting nested tables, pair sibling tables in order by their equal cells and layout, and pair cells by their rows and columns on the table's grid. For each pair it SHALL report a different text (list bullets and the state of legacy checkbox and dropdown fields included), a symbol in another font, a run `w:highlight` or `w:shd` that only one copy has, and a different text in a continuation cell of a vertical merge. It SHALL NOT report what both copies have, or text that a tracked change deleted or moved away.
 
 #### Scenario: A box marked by highlighting
 

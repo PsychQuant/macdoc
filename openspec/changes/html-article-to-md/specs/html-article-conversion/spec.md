@@ -6,7 +6,7 @@ Convert the article of an HTML page, without the site around it, to Markdown who
 
 ### Requirement: Only the article is converted
 
-Article conversion SHALL output the contents of one element: from the first of `article`, `main` and `[role=main]` that has an element with text, the element with the most text. Before choosing, it SHALL remove `nav`, `footer` and `aside` elements and elements with the role `navigation`, `contentinfo` or `complementary`, except an `aside` or `footer` whose role begins with `doc-` and a `footer` inside a `blockquote`. Elements with a `doc-` role inside a removed element SHALL stay, unless a `nav` holds them. When no such element has text, it SHALL fail and SHALL NOT output the page.
+Article conversion SHALL output the contents of one element: from the first of `article`, `main` and `[role=main]` that has an element with text, the element with the most text. Before choosing, it SHALL remove `nav`, `footer` and `aside` elements and elements with the role `navigation`, `contentinfo` or `complementary`, except an `aside` or `footer` whose role begins with `doc-` and a `footer` inside a `blockquote`. Elements with the role `doc-footnote`, `doc-endnote`, `doc-endnotes`, `doc-bibliography` or `doc-biblioentry` inside a removed element SHALL stay, unless navigation holds them. When no such element has text, it SHALL fail and SHALL NOT output the page.
 
 #### Scenario: Site furniture is left out
 

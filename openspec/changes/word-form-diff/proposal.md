@@ -10,7 +10,7 @@ When an official blank form is not available, a template has to be made by clear
 ## Non-Goals
 
 - Producing or cleaning a template; the command writes no file.
-- Paragraphs outside tables, text boxes, images, tracked deletions, and run formatting other than highlight and shading.
+- Paragraphs outside tables, text boxes, images, automatic numbers, and run formatting other than highlight and shading.
 - Aligning tables whose rows or columns differ.
 
 ## Capabilities

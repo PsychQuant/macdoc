@@ -59,17 +59,22 @@ final class ArticleMath {
 
     /// 頁面只剩畫面用的公式：MathJax 3、4 的 `mjx-container`、KaTeX 的 `.katex`、
     /// MathJax 2 帶 `data-mathml` 的外框。原始碼在屬性裡就用；找不到就回報，不輸出打散的字元。
-    /// 裡面有 `math` 時傳回 nil，走到那個 `math` 再處理。
-    private func renderDisplayedCopy(_ element: Element) throws -> String? {
+    private func renderDisplayedCopy(_ element: Element) throws -> String {
         if element.hasAttr("data-mathml"), let math = try Self.parseMath(element.attr("data-mathml")) {
             return try renderMathML(math, at: element)
         }
         let descendants = try element.getAllElements().array()
-        if descendants.contains(where: MathMLConverter.isMath) { return nil }
-        if let holder = descendants.first(where: { $0.hasAttr("data-latex") }),
+        // 只轉 `math`；旁邊的畫面可能也帶文字，走進去會重複。
+        if let math = descendants.first(where: MathMLConverter.isMath) { return try renderMathML(math, at: element) }
+        // 子式也帶 data-latex，只有整個公式那一個能用。
+        let root = try descendants.first {
+            try $0 === element || $0.tagName().lowercased() == "mjx-math" || $0.attr("data-mml-node") == "math"
+                ? $0.hasAttr("data-latex") : false
+        }
+        if let holder = root,
            let tex = try? TeXSource.normalize(holder.attr("data-latex")) {
             count += 1
-            let isDisplay = try element.attr("display").lowercased() == "true" || isInsideDisplayWrapper(element)
+            let isDisplay = try isMarkedDisplay(element)
             do {
                 return try wrap(tex, display: isDisplay)
             } catch let error as MathConversionError {
@@ -97,7 +102,7 @@ final class ArticleMath {
 
     private func renderMathML(_ math: Element, at position: Element) throws -> String {
         count += 1
-        let isDisplay = try math.attr("display").lowercased() == "block" || isInsideDisplayWrapper(position)
+        let isDisplay = try isMarkedDisplay(math) || isMarkedDisplay(position)
         do {
             return try wrap(try MathMLConverter.convert(math), display: isDisplay)
         } catch let error as MathConversionError {
@@ -186,8 +191,11 @@ final class ArticleMath {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private func isInsideDisplayWrapper(_ element: Element) -> Bool {
-        element.parents().array().contains { $0.hasClass("katex-display") }
+    /// `math` 的 `display="block"` 與舊寫法 `mode="display"`、`mjx-container` 的 `display="true"`、KaTeX 的外框。
+    private func isMarkedDisplay(_ element: Element) throws -> Bool {
+        if try ["block", "true"].contains(element.attr("display").lowercased())
+            || element.attr("mode").lowercased() == "display" { return true }
+        return element.parents().array().contains { $0.hasClass("katex-display") }
     }
 
     private func report(_ error: MathConversionError, at node: Node) throws {

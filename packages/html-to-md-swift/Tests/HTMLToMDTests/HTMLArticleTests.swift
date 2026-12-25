@@ -197,6 +197,24 @@ final class HTMLArticleTests: XCTestCase {
         XCTAssertEqual(result.unconvertedMath.map(\.reason), Array(repeating: "頁面只有公式的畫面，沒有原始碼", count: 2))
     }
 
+    func testRenderedCopyBesideItsMathIsNotOutput() throws {
+        XCTAssertEqual(try markdown("""
+        <p><mjx-container display="true"><mjx-math><mjx-utext>速度</mjx-utext></mjx-math>\
+        <mjx-assistive-mml><math><mtext>速度</mtext></math></mjx-assistive-mml></mjx-container></p>
+        """), "$$\\text{速度}$$")
+        // 子式的 data-latex 不是整個公式。
+        let result = try article("""
+        <article><p>A <mjx-container><mjx-math><mjx-mi data-latex="x"></mjx-mi><mjx-mi data-latex="y"></mjx-mi>\
+        </mjx-math></mjx-container></p></article>
+        """)
+        XCTAssertEqual(result.markdown, "A `[math]`\n\n")
+        XCTAssertEqual(result.unconvertedMath.count, 1)
+    }
+
+    func testOldDisplayAttribute() throws {
+        XCTAssertEqual(try markdown("<p>So <math mode=\"display\"><mi>x</mi></math> ok</p>"), "So\n\n$$x$$\n\nok")
+    }
+
     func testHeadingOfAFormulaInLooseText() throws {
         XCTAssertEqual(
             try article("<article><h2>A</h2><section><h2>B</h2>\\[\\text{$n$}\\]<h2>C</h2></section></article>")
@@ -209,6 +227,8 @@ final class HTMLArticleTests: XCTestCase {
             try markdown("<p>Text</p><footer><p>Share</p><section role=\"doc-endnotes\"><p>Note 1</p></section></footer>"),
             "Text\n\nNote 1"
         )
+        XCTAssertEqual(try markdown("<nav><ol role=\"doc-toc\"><li>Intro</li></ol></nav><p>Text</p>"), "Text")
+        XCTAssertEqual(try markdown("<p>Text</p><aside>See <a role=\"doc-noteref\" href=\"#1\">1</a></aside>"), "Text")
     }
 
     func testUnusableDelimitedTeXIsReported() throws {

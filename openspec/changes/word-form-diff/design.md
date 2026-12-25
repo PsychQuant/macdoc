@@ -14,13 +14,13 @@
 
 `FormComparison.compare` returns structured differences and knows nothing of the command. Category names, columns and notes live in MacDocCLI, following the rule on format libraries and access surfaces.
 
-### Pairing by table order and grid position, or not at all
+### Pairing by equal cells, layout and order
 
-Tables pair by document order, nested tables included, as in `classify --grid`. If the row count, the column count or the merge layout differs, or a grid cannot be read, the table is reported once and its cells are not compared. An unreadable grid is reported even when both copies have it, because its cells were not checked.
+Tables are numbered by document order, nested tables included, as in `classify --grid`. Sibling tables pair by their equal cell texts, then by the same layout, always in order; one extra table therefore does not shift the ones after it. Nested tables pair within their paired cell. A table without a counterpart is reported. If the row count, the column count or the merge layout differs, or a grid cannot be read, the table is reported once and its cells are not compared. An unreadable grid is reported even when both copies have it, because its cells were not checked.
 
 ### What both copies have is the form
 
-A highlight, a shading or hidden text present in both copies is not listed. Highlight and shading are compared as stretches of text, so run splits do not matter. While the cell's text is equal, their position counts too: the same mark on a different box is a difference. Once the text differs, positions have shifted and only value and text are compared.
+A highlight, a shading or hidden text present in both copies is not listed. Highlight and shading are compared as stretches of text, so run splits do not matter. While the cell's text is equal, their position counts too: the same mark on a different box is a difference. When the text differs, the two texts are aligned first, so a mark on another box is still found.
 
 ### A difference is not a failure
 

@@ -1,6 +1,6 @@
 ## 1. Library (ooxml-swift)
 
-- [x] 1.1 Cells are compared by grid position, tables that do not line up are reported once, and author properties are compared: `FormComparison` and `TableGrid.continuations` (pairing by table order and grid position, or not at all; what both copies have is the form). Verify: `MacdocIssue333FormComparisonTests`.
+- [x] 1.1 Cells are compared by grid position, tables that do not line up are reported once, and author properties are compared: `FormComparison` and `TableGrid.continuations` (pairing by equal cells, layout and order; what both copies have is the form). Verify: `MacdocIssue333FormComparisonTests`.
 - [ ] 1.2 Release ooxml-swift with `FormComparison`. Needs the maintainer's go-ahead.
 
 ## 2. Command line

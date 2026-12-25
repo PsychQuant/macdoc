@@ -40,7 +40,9 @@ enum ArticleExtractor {
     /// 傳回的元素仍在 `document` 裡；導覽、頁尾、側欄與重複的公式畫面已從 `document` 移除。
     static func extract(from document: Document) throws -> Element {
         for element in try document.select(boilerplateSelector).array() where try !isContent(element) {
-            let notes = try outermostNotes(in: element)
+            let isNavigation = try element.tagName().lowercased() == "nav"
+                || element.attr("role").lowercased() == "navigation"
+            let notes = isNavigation ? [] : try outermostNotes(in: element)
             if notes.isEmpty {
                 try element.remove()
             } else {
@@ -69,19 +71,19 @@ enum ArticleExtractor {
     private static func isContent(_ element: Element) throws -> Bool {
         let tag = element.tagName().lowercased()
         guard tag == "aside" || tag == "footer" else { return false }
-        if try isNote(element) { return true }
+        if try element.attr("role").lowercased().hasPrefix("doc-") { return true }
         return tag == "footer" && element.parents().array().contains { $0.tagName().lowercased() == "blockquote" }
     }
 
-    private static func isNote(_ element: Element) throws -> Bool {
-        try element.attr("role").lowercased().hasPrefix("doc-")
-    }
+    /// 只收註腳與書目本身；`doc-noteref` 這類是指向註腳的連結。
+    private static let noteRoles: Set<String> = [
+        "doc-footnote", "doc-endnote", "doc-endnotes", "doc-bibliography", "doc-biblioentry",
+    ]
 
     private static func outermostNotes(in element: Element) throws -> [Element] {
         try element.children().array().flatMap { child in
-            // 目錄與頁碼表也是 doc-*，但屬於導覽。
             if child.tagName().lowercased() == "nav" { return [Element]() }
-            return try isNote(child) ? [child] : try outermostNotes(in: child)
+            return try noteRoles.contains(child.attr("role").lowercased()) ? [child] : try outermostNotes(in: child)
         }
     }
 

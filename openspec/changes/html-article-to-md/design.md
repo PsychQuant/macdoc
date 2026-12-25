@@ -12,7 +12,7 @@
 
 ### The article is found by generic rules, and not finding it is an error
 
-`article`, then `main`, then `[role=main]`; the first kind with any text decides, and within it the element with the most text wins (the outer one on a tie). `nav`, `footer`, `aside` and the roles `navigation`, `contentinfo`, `complementary` are removed first, so a menu inside `main` does not count as text. Things that look like page furniture but are content stay: elements with a `doc-*` role (notes), also when a plain `footer` or `aside` holds them, and a `footer` inside a `blockquote` (its source). Falling back to the whole page was rejected because the caller could not tell the two outcomes apart.
+`article`, then `main`, then `[role=main]`; the first kind with any text decides, and within it the element with the most text wins (the outer one on a tie). `nav`, `footer`, `aside` and the roles `navigation`, `contentinfo`, `complementary` are removed first, so a menu inside `main` does not count as text. Things that look like page furniture but are content stay: an `aside` or `footer` with a `doc-*` role, notes and bibliographies (`doc-footnote`, `doc-endnote`, `doc-endnotes`, `doc-bibliography`, `doc-biblioentry`) that a plain `footer` or `aside` holds, and a `footer` inside a `blockquote` (its source). Falling back to the whole page was rejected because the caller could not tell the two outcomes apart.
 
 Known limit: when `main` holds the real text and an `article` is only a teaser card, the card is chosen. Telling them apart needs a size threshold or a publisher rule, and both were left out.
 
