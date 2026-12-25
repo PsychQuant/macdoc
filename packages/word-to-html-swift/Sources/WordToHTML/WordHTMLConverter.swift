@@ -48,17 +48,17 @@ public struct WordHTMLConverter: DocumentConverter {
 
         try emitDocumentStart(title: title, output: &output)
 
-        let children = document.body.children
+        let blocks = document.body.children.blocks(showing: .accepted)
         var index = 0
-        while index < children.count {
-            switch children[index] {
+        while index < blocks.count {
+            switch blocks[index].child {
             case .paragraph(let paragraph):
                 if paragraph.properties.numbering != nil {
-                    let (items, nextIndex) = collectListItems(children: children, startIndex: index, context: &context)
+                    let (items, nextIndex) = collectListItems(blocks: blocks, startIndex: index, context: &context)
                     try emitListBlock(items, output: &output)
                     index = nextIndex
                 } else {
-                    try emitParagraph(paragraph, context: &context, output: &output)
+                    try emitParagraph(paragraph, in: blocks[index], context: &context, output: &output)
                     index += 1
                 }
             case .table(let table):
@@ -128,25 +128,23 @@ public struct WordHTMLConverter: DocumentConverter {
 
     private func emitParagraph<W: StreamingOutput>(
         _ paragraph: Paragraph,
+        in block: BodyBlock,
         context: inout ConversionContext,
         output: inout W
     ) throws {
-        if paragraph.hasPageBreak || paragraph.properties.pageBreakBefore {
+        if (block.joined + [paragraph]).contains(where: \.hasPageBreak) || paragraph.properties.pageBreakBefore {
             try output.writeLine("    <hr />")
-            if paragraph.runs.isEmpty && paragraph.hyperlinks.isEmpty {
-                return
-            }
         }
 
         if let styleName = paragraph.properties.style,
            isCodeStyle(styleName, styles: context.styles) {
-            let plain = escapeHTML(collectPlainText(paragraph))
+            let plain = escapeHTML(plainText(of: visibleFragments(of: block)))
             guard !plain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
             try output.writeLine("    <pre><code>\(plain)</code></pre>")
             return
         }
 
-        let html = renderParagraphContent(paragraph, context: &context)
+        let html = renderContent(of: block, context: &context)
         guard !isHTMLContentEmpty(html) else { return }
 
         if let styleName = paragraph.properties.style,
@@ -205,8 +203,8 @@ public struct WordHTMLConverter: DocumentConverter {
         _ cell: TableCell,
         context: inout ConversionContext
     ) -> String {
-        let joined = cell.paragraphs
-            .map { renderParagraphContent($0, context: &context) }
+        let joined = cell.paragraphs.map(BodyChild.paragraph).blocks(showing: .accepted)
+            .map { renderContent(of: $0, context: &context) }
             .filter { !isHTMLContentEmpty($0) }
             .joined(separator: "<br />")
         return joined.isEmpty ? "&nbsp;" : joined
@@ -215,15 +213,15 @@ public struct WordHTMLConverter: DocumentConverter {
     // MARK: - Lists
 
     private func collectListItems(
-        children: [BodyChild],
+        blocks: [BodyBlock],
         startIndex: Int,
         context: inout ConversionContext
     ) -> ([FlatListItem], Int) {
         var items: [FlatListItem] = []
         var index = startIndex
 
-        while index < children.count {
-            guard case .paragraph(let paragraph) = children[index],
+        while index < blocks.count {
+            guard let paragraph = blocks[index].paragraph,
                   let numInfo = paragraph.properties.numbering else {
                 break
             }
@@ -234,7 +232,7 @@ public struct WordHTMLConverter: DocumentConverter {
                 numbering: context.numbering
             ) ? .unordered : .ordered
 
-            let html = renderParagraphContent(paragraph, context: &context)
+            let html = renderContent(of: blocks[index], context: &context)
             items.append(
                 FlatListItem(
                     kind: kind,
@@ -298,77 +296,137 @@ public struct WordHTMLConverter: DocumentConverter {
 
     // MARK: - Inlines
 
-    private func renderParagraphContent(
-        _ paragraph: Paragraph,
+    private func renderContent(of block: BodyBlock, context: inout ConversionContext) -> String {
+        render(visibleFragments(of: block), context: &context)
+    }
+
+    /// The block's content with all revisions accepted, in the order of the
+    /// Word file (macdoc#239, #360, #367).
+    ///
+    /// Left out: field codes, comment marks, and page or column breaks at
+    /// either end, which separate nothing inside the paragraph.
+    private func visibleFragments(of block: BodyBlock) -> [InlineFragment] {
+        let fragments = block.inlineFragments().filter { fragment in
+            if case .reference(.comment, _) = fragment.content { return false }
+            return !fragment.isFieldCode
+        }
+        func isPageOrColumnBreak(_ fragment: InlineFragment) -> Bool {
+            fragment.content == .lineBreak(.page) || fragment.content == .lineBreak(.column)
+        }
+        let start = fragments.firstIndex { !isPageOrColumnBreak($0) } ?? fragments.endIndex
+        let end = fragments.lastIndex { !isPageOrColumnBreak($0) }.map { $0 + 1 } ?? start
+        return Array(fragments[start..<end])
+    }
+
+    /// Renders `fragments`; those in one link or ruby element are rendered
+    /// together. `open` holds the indexes of the containers already written.
+    private func render(
+        _ fragments: [InlineFragment],
+        inside open: Set<Int> = [],
+        isLinkLabel: Bool = false,
         context: inout ConversionContext
     ) -> String {
-        var result = ""
-
-        for piece in inlinePieces(of: paragraph) {
-            switch piece {
-            case .run(let run): result += renderRun(run, context: &context)
-            case .hyperlink(let hyperlink): result += renderHyperlink(hyperlink, context: context)
+        func container(of fragment: InlineFragment) -> InlineContainer? {
+            fragment.containers.first { container in
+                guard !open.contains(container.index) else { return false }
+                switch container.kind {
+                case .hyperlink, .ruby: return true
+                case .field, .contentControl: return false
+                }
             }
         }
 
-        for footnoteId in paragraph.footnoteIds {
-            context.registerFootnote(id: footnoteId)
-            let id = escapeAttribute("fn-\(footnoteId)")
-            let refId = escapeAttribute("fnref-\(footnoteId)")
-            result += "<sup class=\"footnote-ref\"><a id=\"\(refId)\" href=\"#\(id)\">\(footnoteId)</a></sup>"
+        var result = ""
+        var index = 0
+        while index < fragments.count {
+            guard let container = container(of: fragments[index]) else {
+                result += renderFragment(fragments[index], isLinkLabel: isLinkLabel, context: &context)
+                index += 1
+                continue
+            }
+            let end = fragments[index...].firstIndex { fragment in
+                !fragment.containers.contains { $0.index == container.index }
+            } ?? fragments.count
+            let isLink: Bool
+            if case .hyperlink = container.kind { isLink = true } else { isLink = false }
+            let content = render(
+                Array(fragments[index..<end]), inside: open.union([container.index]),
+                isLinkLabel: isLinkLabel || isLink, context: &context)
+            switch container.kind {
+            case .hyperlink(let relationshipId, let anchor, let url, _):
+                result += renderHyperlink(
+                    content, relationshipId: relationshipId, anchor: anchor, url: url, context: context)
+            case .ruby(let annotation):
+                result += "<ruby>\(content)<rt>\(escapeHTML(annotation))</rt></ruby>"
+            case .field, .contentControl:
+                result += content
+            }
+            index = end
         }
-
-        for endnoteId in paragraph.endnoteIds {
-            let mappedId = "en\(endnoteId)"
-            context.registerEndnote(id: endnoteId, mappedId: mappedId)
-            let id = escapeAttribute("fn-\(mappedId)")
-            let refId = escapeAttribute("fnref-\(mappedId)")
-            result += "<sup class=\"footnote-ref\"><a id=\"\(refId)\" href=\"#\(id)\">\(escapeHTML(mappedId))</a></sup>"
-        }
-
         return result
     }
 
-    private enum InlinePiece {
-        case run(Run)
-        case hyperlink(Hyperlink)
-    }
-
-    /// The paragraph's runs and links in the order of the Word file (macdoc#360).
-    ///
-    /// `DocxReader` numbers both from 1 in `position`. Those without a number,
-    /// in a document built in code, follow in the order `DocxWriter` writes
-    /// them: runs, then links.
-    private func inlinePieces(of paragraph: Paragraph) -> [InlinePiece] {
-        let pieces: [(position: Int?, piece: InlinePiece)] =
-            paragraph.runs.map { ($0.position, .run($0)) }
-            + paragraph.hyperlinks.map { ($0.position, .hyperlink($0)) }
-        func order(_ position: Int?) -> Int {
-            guard let position, position > 0 else { return Int.max }
-            return position
-        }
-        return pieces.enumerated()
-            .sorted { (order($0.element.position), $0.offset) < (order($1.element.position), $1.offset) }
-            .map(\.element.piece)
-    }
-
-    private func renderRun(
-        _ run: Run,
+    private func renderFragment(
+        _ fragment: InlineFragment,
+        isLinkLabel: Bool,
         context: inout ConversionContext
     ) -> String {
-        if let drawing = run.drawing {
+        // Links are written without run formatting: Word stores the usual look
+        // of a link, blue and underlined, as formatting.
+        let properties = isLinkLabel ? RunProperties() : fragment.formatting ?? RunProperties()
+        switch fragment.content {
+        case .text(let text):
+            return renderText(text, properties, options: context.options)
+        case .symbol(_, let code):
+            return symbol(code).map { renderText($0, properties, options: context.options) } ?? ""
+        case .lineBreak:
+            return "<br />"
+        case .tab:
+            return " "
+        case .drawing(let drawing):
             return renderDrawing(drawing, context: &context)
+        case .formula(let xml, let isDisplay):
+            return renderFormula(xml, isDisplay: isDisplay)
+        case .reference(.footnote, let id?):
+            context.registerFootnote(id: id)
+            return noteReference("\(id)", isLinkLabel: isLinkLabel)
+        case .reference(.endnote, let id?):
+            context.registerEndnote(id: id, mappedId: "en\(id)")
+            return noteReference("en\(id)", isLinkLabel: isLinkLabel)
+        case .reference, .fieldCode, .unsupported:
+            return ""
         }
+    }
 
-        guard !run.text.isEmpty else { return "" }
+    private func noteReference(_ id: String, isLinkLabel: Bool) -> String {
+        // A link cannot hold another link; the way back from the note still works.
+        guard !isLinkLabel else { return "<sup class=\"footnote-ref\" id=\"fnref-\(id)\">\(id)</sup>" }
+        return "<sup class=\"footnote-ref\"><a id=\"fnref-\(id)\" href=\"#fn-\(id)\">\(id)</a></sup>"
+    }
 
-        var text = escapeHTML(run.text)
-        let props = run.properties
+    /// Codes in the private use area, e.g. Wingdings, mean nothing without
+    /// their font and are left out.
+    private func symbol(_ code: String?) -> String? {
+        guard let value = code.flatMap({ UInt32($0, radix: 16) }), value >= 0x20,
+              !(0xE000...0xF8FF).contains(value), let scalar = Unicode.Scalar(value) else { return nil }
+        return String(Character(scalar))
+    }
 
-        if let semantic = run.semantic,
-           case .formula = semantic.type {
-            return "<span class=\"formula\">\(text)</span>"
-        }
+    private func renderFormula(_ xml: String, isDisplay: Bool) -> String {
+        OMMLToMathML.formulas(in: xml).map { formula in
+            switch formula {
+            case .mathML(""):
+                return ""
+            case .mathML(let content):
+                return "<math\(isDisplay ? " display=\"block\"" : "")>\(content)</math>"
+            case .unsupported(let text):
+                return "<span class=\"formula\">【公式無法轉成 MathML：\(escapeHTML(text))】</span>"
+            }
+        }.joined()
+    }
+
+    private func renderText(_ string: String, _ props: RunProperties, options: ConversionOptions) -> String {
+        var text = escapeHTML(string)
 
         if props.bold && props.italic {
             text = "<strong><em>\(text)</em></strong>"
@@ -395,33 +453,26 @@ public struct WordHTMLConverter: DocumentConverter {
             text = "<mark>\(text)</mark>"
         }
 
-        return text.replacingOccurrences(of: "\n", with: context.options.hardLineBreaks ? "<br />" : "\n")
+        return text.replacingOccurrences(of: "\n", with: options.hardLineBreaks ? "<br />" : "\n")
     }
 
     private func renderHyperlink(
-        _ hyperlink: Hyperlink,
+        _ label: String,
+        relationshipId: String?,
+        anchor: String?,
+        url: String?,
         context: ConversionContext
     ) -> String {
-        let label = escapeHTML(hyperlink.text)
-
-        switch hyperlink.type {
-        case .external:
-            if let url = hyperlink.url, !url.isEmpty {
-                return "<a href=\"\(escapeAttribute(url))\">\(label.isEmpty ? escapeHTML(url) : label)</a>"
-            }
-            if let relationshipId = hyperlink.relationshipId,
-               let reference = context.document.hyperlinkReferences.first(where: { $0.relationshipId == relationshipId }) {
-                let url = reference.url
-                return "<a href=\"\(escapeAttribute(url))\">\(label.isEmpty ? escapeHTML(url) : label)</a>"
-            }
-            return label
-
-        case .internal:
-            if let anchor = hyperlink.anchor, !anchor.isEmpty {
-                return "<a href=\"#\(escapeAttribute(anchor))\">\(label)</a>"
-            }
-            return label
+        let target: String?
+        if let url, !url.isEmpty {
+            target = url
+        } else if let relationshipId {
+            target = context.document.hyperlinkReferences.first { $0.relationshipId == relationshipId }?.url
+        } else {
+            target = anchor.flatMap { $0.isEmpty ? nil : "#\($0)" }
         }
+        guard let target else { return label }
+        return "<a href=\"\(escapeAttribute(target))\">\(label.isEmpty ? escapeHTML(target) : label)</a>"
     }
 
     private func renderDrawing(
@@ -465,7 +516,7 @@ public struct WordHTMLConverter: DocumentConverter {
 
         for id in context.referencedFootnoteIds.sorted() {
             if let footnote = context.document.footnotes.footnotes.first(where: { $0.id == id }) {
-                let escapedText = escapeHTML(footnote.text)
+                let escapedText = escapeHTML(noteText(footnote.paragraphs, fallback: footnote.text))
                 let liId = escapeAttribute("fn-\(id)")
                 let refId = escapeAttribute("fnref-\(id)")
                 try output.writeLine("        <li id=\"\(liId)\"><p>\(escapedText) <a class=\"footnote-backref\" href=\"#\(refId)\">↩</a></p></li>")
@@ -474,7 +525,7 @@ public struct WordHTMLConverter: DocumentConverter {
 
         for (id, mappedId) in context.endnoteIdMapping.sorted(by: { $0.key < $1.key }) {
             if let endnote = context.document.endnotes.endnotes.first(where: { $0.id == id }) {
-                let escapedText = escapeHTML(endnote.text)
+                let escapedText = escapeHTML(noteText(endnote.paragraphs, fallback: endnote.text))
                 let liId = escapeAttribute("fn-\(mappedId)")
                 let refId = escapeAttribute("fnref-\(mappedId)")
                 try output.writeLine("        <li id=\"\(liId)\"><p>\(escapedText) <a class=\"footnote-backref\" href=\"#\(refId)\">↩</a></p></li>")
@@ -497,13 +548,26 @@ public struct WordHTMLConverter: DocumentConverter {
         return "Document"
     }
 
-    private func collectPlainText(_ paragraph: Paragraph) -> String {
-        inlinePieces(of: paragraph).map { piece in
-            switch piece {
-            case .run(let run): return run.text
-            case .hyperlink(let hyperlink): return hyperlink.text
+    private func plainText(of fragments: [InlineFragment]) -> String {
+        fragments.map { fragment in
+            switch fragment.content {
+            case .text(let text): return text
+            case .symbol(_, let code): return symbol(code) ?? ""
+            case .lineBreak: return "\n"
+            case .tab: return "\t"
+            case .formula(let xml, _): return OMMLToMathML.visibleText(in: xml)
+            case .drawing, .reference, .fieldCode, .unsupported: return ""
             }
         }.joined()
+    }
+
+    /// `Footnote.text` is joined when the file is read and includes deleted text.
+    private func noteText(_ paragraphs: [Paragraph], fallback: String) -> String {
+        guard !paragraphs.isEmpty else { return fallback }
+        return paragraphs.map(BodyChild.paragraph).blocks(showing: .accepted)
+            .map { plainText(of: visibleFragments(of: $0)) }
+            .joined(separator: " ")
+            .trimmingCharacters(in: .whitespaces)
     }
 
     private func isHTMLContentEmpty(_ html: String) -> Bool {
