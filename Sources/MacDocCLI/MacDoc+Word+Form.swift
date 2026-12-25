@@ -64,7 +64,7 @@ extension MacDoc.Word.Form {
         var input: String
 
         @Flag(name: .customLong("grid"),
-              help: "在類型與文字之間多印一欄：段落所在儲存格在表格格線上的位置（t<表格>:r<列>c<欄>，合併儲存格寫範圍），供 apply --table-defaults 點名欄列；不在儲存格裡的段落印 -，格線無法判讀的表格印 t<表格>:?")
+              help: "在類型與文字之間多印一欄：段落所在儲存格在表格格線上的位置（t<表格>:r<列>c<欄>，合併儲存格寫範圍），供 apply --table-defaults 點名欄列；不在儲存格裡的段落印 -，讀不出位置的段落印 t<表格>:?（整張表的格線讀不出，或只有那個儲存格不在格線上）")
         var grid = false
 
         func run() throws {

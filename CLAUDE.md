@@ -101,7 +101,7 @@ macdoc CLI ──→ pdf-form-fill-swift ──→ pdf-visual-diff-swift (form o
 pdf-to-latex-swift ──→ pdf-visual-diff-swift (page geometry in compare)
 macdoc CLI ──→ bib-apa-to-html-swift ──→ bib-apa-swift ──→ biblatex-apa-swift
 macdoc CLI ──→ bib-apa-to-md-swift  ──→ bib-apa-swift ──→ biblatex-apa-swift
-macdoc CLI ──→ word-builder-swift ──→ ooxml-swift (fluent Swift API for .docx, 1:1 mirror of docx.js)
+macdoc CLI ──→ word-builder-swift ──→ ooxml-swift (lens-model authoring API for .docx: `LensDocument` + edits, wraps OOXMLSwift.WordDocument; no longer a docx.js mirror since 1.0.0)
 macdoc CLI ──→ ooxml-swift's DocxForm product (string-level form normalization for `word form`, ZIPFoundation only — does not use OOXMLSwift; ooxml-swift 3.21.0+, moved out of this repo in #274)
 
 che-pdf-mcp
