@@ -481,7 +481,7 @@ swift build
 - `Sources/PDFToLaTeXCore/Consolidator.swift` - consolidation orchestrator
 
 ### md-to-pdf-swift
-- `Sources/PagedLayout/` - 分頁排版引擎，不認得 Markdown：`PagedLayout` protocol（頁數、字元 ↔ 頁面位置、畫某一頁）、`TextKit1PagedLayout`（TextKit 1 排版，每頁一個 text container；CoreText 逐行繪字，PDF 文字層才不會把漢字存成康熙部首相容字）、`PDFWriter`（每頁一個 PDF 頁，連結寫成 annotation）
+- `Sources/PagedLayout/` - 分頁排版引擎，不認得 Markdown：`PagedLayout` protocol（頁數、字元 ↔ 頁面位置、畫某一頁）、`TextKit1PagedLayout`（TextKit 1 決定斷行、行框與分頁，每頁一個 text container）、`LineBuilder`／`LaidOutLine`（每一段一個 CTTypesetter，每一行從它取出一條 CTLine；繪字、字元位置、點選查詢、底色、刪除線與連結範圍都用這一條，不要另外算位置。CoreText 繪字，PDF 文字層才不會把漢字存成康熙部首相容字）、`PDFWriter`（每頁一個 PDF 頁，連結寫成 annotation）
 - `Sources/MDToPDF/` - `MarkdownStyler`（GFM → 帶樣式的文字 + `SourceMap`：字元 ↔ 原始檔行與 UTF-8 欄）、`Theme`、`MarkdownPDFConverter`（唯一的接合點：樣式 → 排版 → PDF，回傳資料與警告，自己不印任何東西）
 - 規格在 `openspec/specs/paged-layout/` 與 `openspec/specs/md-to-pdf-conversion/`；量測數字在 `docs/md-to-pdf-benchmark.md`
 - 字型一律經 descriptor 解析（家族名稱放 family 屬性）。把家族名稱傳給 `NSFont(name:size:)` 時，程序裡第一次呼叫會拿到系統介面用的字型檔，同一份文件會混用兩個字型檔
