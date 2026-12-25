@@ -72,7 +72,7 @@ upstream 自己寫明「通過不代表檔案有效」：有些 PowerPoint 會�
 | upstream 的檢查 | 內容 | macdoc 的對應 | 建議 |
 |---|---|---|---|
 | `validate_whitespace_preservation` | `w:t` 有頭尾空白而沒有 `xml:space="preserve"` | DSL 輸出缺這個屬性、字會黏在一起，是 PsychQuant/ooxml-swift#259（#336 的 C6） | 修好之後把這條寫成寫出端的不變量並加測試；讀回時照 Word 的規則去掉頭尾空白（#337 的驗證步驟已這樣寫） |
-| `validate_id_constraints` | `w14:paraId` 必須小於 `0x80000000`；`durableId` 也有上限 | `ooxml-script-transcode` 規格已要求**自動產生**的 paraId 落在 `0x00000000` 與 `0x80000000` 之間（不含兩端） | **手寫的 paraId 沒有這條**：PR #341 的 `mdocx-author` skill 只寫「8 位十六進位」。補一句「第一位只能是 0–7，且不能是 `00000000`」（上限來自 upstream 的檢查，下限比照 macdoc 規格對自動產生值的要求）；`word render` 遇到超出範圍的手寫 paraId 應該拒絕或警告（#337、#327） |
+| `validate_id_constraints` | `w14:paraId` 必須小於 `0x80000000`；`durableId` 也有上限 | `ooxml-script-transcode` 規格已要求**自動產生**的 paraId 落在 `0x00000000` 與 `0x80000000` 之間（不含兩端） | **手寫的 paraId 工具不檢查**：`mdocx-author` skill（PR #341）已寫明範圍 `00000001` 到 `7FFFFFFF`；`word render` 遇到超出範圍的手寫 paraId 應該拒絕或警告（#337、#327） |
 | `validate_style_ids` | `styles.xml` 裡同一個 style id 定義兩次時，Word 只用最後一個，不會警告 | 沒有對應的檢查 | 手寫腳本定義樣式（#324、#338 的範圍）時會遇到，列入那兩張的測試 |
 | `validate_comment_markers` | `commentRangeStart`／`End`／`commentReference` 與 `comments.xml` 的條目互相對得上 | `word form apply` 刪除時會留下沒有引用的註解條目，或只剩引用（#262） | #262 決定做法時，「對得上」的定義可以直接用這一條 |
 | `validate_deletions`／`validate_insertions` | `w:del` 裡必須用 `w:delText`（與 `w:delInstrText`），`w:ins` 裡不該有不在 `w:del` 內的 `w:delText` | `docx-revision-parsing` 規格管讀取；PR #243 的腳本寫修訂 | PR #243 合併後就有：腳本在刪除的 run 寫 `w:delText`，測試依修訂種類檢查標籤 |
@@ -194,7 +194,7 @@ raw channel 的重播）有沒有可能寫出資料夾條目，**沒有核對**�
 
 | 動作 | 對象 |
 |---|---|
-| `mdocx-author` skill 補上手寫 `paraId` 的範圍（第一位 0–7、不能全為 0） | #337（PR #341） |
+| `mdocx-author` skill 寫明手寫 `paraId` 的範圍（PR #341 已寫） | #337 |
 | `xml:space="preserve"` 寫成寫出端的不變量並加測試 | PsychQuant/ooxml-swift#259（#336 的 C6） |
 | 註解的四個檔案一起處理；「對得上」的定義 | #262 |
 | 段落標記刪除時把段落併起來，並當成 `--revisions final` 的測試 | #239 |
