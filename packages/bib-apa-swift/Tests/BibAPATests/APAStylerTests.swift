@@ -434,6 +434,9 @@ final class APAStylerTests: XCTestCase {
         XCTAssertEqual(decodeLaTeX("Belief in ``effort does not help''"), "Belief in \u{201C}effort does not help\u{201D}")
         XCTAssertEqual(decodeLaTeX("children's"), "children's", "a single quote is left as written")
         XCTAssertEqual(decodeLaTeX("Cram\\'{e}r ``x''"), "Cramér \u{201C}x\u{201D}", "accents and ligatures in one string")
+        XCTAssertEqual(decodeLaTeX("``Big'' $f''(x)$ and ``small''"), "\u{201C}Big\u{201D} $f''(x)$ and \u{201C}small\u{201D}",
+                       "two primes in math are not a quote")
+        XCTAssertEqual(decodeLaTeX("a $5 ``deal''"), "a $5 \u{201C}deal\u{201D}", "a lone dollar sign opens no math")
 
         let entry = makeEntry(type: "ARTICLE", fields: [
             "AUTHOR": "Doe, Jane", "TITLE": "Belief in ``Effort Does Not Help''",

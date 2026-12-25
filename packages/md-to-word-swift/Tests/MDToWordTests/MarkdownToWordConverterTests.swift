@@ -88,6 +88,7 @@ final class MarkdownToWordConverterTests: XCTestCase {
         let label = try verticallyAligned("[R<sup>2</sup> value](#fit)")
         XCTAssertEqual(label.superscript, ["2"])
         XCTAssertEqual(label.plain, ["R", " value"])
+        XCTAssertEqual(try verticallyAligned("[R<sup>2</sup>]()").superscript, ["2"], "a link without a destination")
         XCTAssertEqual(try verticallyAligned("[**H<sub>2</sub>O**](https://example.com)").subscript, ["2"])
     }
 

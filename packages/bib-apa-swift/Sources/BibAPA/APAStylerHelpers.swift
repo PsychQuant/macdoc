@@ -263,11 +263,17 @@ func decodeLaTeX(_ text: String, literal: LiteralBraces, protectUnknown: Bool) -
     let chars = Array(text)
     var out = ""
     var i = 0
+    // `$…$`: two primes in math are a second derivative, not a closing quote.
+    // A lone `$` opens nothing. (`\$` never gets here: escapes take two characters.)
+    var inMath = false
     while i < chars.count {
+        if chars[i] == "$" { inMath = !inMath && chars[(i + 1)...].contains("$") }
         // TeX quote ligatures: ``…'' prints as “…”, as biblatex renders it (macdoc#248).
         // A single ` or ' is left as written.
-        if i + 1 < chars.count, chars[i] == "`", chars[i + 1] == "`" { out.append("\u{201C}"); i += 2; continue }
-        if i + 1 < chars.count, chars[i] == "'", chars[i + 1] == "'" { out.append("\u{201D}"); i += 2; continue }
+        if !inMath, i + 1 < chars.count {
+            if chars[i] == "`", chars[i + 1] == "`" { out.append("\u{201C}"); i += 2; continue }
+            if chars[i] == "'", chars[i + 1] == "'" { out.append("\u{201D}"); i += 2; continue }
+        }
         guard chars[i] == "\\", i + 1 < chars.count else { out.append(chars[i]); i += 1; continue }
         let cmd = chars[i + 1]
         if let escaped = latexEscapes[cmd] { out += escaped; i += 2; continue }
