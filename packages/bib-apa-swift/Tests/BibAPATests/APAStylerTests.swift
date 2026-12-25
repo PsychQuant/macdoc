@@ -437,6 +437,19 @@ final class APAStylerTests: XCTestCase {
         XCTAssertEqual(decodeLaTeX("``Big'' $f''(x)$ and ``small''"), "\u{201C}Big\u{201D} $f''(x)$ and \u{201C}small\u{201D}",
                        "two primes in math are not a quote")
         XCTAssertEqual(decodeLaTeX("a $5 ``deal''"), "a $5 \u{201C}deal\u{201D}", "a lone dollar sign opens no math")
+        XCTAssertEqual(decodeLaTeX("a $5 ``deal'' for \\$6 ``x''"), "a $5 \u{201C}deal\u{201D} for $6 \u{201C}x\u{201D}",
+                       "an escaped dollar sign closes no math")
+        XCTAssertEqual(decodeLaTeX("$$f''(x)$$"), "$$f''(x)$$", "`$$` is one delimiter")
+        XCTAssertEqual(decodeLaTeX("``A'' $$f''$$ ``B''"), "\u{201C}A\u{201D} $$f''$$ \u{201C}B\u{201D}")
+        XCTAssertEqual(decodeLaTeX("a $$ ``x''"), "a $$ \u{201C}x\u{201D}", "a lone `$$` opens no math")
+        XCTAssertEqual(decodeLaTeX("$a\\$b''$ ``x''"), "$a$b''$ \u{201C}x\u{201D}", "an escaped dollar sign inside math")
+        XCTAssertEqual(decodeLaTeX("On $\\text{sign of $x$}$ and $f''(x)$ ``bounds''"),
+                       "On $\\text{sign of $x$}$ and $f''(x)$ \u{201C}bounds\u{201D}", "a dollar sign in a group closes no outer math")
+        XCTAssertEqual(decodeLaTeX("$\\{x : \\text{$x>0$}, f''(x)<0\\}$"), "${x : \\text{$x>0$}, f''(x)<0}$", "an escaped brace is no group")
+        XCTAssertEqual(decodeLaTeX("The $\\text{if $x$}$ rule: ``deal'' and $y$"), "The $\\text{if $x$}$ rule: \u{201C}deal\u{201D} and $y$")
+        XCTAssertEqual(decodeLaTeX("$\\mbox{if $x$} f''$ and ``q''"), "$\\mbox{if $x$} f''$ and \u{201C}q\u{201D}")
+        XCTAssertEqual(decodeLaTeX("$$\\text{$$} f''$$ ``q''"), "$$\\text{$$} f''$$ \u{201C}q\u{201D}")
+        XCTAssertEqual(decodeLaTeX("{$5 ``deal''} for $6"), "{$5 \u{201C}deal\u{201D}} for $6", "math does not leave its group")
 
         let entry = makeEntry(type: "ARTICLE", fields: [
             "AUTHOR": "Doe, Jane", "TITLE": "Belief in ``Effort Does Not Help''",
