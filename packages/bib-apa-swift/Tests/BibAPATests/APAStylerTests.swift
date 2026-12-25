@@ -409,4 +409,40 @@ final class APAStylerTests: XCTestCase {
         // Documented lenient recovery: an unclosed brace keeps the rest as one name.
         XCTAssertEqual(parseNameList("{Unclosed and Doe, Jane").count, 1)
     }
+
+    // MARK: - Hyphenated initials keep the author's capitalization (macdoc#247)
+
+    func testHyphenatedInitialsKeepEachSegmentsCase() {
+        XCTAssertEqual(formatInitials("Xiao-ming"), "X.-m.", "APA 7: retain the author's preferred capitalization")
+        XCTAssertEqual(formatInitials("Mei-Hua"), "M.-H.")
+        XCTAssertEqual(formatInitials("Hau-Hung"), "H.-H.")
+        XCTAssertEqual(formatInitials("Sarah Michelle"), "S. M.", "non-hyphenated names are unchanged")
+        XCTAssertEqual(formatInitials("bell"), "b.", "a name the author writes in lower case stays lower case")
+        XCTAssertEqual(formatInitials("jean-pierre"), "j.-p.", "hyphenated and plain names follow the same rule")
+
+        let entry = makeEntry(type: "ARTICLE", fields: [
+            "AUTHOR": "Wang, Xiao-ming and Lin, Mei-Hua",
+            "TITLE": "T", "JOURNALTITLE": "J", "DATE": "2020",
+        ])
+        guard case .article(let a) = APAStyler.style(entry) else { XCTFail("Expected .article"); return }
+        XCTAssertEqual(a.authors, "Wang, X.-m., & Lin, M.-H.")
+    }
+
+    // MARK: - TeX quote ligatures (macdoc#248)
+
+    func testTeXQuoteLigaturesBecomeTypographicQuotes() {
+        XCTAssertEqual(decodeLaTeX("Belief in ``effort does not help''"), "Belief in \u{201C}effort does not help\u{201D}")
+        XCTAssertEqual(decodeLaTeX("children's"), "children's", "a single quote is left as written")
+        XCTAssertEqual(decodeLaTeX("Cram\\'{e}r ``x''"), "Cramér \u{201C}x\u{201D}", "accents and ligatures in one string")
+        XCTAssertEqual(decodeLaTeX("``Big'' $f''(x)$ and ``small''"), "\u{201C}Big\u{201D} $f''(x)$ and \u{201C}small\u{201D}",
+                       "two primes in math are not a quote")
+        XCTAssertEqual(decodeLaTeX("a $5 ``deal''"), "a $5 \u{201C}deal\u{201D}", "a lone dollar sign opens no math")
+
+        let entry = makeEntry(type: "ARTICLE", fields: [
+            "AUTHOR": "Doe, Jane", "TITLE": "Belief in ``Effort Does Not Help''",
+            "JOURNALTITLE": "J", "DATE": "2020",
+        ])
+        guard case .article(let a) = APAStyler.style(entry) else { XCTFail("Expected .article"); return }
+        XCTAssertEqual(a.title, "Belief in \u{201C}effort does not help\u{201D}")
+    }
 }
