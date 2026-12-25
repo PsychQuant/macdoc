@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Fluent Swift API in the `word-builder-swift` package for programmatically constructing `.docx` files, whose public surface is a 1:1 mirror of `npm docx` (dolanmiu/docx) 9.6.x. Developers familiar with `docx.js` in Node.js can translate code line-by-line to Swift using the same class names (`Document`, `Section`, `Paragraph`, `TextRun`, `Table`, `Packer`, `HeadingLevel`, `AlignmentType`) and option shapes. `word-builder-swift` is the docx-writing sibling of the `markdown-builder` capability; it delegates zip/XML emission to `OOXMLSwift.DocxWriter.writeData` but does not itself read existing `.docx` files.
+Lens-model authoring API in the `word-builder-swift` package for programmatically constructing `.docx` files. `LensDocument` wraps a new or existing document, and applying an `Edit` returns a new `LensDocument`; the `Edit` protocol and its concrete edits come from OOXMLSwift, which the module re-exports. `word-builder-swift` is the docx-writing sibling of the `markdown-builder` capability; it delegates zip/XML emission to OOXMLSwift. Up to 0.9.0 the package mirrored the `docx.js` API instead; 1.0.0 removed that surface.
 
 ## Requirements
 
