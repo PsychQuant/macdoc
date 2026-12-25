@@ -697,8 +697,15 @@ final class WordFormCommandTests: XCTestCase {
         XCTAssertEqual(result.exitCode, 0, result.stderr)
         XCTAssertTrue(result.stdout.contains("0000E101\ttable-field\tt2:?\t舊式合併"), result.stdout)
         // A line with t2:? was printed, so the note points to it (macdoc#283).
-        XCTAssertTrue(result.stderr.contains("note: 第 2 張表格有段落的欄列位置無法判讀，座標印 t2:?；apply --table-defaults 會說明原因"),
+        XCTAssertTrue(result.stderr.contains("note: 第 2 張表格有段落的欄列位置無法判讀，座標印 t2:?；如果是格線讀不出，apply --table-defaults 會說明原因"),
                       result.stderr)
+        // What the note says about an unreadable grid: apply gives the reason.
+        let output = dir.appendingPathComponent("o.docx")
+        let apply = try CLITestHelper.run(["word", "form", "apply", form.path, "--to-docx", output.path,
+                                           "--table-defaults", "0000E101=col:1", "--field-size", "10"])
+        XCTAssertNotEqual(apply.exitCode, 0)
+        XCTAssertTrue(apply.stderr.contains("w:hMerge"), apply.stderr)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
     }
 
     /// The stdout lines of `makeForm`'s own paragraphs under `--grid`.
@@ -748,6 +755,22 @@ final class WordFormCommandTests: XCTestCase {
         XCTAssertFalse(plain.stderr.contains("無法判讀"), plain.stderr)
     }
 
+    /// Only the position column decides which note is written: `t2:?` as the
+    /// text of another paragraph does not count as a printed position (macdoc#298).
+    /// spec-example: docx-form-normalization / paragraph text that looks like a position
+    func testClassifyGridDoesNotTakeParagraphTextForAPosition() throws {
+        let dir = try tempDir()
+        let form = dir.appendingPathComponent("form.docx")
+        let table = "<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"3000\"/></w:tblGrid><w:tr>"
+            + cell(paragraph("BAD", run("略過")), tcPr: "<w:hMerge w:val=\"restart\"/>") + "</w:tr></w:tbl>"
+        try makeForm(at: form, extraBody: table + paragraph("0000E701", run("t2:?")))
+        let result = try CLITestHelper.run(["word", "form", "classify", "--grid", form.path])
+        XCTAssertEqual(result.exitCode, 0, result.stderr)
+        XCTAssertEqual(result.stdout.split(separator: "\n").map(String.init),
+                       Self.formGridLines + ["0000E701\tbody\t-\tt2:?"])
+        XCTAssertEqual(result.stderr, allSkippedNotes(1))
+    }
+
     /// One printed `t2:?` line is enough for the note to point there, even
     /// when another paragraph of the table is skipped (macdoc#298).
     /// spec-example: docx-form-normalization / hMerge table with one printed and one skipped paragraph
@@ -763,7 +786,7 @@ final class WordFormCommandTests: XCTestCase {
         XCTAssertEqual(result.stdout.split(separator: "\n").map(String.init),
                        Self.formGridLines + ["0000E401\ttable-field\tt2:?\t印出"])
         XCTAssertEqual(result.stderr,
-                       "note: 第 2 張表格有段落的欄列位置無法判讀，座標印 t2:?；apply --table-defaults 會說明原因\n"
+                       "note: 第 2 張表格有段落的欄列位置無法判讀，座標印 t2:?；如果是格線讀不出，apply --table-defaults 會說明原因\n"
                            + "note: 略過 1 個 w14:paraId 不是 8 位十六進位的段落\n")
     }
 
@@ -797,6 +820,29 @@ final class WordFormCommandTests: XCTestCase {
         }
     }
 
+    /// A paragraph printed at `t2:?` can belong to a table whose grid is
+    /// readable. `apply --table-defaults` then has nothing to explain and
+    /// processes the cells on the grid, so the note must not promise an
+    /// explanation for this case (macdoc#298).
+    /// spec-example: docx-form-normalization / well-formed paraId outside the grid of a readable table
+    func testClassifyGridPromisesAnExplanationOnlyForAnUnreadableGrid() throws {
+        let dir = try tempDir()
+        let form = dir.appendingPathComponent("form.docx")
+        let output = dir.appendingPathComponent("o.docx")
+        try makeForm(at: form, extraBody: "<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"3000\"/></w:tblGrid><w:tr>"
+            + cell(paragraph("0000E501", run("正常"))) + "</w:tr>" + cell(paragraph("0000E502", run("游離"))) + "</w:tbl><w:p/>")
+        let result = try CLITestHelper.run(["word", "form", "classify", "--grid", form.path])
+        XCTAssertEqual(result.exitCode, 0, result.stderr)
+        XCTAssertEqual(result.stdout.split(separator: "\n").map(String.init),
+                       Self.formGridLines + ["0000E501\ttable-field\tt2:r1c1\t正常", "0000E502\ttable-field\tt2:?\t游離"])
+        XCTAssertEqual(result.stderr,
+                       "note: 第 2 張表格有段落的欄列位置無法判讀，座標印 t2:?；如果是格線讀不出，apply --table-defaults 會說明原因\n")
+        let apply = try CLITestHelper.run(["word", "form", "apply", form.path, "--to-docx", output.path,
+                                           "--table-defaults", "0000E502=col:1", "--field-size", "10"])
+        XCTAssertEqual(apply.exitCode, 0, apply.stderr)
+        XCTAssertTrue(apply.stderr.contains("--table-defaults 0000E502：處理 1 個填寫欄儲存格"), apply.stderr)
+    }
+
     /// `w:sdt` / `w:sdtContent` / `w:customXml` between the cell and the
     /// paragraph do not hide the cell (macdoc#298).
     /// spec-example: docx-form-normalization / wrapped paragraph in an hMerge cell
@@ -816,7 +862,7 @@ final class WordFormCommandTests: XCTestCase {
                 XCTAssertEqual(result.stdout.split(separator: "\n").map(String.init),
                                Self.formGridLines + (printed ? ["\(id)\ttable-field\tt2:?\t包裝"] : []), "\(name) \(id)")
                 XCTAssertEqual(result.stderr, printed
-                    ? "note: 第 2 張表格有段落的欄列位置無法判讀，座標印 t2:?；apply --table-defaults 會說明原因\n"
+                    ? "note: 第 2 張表格有段落的欄列位置無法判讀，座標印 t2:?；如果是格線讀不出，apply --table-defaults 會說明原因\n"
                     : allSkippedNotes(1), "\(name) \(id)")
             }
         }
@@ -830,19 +876,30 @@ final class WordFormCommandTests: XCTestCase {
     /// paraId.
     /// spec-example: docx-form-normalization / paragraphs that are not in a cell of the hMerge table
     func testClassifyGridWritesNoNoteForParagraphsOutsideTheUnreadableTablesCells() throws {
-        let cases: [(name: String, content: String, line: String)] = [
+        let cases: [(name: String, content: String, line: String?, stderr: String)] = [
             ("text box",
              "<w:p><w:r><w:pict><v:shape><v:textbox><w:txbxContent>" + paragraph("0000E301", run("方塊"))
                 + "</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>",
-             "0000E301\tbody\t-\t方塊"),
+             "0000E301\tbody\t-\t方塊", ""),
+            // Not in a cell of table 2 and skipped for its id: only the count.
+            ("text box, malformed id",
+             "<w:p><w:r><w:pict><v:shape><v:textbox><w:txbxContent>" + paragraph("BAD", run("略過"))
+                + "</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>",
+             nil, "note: 略過 1 個 w14:paraId 不是 8 位十六進位的段落\n"),
             ("block-level mc:AlternateContent",
              "<mc:AlternateContent><mc:Choice Requires=\"w14\">" + paragraph("0000E302", run("替代"))
                 + "</mc:Choice></mc:AlternateContent><w:p/>",
-             "0000E302\tbody\t-\t替代"),
+             "0000E302\tbody\t-\t替代", ""),
             ("nested table",
              "<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"1000\"/></w:tblGrid><w:tr>"
                 + "<w:tc>" + paragraph("0000E303", run("巢狀")) + "</w:tc></w:tr></w:tbl><w:p/>",
-             "0000E303\ttable-field\tt3:r1c1\t巢狀"),
+             "0000E303\ttable-field\tt3:r1c1\t巢狀", ""),
+            // The nested table is itself unreadable: the note names it, not table 2.
+            ("nested hMerge table",
+             "<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"1000\"/></w:tblGrid><w:tr>"
+                + cell(paragraph("0000E303", run("巢狀")), tcPr: "<w:hMerge w:val=\"restart\"/>") + "</w:tr></w:tbl><w:p/>",
+             "0000E303\ttable-field\tt3:?\t巢狀",
+             "note: 第 3 張表格有段落的欄列位置無法判讀，座標印 t3:?；如果是格線讀不出，apply --table-defaults 會說明原因\n"),
         ]
         for item in cases {
             let dir = try tempDir()
@@ -852,9 +909,9 @@ final class WordFormCommandTests: XCTestCase {
             try makeForm(at: form, extraBody: table)
             let result = try CLITestHelper.run(["word", "form", "classify", "--grid", form.path])
             XCTAssertEqual(result.exitCode, 0, "\(item.name): \(result.stderr)")
-            XCTAssertTrue(result.stdout.contains(item.line), "\(item.name): \(result.stdout)")
-            XCTAssertFalse(result.stderr.contains("第 2 張表格"), "\(item.name): \(result.stderr)")
-            XCTAssertFalse(result.stderr.contains("無法判讀"), "\(item.name): \(result.stderr)")
+            XCTAssertEqual(result.stdout.split(separator: "\n").map(String.init),
+                           Self.formGridLines + (item.line.map { [$0] } ?? []), item.name)
+            XCTAssertEqual(result.stderr, item.stderr, item.name)
         }
     }
 }

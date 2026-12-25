@@ -114,8 +114,10 @@ extension MacDoc.Word.Form {
                     // both forms speak only of the paragraphs at tN:?, not of the
                     // whole table (macdoc#298). Without a tN:? line on stdout every
                     // one of those that carries a w14:paraId was skipped for its id.
+                    // apply explains only a grid it cannot read; in a readable
+                    // table it processes the cells on the grid instead.
                     let rest = printedUnreadableTables.contains(table)
-                        ? "，座標印 t\(table):?；apply --table-defaults 會說明原因"
+                        ? "，座標印 t\(table):?；如果是格線讀不出，apply --table-defaults 會說明原因"
                         : "；其中帶 w14:paraId 的段落都因 paraId 不合格而略過，沒有印在輸出裡"
                     FileHandle.standardError.write(Data("note: 第 \(table) 張表格有段落的欄列位置無法判讀\(rest)\n".utf8))
                 }
