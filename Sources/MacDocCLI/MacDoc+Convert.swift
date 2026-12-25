@@ -78,7 +78,7 @@ extension MacDoc {
         @Flag(name: .long, help: "Include YAML frontmatter metadata")
         var frontmatter: Bool = false
 
-        @Flag(name: .long, help: "Preserve <u>/<sup>/<sub>/<mark> as raw HTML in Markdown")
+        @Flag(name: .long, help: "Preserve <u>/<sup>/<sub>/<mark> as raw HTML in Markdown (HTML to Markdown only; Markdown to DOCX turns <sup>/<sub> into superscript/subscript without it)")
         var htmlExtensions: Bool = false
 
         @Option(name: .long, help: "Markdown math mode: literal|omath (Markdown to DOCX only; default: literal)")

@@ -28,8 +28,8 @@ check() {   # name, result of the condition
 program() { printf '#!/bin/bash\necho "RAN %s"\n' "$1"; }
 
 setup() {
-    rm -rf "$WORK/home" "$WORK/bin" "$WORK/urls"
-    mkdir -p "$WORK/home/bin" "$WORK/bin"
+    rm -rf "$WORK/user" "$WORK/bin" "$WORK/urls"
+    mkdir -p "$WORK/user/bin" "$WORK/bin"
     program new > "$WORK/asset"
     shasum -a 256 "$WORK/asset" | awk '{print $1}' > "$WORK/sha"
     ASSET_STATUS=200
@@ -64,17 +64,17 @@ STUB
 }
 
 run() {
-    env HOME="$WORK/home" PATH="$WORK/bin:/usr/bin:/bin" WORK="$WORK" ASSET_STATUS="$ASSET_STATUS" SIGNED="$SIGNED" \
+    env HOME="$WORK/user" PATH="$WORK/bin:/usr/bin:/bin" WORK="$WORK" ASSET_STATUS="$ASSET_STATUS" SIGNED="$SIGNED" \
         /bin/bash "$WRAPPER" > "$WORK/out" 2> "$WORK/err"
     STATUS=$?
 }
 
-installed() { [ -e "$WORK/home/bin/che-latex-mcp" ]; }
+installed() { [ -e "$WORK/user/bin/che-latex-mcp" ]; }
 
 install_old() {   # the version recorded for it
-    program old > "$WORK/home/bin/che-latex-mcp"
-    chmod 755 "$WORK/home/bin/che-latex-mcp"
-    echo "$1" > "$WORK/home/bin/.che-latex-mcp.version"
+    program old > "$WORK/user/bin/che-latex-mcp"
+    chmod 755 "$WORK/user/bin/che-latex-mcp"
+    echo "$1" > "$WORK/user/bin/.che-latex-mcp.version"
 }
 
 refused() { [ "$STATUS" -ne 0 ] && [ ! -s "$WORK/out" ]; }
@@ -82,7 +82,7 @@ refused() { [ "$STATUS" -ne 0 ] && [ ! -s "$WORK/out" ]; }
 setup; run
 [ "$STATUS" -eq 0 ] && grep -qx "RAN new" "$WORK/out"
 check "a checked and signed release is installed and started" $?
-[ "$(cat "$WORK/home/bin/.che-latex-mcp.version")" = "$PINNED" ]
+[ "$(cat "$WORK/user/bin/.che-latex-mcp.version")" = "$PINNED" ]
 check "its version is recorded" $?
 
 setup; : > "$WORK/sha"; run
@@ -117,13 +117,13 @@ setup; install_old "$PINNED"; SIGNED="old"; run
 [ "$STATUS" -eq 0 ] && grep -qx "RAN old" "$WORK/out" && [ ! -e "$WORK/urls" ]
 check "a signed copy of the right version starts without the network" $?
 
-setup; mkdir -p "$WORK/home/.local/bin"
-program stray > "$WORK/home/.local/bin/che-latex-mcp"
-chmod 755 "$WORK/home/.local/bin/che-latex-mcp"; run
+setup; mkdir -p "$WORK/user/.local/bin"
+program stray > "$WORK/user/.local/bin/che-latex-mcp"
+chmod 755 "$WORK/user/.local/bin/che-latex-mcp"; run
 [ "$STATUS" -eq 0 ] && grep -qx "RAN new" "$WORK/out"
 check "an unchecked copy in another place is not started" $?
 
-BUILD="$WORK/home/Developer/che-mcps/che-latex-mcp/.build/release"
+BUILD="$WORK/user/Developer/che-mcps/che-latex-mcp/.build/release"
 setup; mkdir -p "$BUILD"
 program build > "$BUILD/che-latex-mcp"
 chmod 755 "$BUILD/che-latex-mcp"; run
