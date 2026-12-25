@@ -100,7 +100,7 @@ struct SourceLines {
 
 private extension Markup {
     /// Whether nothing else is in the paragraph this element is in, not counting the link
-    /// or the emphasis around it.
+    /// or the emphasis around it. The marker of a list item is not part of the paragraph.
     var isAloneInItsBlock: Bool {
         guard let parent, parent.childCount == 1 else { return false }
         return parent is Paragraph || (parent is InlineMarkup && parent.isAloneInItsBlock)
@@ -135,6 +135,8 @@ private struct StyledTextBuilder: MarkupWalker {
     private var indent: CGFloat = 0
     /// The marker of a list item whose first paragraph has not been emitted yet.
     private var pendingMarker: (text: String, indent: CGFloat)?
+    /// Whether the paragraph being emitted starts with the marker of its list item.
+    private var startsWithMarker = false
     /// One entry per open list: the next number of an ordered list, nil for an unordered one.
     private var listCounters: [Int?] = []
 
@@ -210,6 +212,7 @@ private struct StyledTextBuilder: MarkupWalker {
     private mutating func emitPendingMarker() {
         guard let marker = pendingMarker else { return }
         pendingMarker = nil
+        startsWithMarker = true
         emit(marker.text, extra: [.font: theme.bodyFont(), .foregroundColor: Self.textColor])
     }
 
@@ -222,6 +225,7 @@ private struct StyledTextBuilder: MarkupWalker {
             builder.emitPendingMarker()
             builder.emit("\n")
         }
+        startsWithMarker = false
     }
 
     // MARK: - Blocks
@@ -244,6 +248,7 @@ private struct StyledTextBuilder: MarkupWalker {
             builder.descendInto(paragraph)
             builder.emit("\n")
         }
+        startsWithMarker = false
     }
 
     mutating func visitHeading(_ heading: Heading) {
@@ -258,6 +263,7 @@ private struct StyledTextBuilder: MarkupWalker {
             builder.descendInto(heading)
             builder.emit("\n")
         }
+        startsWithMarker = false
         blockFont = savedFont
     }
 
@@ -593,7 +599,7 @@ private struct StyledTextBuilder: MarkupWalker {
             // line: the content area less the indent of a list item or a block quote, or
             // the inside of a table cell.
             var room = cellSize ?? CGSize(width: contentSize.width - indent, height: contentSize.height)
-            if !(image.isAloneInItsBlock && cellSize == nil) {
+            if startsWithMarker || cellSize != nil || !image.isAloneInItsBlock {
                 // An image stands on the baseline: what hangs below it is part of the line.
                 // Inline code on the line can hang lower than the text around it, and
                 // TextKit counts whole points.

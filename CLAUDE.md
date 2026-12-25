@@ -57,7 +57,7 @@ macdoc/                        # Monorepo 根目錄（同時也是 CLI 專案）
 ├── Tests/
 ├── docs/                      # 開發文檔和對話記錄
 │   └── plans/                 # 實作計畫
-├── packages/                  # 本地套件：17 個在本 repo 追蹤（path: 依賴），其餘是獨立 repo 的本地 clone（.gitignore 忽略）；見 Package Update Workflow
+├── packages/                  # 本地套件：18 個在本 repo 追蹤（path: 依賴），其餘是獨立 repo 的本地 clone（.gitignore 忽略）；見 Package Update Workflow
 │   ├── common-converter-swift/   # Layer 2: 轉換器協議（DocumentConverter, StreamingOutput）
 │   ├── word-to-md-swift/      # Layer 3: Word → Markdown
 │   ├── html-to-md-swift/      # Layer 3: HTML → Markdown
@@ -398,7 +398,7 @@ repo 名負責標示語言，module 名不必再說一次；在 Swift 檔案裡�
 
 | 種類 | 依賴寫法 | 哪些 | 怎麼改 |
 |------|----------|------|--------|
-| 在本 repo 追蹤 | `path: "packages/<pkg>"` | `.gitignore` 以 `!packages/<pkg>/` 放行的 17 個：bib-apa-swift、bib-apa-to-html-swift、bib-apa-to-json-swift、bib-apa-to-md-swift、biblatex-apa-swift、docx-workflow-swift、html-to-md-swift、html-to-word-swift、marker-word-converter-swift、md-to-html-swift、md-to-word-swift、pdf-to-docx-swift、pdf-to-md-swift、srt-to-html-swift、tex-to-docx-swift、token-counter-swift、word-to-html-swift | 直接在本 repo 改、跟著 macdoc 的 PR 走，不另外打 tag |
+| 在本 repo 追蹤 | `path: "packages/<pkg>"` | `.gitignore` 以 `!packages/<pkg>/` 放行的 18 個：bib-apa-swift、bib-apa-to-html-swift、bib-apa-to-json-swift、bib-apa-to-md-swift、biblatex-apa-swift、docx-workflow-swift、html-to-md-swift、html-to-word-swift、marker-word-converter-swift、md-to-html-swift、md-to-pdf-swift、md-to-word-swift、pdf-to-docx-swift、pdf-to-md-swift、srt-to-html-swift、tex-to-docx-swift、token-counter-swift、word-to-html-swift | 直接在本 repo 改、跟著 macdoc 的 PR 走，不另外打 tag |
 | 獨立 repo | `url:` 加版本範圍（不用 `branch:`，見上一節） | ooxml-swift、word-to-md-swift、common-converter-swift、pdf-to-latex-swift、ocr-swift、pdf-visual-diff-swift、pdf-form-fill-swift、note-*-swift 等 | 在套件自己的 repo 發版，再回來更新版本範圍（下面的流程） |
 
 `packages/` 裡也可能有獨立 repo 的本地 clone（例如 `packages/ooxml-swift`），它們被 `packages/*` 忽略，不進本 repo。
@@ -427,7 +427,7 @@ swift build
 套件與外部 repo 有三種放法：
 
 - **Submodule**（`.gitmodules`）：`mcp/` 下三個 MCP server。Clone 主 repo 時加 `--recurse-submodules` 會自動拉齊，或事後 `git submodule update --init --recursive`
-- **在本 repo 追蹤**：`packages/` 下 `.gitignore` 放行的 17 個套件（見 Package Update Workflow），clone 主 repo 就有
+- **在本 repo 追蹤**：`packages/` 下 `.gitignore` 放行的 18 個套件（見 Package Update Workflow），clone 主 repo 就有
 - **Gitignore 忽略**（各自獨立管理）：`packages/` 下其餘的獨立 repo 本地 clone、`reference/`。重建環境時在對應目錄 `git clone` 即可
 
 | 目錄 | Git Remote | 說明 |
