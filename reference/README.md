@@ -13,6 +13,7 @@ git clone https://github.com/ml-explore/mlx-swift-lm.git
 git clone https://github.com/jgm/pandoc.git
 git clone https://github.com/apple/swift-argument-parser.git
 git clone --depth 1 https://github.com/genspark-ai/genoffice.git   # 43M,只讀 source 不需要 history
+git clone --depth 1 https://github.com/anthropics/skills.git anthropic-skills   # 只讀四個文件 skill
 # textutil-manpage.txt 已在版控中
 ```
 
@@ -26,6 +27,7 @@ git clone --depth 1 https://github.com/genspark-ai/genoffice.git   # 43M,只讀 
 | `mlx-swift-lm/` | git repo | https://github.com/ml-explore/mlx-swift-lm | Apple MLX Swift LLM runtime。`pdf-to-latex-swift` Phase 1 的 local GLM-OCR backend 用它載模型 |
 | `pandoc/` | git repo | https://github.com/jgm/pandoc | Haskell 文件轉換工具。macdoc 不依賴 pandoc,純粹參考它怎麼處理邊界情況(複雜 table、field、footnote 跨段落) |
 | `genoffice/` | git repo (shallow) | https://github.com/genspark-ai/genoffice | Genspark 的 AI-native office suite(Electron GUI)。**不是競品**——它沒有 MCP / CLI / public API,AI 綁自家雲端帳號;但 `packages/` 下的 engine 是純 TS、無 Electron 依賴,是**唯一同時涵蓋 docx + xlsx + pptx + pdf 的現代開源對照組**。看三件事:xlsx 缺口、patch-narrowly round-trip、pptx 功能廣度。深入分析見 `docs/genoffice-roundtrip-comparison.md`。Apache-2.0(`ee/` 另授權) |
+| `anthropic-skills/` | git repo (shallow) | https://github.com/anthropics/skills | Anthropic 的 Agent Skills 範例。只看 `skills/docx`、`skills/pptx`、`skills/xlsx`、`skills/pdf` 四個文件 skill（各附 Apache-2.0 的 `LICENSE.txt`）：以原檔為基準的 OOXML 結構驗證器（`scripts/office/validate.py`）、會讓 PowerPoint／Word 拒開的寫法清單、修訂與註解的規則。**不移植任何程式碼**，它的 Python／Node 做法與 LibreOffice 驗收也不採用。逐項對照見 `docs/document-skills-comparison.md`（PsychQuant/macdoc#300） |
 | `swift-argument-parser/` | git repo | https://github.com/apple/swift-argument-parser | Apple 官方 CLI 解析器。`macdoc` CLI 已是使用者,這裡留一份方便查 source-level 行為(尤其是 subcommand dispatch、ExitCode) |
 | `textutil-manpage.txt` | 單檔 | [textutil(1) macOS man page](https://ss64.com/mac/textutil.html) | macOS 內建 `textutil` 的 manual。`macdoc convert` 的 CLI 語法對齊 textutil(見 `.claude/rules/cli-design/textutil-compat.md`),改 CLI 前對一下 |
 
