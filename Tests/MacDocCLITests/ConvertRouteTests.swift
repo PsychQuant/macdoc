@@ -164,7 +164,7 @@ struct ConvertRouteTests {
             executableURL: URL(fileURLWithPath: "/bin/sh"),
             arguments: ["-c", shellCommand, "sh", binary, input],
             currentDirectory: CLITestHelper.repoRoot,
-            timeout: 30)
+            timeout: CLITestHelper.hangGuardTimeout)
         #expect(result.succeeded,
                 "macdoc convert piped to another process should exit 0, not fail with \"couldn't be saved\"\nstderr: \(result.stderr)")
     }

@@ -117,10 +117,14 @@ enum CLITestHelper {
             .deletingLastPathComponent()  // repo root
     }
 
+    /// 子行程的時間上限。它只用來防止測試卡死，不用來量快慢：正常的指令遠遠用不到，
+    /// 但機器忙的時候，本來幾秒的指令可能超過 30 秒（macdoc#348）。
+    static let hangGuardTimeout: TimeInterval = 120
+
     /// 執行 macdoc 指令
     static func run(
         _ arguments: [String],
-        timeout: TimeInterval = 30,
+        timeout: TimeInterval = hangGuardTimeout,
         environment: [String: String]? = nil
     ) throws -> CLIResult {
         let path = try binaryPath
@@ -355,7 +359,8 @@ enum CLITestHelper {
         while process.isRunning && Date() < deadline {
             Thread.sleep(forTimeInterval: 0.05)
         }
-        if process.isRunning {
+        let timedOut = process.isRunning
+        if timedOut {
             process.terminate()
         }
 
@@ -378,10 +383,13 @@ enum CLITestHelper {
         // every conceivable spawn anywhere in the process.
         drainGroup.wait()
 
+        // macdoc#348: without this line a killed child looks like a command
+        // that failed on its own.
+        let timeoutNote = timedOut ? "\n[macdoc-test] 逾時：\(timeout) 秒內沒有結束，已終止\n" : ""
         return CLIResult(
             exitCode: process.terminationStatus,
             stdout: String(data: stdoutBox.data, encoding: .utf8) ?? "",
-            stderr: String(data: stderrBox.data, encoding: .utf8) ?? ""
+            stderr: (String(data: stderrBox.data, encoding: .utf8) ?? "") + timeoutNote
         )
     }
 

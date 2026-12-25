@@ -484,7 +484,7 @@ final class PDFFormCommandTests {
                                     at: dir.appendingPathComponent("original.pdf"))
         let reproduced = try Self.pdf([(Self.nearA4, text), (Self.nearA4, text), (CGSize(width: 612, height: 792), text)],
                                       at: dir.appendingPathComponent("reproduced.pdf"))
-        let result = try CLITestHelper.run(["pdf", "compare", "--original", original.path, "--reproduced", reproduced.path], timeout: 60)
+        let result = try CLITestHelper.run(["pdf", "compare", "--original", original.path, "--reproduced", reproduced.path])
         #expect(result.exitCode == 0, "stderr: \(result.stderr)")
         #expect(result.stdout.contains("PAGE GEOMETRY"))
         #expect(result.stdout.contains("612.00 × 792.00 bp  other"))
