@@ -4,9 +4,9 @@
 > `skills/docx`、`skills/pptx`、`skills/xlsx`、`skills/pdf` 四個資料夾；upstream 會持續改動，引用的路徑與
 > 行為以這個 commit 為準。macdoc 這一側以 main `34c02f1` 的檔案與規格為準。
 >
-> 方法：只讀原始檔，沒有執行 upstream 的任何腳本，也沒有複製它的程式碼。讀過的是四份 `SKILL.md`、
+> 方法：只讀原始檔，也沒有複製它的程式碼；除了 §3 註明的一個檢查，沒有執行 upstream 的腳本。讀過的是四份 `SKILL.md`、
 > `pdf/FORMS.md` 的大綱、各腳本的檔頭說明，以及 `scripts/office/validators/` 各檢查的名稱與錯誤訊息；
-> 沒有逐行讀檢查的實作，也沒有讀 `pdf/REFERENCE.md` 與 XSD 本身。沒有核對的地方在文中寫明，並彙整在 §9。
+> 除了 §3 註明的那個檢查，沒有逐行讀實作，也沒有讀 `pdf/REFERENCE.md` 與 XSD 本身。沒有核對的地方在文中寫明，並彙整在 §9。
 >
 > 授權：四個資料夾各附 `LICENSE.txt`，內容是 Apache License 2.0；upstream 的 README 也寫這四個 skill
 > 以 Apache 2.0 開放。要引用它的文字或程式時保留授權與出處。macdoc 的實作仍用 Swift，不搬 Python。
@@ -20,8 +20,8 @@
 
 | # | 項目 | upstream 的位置 | macdoc 現況 | 判斷 | 去處 |
 |---|---|---|---|---|---|
-| 1 | OOXML 結構驗證器，可用原檔當基準 | `scripts/office/validate.py`、`validators/`、`schemas/` | Layer 1 關卡檢查封裝與位元組保留，沒有 XSD 與 id 檢查；pptx 沒有任何驗證 | 可以補 | #278、#290；docx 見 §10 |
-| 2 | docx 的專屬檢查（`xml:space`、`paraId` 上限、樣式 id 重複、註解標記、修訂標記） | `validators/docx.py`、`validators/redlining.py` | 各自散在規格與 issue 裡 | 部分已有，三點可以補 | #336 的 C6、#337、#262 |
+| 1 | OOXML 結構驗證器，可用原檔當基準 | `scripts/office/validate.py`、`validators/`、`schemas/` | Layer 1 關卡檢查封裝與位元組保留，沒有 XSD 與 id 檢查；pptx 沒有任何驗證 | 可以補 | #278、#290、#327；docx 的 XSD 見 §10 |
+| 2 | docx 的專屬檢查（`xml:space`、`paraId` 上限、樣式 id 重複、註解標記、修訂標記） | `validators/docx.py`、`validators/redlining.py` | 各自散在規格與 issue 裡 | 部分已有，四點可以補 | #336 的 C6、#324、#338、#262 |
 | 3 | pptx 產生時會讓檔案損毀的寫法 | `pptx/SKILL.md`〈Creating with pptxgenjs — gotchas〉 | macdoc 不用 pptxgenjs；格式層的幾條還沒寫成規格 | 格式層的可以補，函式庫層的不適用 | #291、#290 |
 | 4 | 結構化簡報（theme、layout、placeholder、section） | `pptx/SKILL.md`〈Structured decks〉、`scripts/apply_theme.js` | che-pptx-mcp 能讀 theme、master、layout，不能寫 theme | 可以補（設計輸入） | #290、#90 |
 | 5 | 編輯既有簡報的封裝登記與清理 | `scripts/add_slide.py`、`clean.py`、`slide_text.py`、`thumbnail.py` | che-pptx-mcp 有複製、刪除、重排投影片與讀文字、備註；沒有算繪 | 要核對兩點 | #278、#90 |
@@ -71,10 +71,10 @@ upstream 自己寫明「通過不代表檔案有效」：有些 PowerPoint 會�
 
 | upstream 的檢查 | 內容 | macdoc 的對應 | 建議 |
 |---|---|---|---|
-| `validate_whitespace_preservation` | `w:t` 有頭尾空白而沒有 `xml:space="preserve"` | DSL 輸出缺這個屬性、字會黏在一起，是 PsychQuant/ooxml-swift#259（#336 的 C6） | DSL 這一層在 PsychQuant/ooxml-swift 的 PR #263 處理；還原既有檔案的路徑要維持原檔寫法，不能自動補；讀回時照 Word 的規則去掉頭尾空白（#337 的驗證步驟已這樣寫） |
-| `validate_id_constraints` | `w14:paraId` 必須小於 `0x80000000`；`durableId` 也有上限 | `ooxml-script-transcode` 規格已要求**自動產生**的 paraId 落在 `0x00000000` 與 `0x80000000` 之間（不含兩端） | **手寫的 paraId 工具不檢查**：`mdocx-author` skill（PR #341）已寫明範圍 `00000001` 到 `7FFFFFFF`；`word render` 遇到超出範圍的手寫 paraId 應該拒絕或警告（#337、#327） |
-| `validate_style_ids` | `styles.xml` 裡同一個 style id 定義兩次時，Word 只用最後一個，不會警告 | 沒有對應的檢查 | 手寫腳本定義樣式（#324、#338 的範圍）時會遇到，列入那兩張的測試 |
-| `validate_comment_markers` | `commentRangeStart`／`End`／`commentReference` 與 `comments.xml` 的條目互相對得上 | `word form apply` 刪除時會留下沒有引用的註解條目，或只剩引用（#262） | #262 決定做法時，「對得上」的定義可以直接用這一條 |
+| `validate_whitespace_preservation` | `w:t` 有頭尾空白而沒有 `xml:space="preserve"` | DSL 輸出缺這個屬性、字會黏在一起，是 PsychQuant/ooxml-swift#259（#336 的 C6） | DSL 編譯執行的路徑在 PsychQuant/ooxml-swift 的 PR #263 處理（未合併），`word render` 解析腳本的路徑不在內；還原既有檔案的路徑要維持原檔寫法，不能自動補；讀回時照 Word 的規則去掉頭尾空白（#337 的驗證步驟已這樣寫） |
+| `validate_id_constraints` | `w14:paraId` 必須小於 `0x80000000`；`durableId` 也有上限 | `ooxml-script-transcode` 規格已要求**自動產生**的 paraId 落在 `0x00000000` 與 `0x80000000` 之間（不含兩端） | **手寫的 paraId 工具不檢查**：`mdocx-author` skill（PR #341）已寫明範圍 `00000001` 到 `7FFFFFFF`；`word render`（0.17.0 實測）把 `FFFFFFFF` 與重複的 paraId 都照樣寫出、以 0 結束，應該拒絕或警告（#324） |
+| `validate_style_ids` | `styles.xml` 裡同一個 style id 定義兩次時，Word 只用最後一個，不會警告 | `defineStyle` 操作以第一個定義為準：同一個 id 再定義一次時不寫出、也不警告（`ooxml-operation-log` 規格如此寫，0.17.0 實測相同） | 手寫腳本把同一個樣式定義成兩種樣子（#324）、來源檔本來就有重複的樣式 id（#338）時會遇到，列入那兩張的測試 |
+| `validate_comment_markers` | 只查兩件事：`commentRangeStart` 與 `commentRangeEnd` 成對；文件裡每個標記（含 `commentReference`）的 id 在 `comments.xml` 都有條目。反過來不查 | `word form apply` 刪除時會留下沒有引用的註解條目，或只剩引用（#262） | 這兩種情形它**都會放行**（單獨取出這個函式，以合成檔執行確認），#262 要自己定判準 |
 | `validate_deletions`／`validate_insertions` | `w:del` 裡必須用 `w:delText`（與 `w:delInstrText`），`w:ins` 裡不該有不在 `w:del` 內的 `w:delText` | `docx-revision-parsing` 規格管讀取；PR #243 的腳本寫修訂 | PR #243 合併後就有：腳本在刪除的 run 寫 `w:delText`，測試依修訂種類檢查標籤 |
 | `RedliningValidator`（`--author`） | 比對原檔與改後的文字，找出沒有包在 `w:ins`／`w:del` 裡的改動；不論作者，`--author` 只標示這是修訂工作，不用來過濾 | PR #243 的腳本在寫出前做 reject-all／accept-all 的比對，範圍內更嚴 | PR #243 合併後就有，不必另外補 |
 
@@ -145,9 +145,9 @@ macdoc 現況：che-pptx-mcp 有 `duplicate_slide`、`delete_slide`、`reorder_s
   好讓字串搜尋找得到跨 run 的文字。這與 macdoc 的底線相反：沒有要改的 run 不能動。macdoc 的做法是在讀取端
   處理跨 run 的文字，寫入端只動被點名的地方。它提到的一個細節倒是通用的：沒有 `xml:space="preserve"` 的
   `w:t` 頭尾空白不會被畫出來，所以「搜尋到的文字」要以 Word 畫出來的為準。
-- **建立新文件的陷阱（多數不適用）。** 那一段是 docx-js 的 API 陷阱。`word-builder-swift` 是 docx-js 的
-  Swift 移植，其中三條值得對一次自己的行為：表格要同時設表格欄寬與每格寬度；表格網底要用 `clear` 而不是
-  `solid`（否則是黑的）；標題樣式要各自設字型、段前段後與 `keepNext`。沒有核對 `word-builder-swift` 現在的預設。
+- **建立新文件的陷阱（不適用）。** 那一段是 docx-js 的 API 陷阱：表格要同時設表格欄寬與每格寬度；表格網底要用
+  `clear` 而不是 `solid`（否則是黑的）；標題樣式要各自設字型、段前段後與 `keepNext`。`word-builder-swift` 自 1.0.0 起
+  只包裝 ooxml-swift 的編輯操作，自己不產生表格、網底與標題樣式，沒有預設值可以核對。
 
 ## 7. 驗收方式
 
@@ -185,21 +185,24 @@ raw channel 的重播）有沒有可能寫出資料夾條目，**沒有核對**�
 
 ## 9. 沒有讀、沒有驗證的部分
 
-- upstream 的腳本一支都沒有執行；「會讓檔案損毀」這類說法是它的主張，macdoc 這邊沒有重現。
-- 沒有讀 `pptx-swift`、`word-builder-swift`、`ooxml-swift` 的實作，凡是寫「要核對」「沒有核對」的地方都是問題，不是結論。
+- upstream 的腳本只單獨執行過 `validate_comment_markers` 這一個函式（§3）；「會讓檔案損毀」這類說法是它的主張，macdoc 這邊沒有重現。
+- 沒有讀 `pptx-swift` 的實作，`ooxml-swift` 只查了 §3 寫明實測的兩點；凡是寫「要核對」「沒有核對」的地方都是問題，不是結論。
 - 沒有讀 XSD 檔與 `pdf/REFERENCE.md`；`pdf/FORMS.md` 只讀了大綱與開頭。
 - 「libxml2 能做 XML Schema 驗證」與「PDFKit 能讀寫表單欄位的值」來自對系統函式庫的一般認識，沒有寫程式試過。
 
 ## 10. 後續去處
 
-每一項都已記到對應的 issue，或另開了 issue。寫進去的是 upstream 的說法與要決定的事，除了第一列已完成、第二列有未合併的 PR（PsychQuant/ooxml-swift 的 #263），
+標為「可以補」「要核對」或「設計輸入」的每一項，都記到對應的 issue 或另開了 issue。寫進去的是 upstream 的說法與要決定的事，除了第一列已完成、第二列有未合併的 PR（PsychQuant/ooxml-swift 的 #263），
 其餘在寫這份紀錄時（2026-12-25）都還沒有實作。
 
 | 動作 | 對象 | 紀錄 |
 |---|---|---|
 | `mdocx-author` skill 寫明手寫 `paraId` 的範圍 | #337 | 已完成，見 PR #341 |
 | DSL 寫出的文字頭尾有空白時帶 `xml:space="preserve"`，並加測試（還原既有檔案的路徑維持原檔寫法） | PsychQuant/ooxml-swift#259（#336 的 C6） | LINK-comment-ooxml-swift-259 |
-| 註解的四個檔案一起處理；「對得上」的定義 | #262 | LINK-comment-macdoc-262 |
+| 註解的四個檔案一起處理；upstream 的註解檢查不涵蓋的兩種情形要自訂判準 | #262 | LINK-comment-macdoc-262 |
+| 新增元素後的 id 唯一性與 `r:id` 引用檢查（§2 第 2 點） | #327 | LINK-comment-macdoc-327 |
+| 手寫的 paraId 超出範圍或重複時拒絕或警告（§3） | #324 | LINK-comment-macdoc-324 |
+| 同一個樣式 id 定義兩次的測試（§3） | #324、#338 | LINK-comment-macdoc-324、LINK-comment-macdoc-338 |
 | 段落標記刪除時把段落併起來，並當成 `--revisions final` 的測試 | #239 | LINK-comment-macdoc-239 |
 | §4 的格式層限制寫進版面陷阱與規格 | #291、#290 | LINK-comment-macdoc-291、LINK-comment-macdoc-290 |
 | `duplicate_slide`、`delete_slide` 的封裝登記與清理對照 §5 核對 | #278、#90 | LINK-comment-macdoc-278、LINK-comment-macdoc-90 |
