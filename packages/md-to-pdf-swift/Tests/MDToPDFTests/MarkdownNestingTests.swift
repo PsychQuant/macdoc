@@ -20,6 +20,9 @@ struct MarkdownNestingTests {
         #expect(!MarkdownNesting.exceedsLimit(quotes(253)))
         #expect(MarkdownNesting.exceedsLimit(quotes(254)))
         #expect(!MarkdownNesting.exceedsLimit(""))
+        // A list is two levels: the list and its item.
+        #expect(!MarkdownNesting.exceedsLimit(lists(126)))
+        #expect(MarkdownNesting.exceedsLimit(lists(127)))
         // What stands after a deep element is looked at too.
         #expect(MarkdownNesting.exceedsLimit("甲\n\n\(quotes(3))\n\n- 乙\n\n\(quotes(254))\n"))
         #expect(!MarkdownNesting.exceedsLimit(String(repeating: "\(quotes(100))\n\n甲\n\n", count: 5)))
@@ -29,7 +32,7 @@ struct MarkdownNestingTests {
     @Test("a document nested too deep fails with an error, not with a stack overflow")
     func conversion() throws {
         let converter = MarkdownPDFConverter()
-        for markdown in [quotes(100), lists(50)] {
+        for markdown in [quotes(100), quotes(253), lists(50), lists(126)] {
             #expect(try converter.convert(markdown: markdown).data.starts(with: Data("%PDF".utf8)))
         }
         let emphasis = String(repeating: "*a ", count: 10_000) + "b" + String(repeating: "*", count: 10_000)

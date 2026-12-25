@@ -646,17 +646,16 @@ private struct StyledTextBuilder: MarkupWalker {
     private static let linkSchemes: Set<String> = ["http", "https", "mailto"]
 
     mutating func visitLink(_ link: Markdown.Link) {
-        if let destination = link.destination, let scheme = Self.url(from: destination)?.scheme?.lowercased(),
-           !Self.linkSchemes.contains(scheme) {
-            warnings.append(.linkNotWritten(url: destination))
+        let destination = link.destination ?? ""
+        guard let url = Self.url(from: destination),
+              url.scheme.map({ Self.linkSchemes.contains($0.lowercased()) }) ?? true else {
+            // Text that looks like a link but leads nowhere would mislead. An empty
+            // destination loses nothing, so it is not reported.
+            if !destination.isEmpty { warnings.append(.linkNotWritten(url: destination)) }
             descendInto(link)
             return
         }
-        var extra: Attributes = [.foregroundColor: theme.linkColor]
-        if let destination = link.destination, let url = Self.url(from: destination) {
-            extra[.link] = url
-        }
-        with(extra) { builder in
+        with([.foregroundColor: theme.linkColor, .link: url]) { builder in
             builder.descendInto(link)
         }
     }
@@ -743,7 +742,8 @@ private struct StyledTextBuilder: MarkupWalker {
         // The file stores the image before it is turned.
         let stored = loaded.orientation.swapsSides ? CGSize(width: size.height, height: size.width) : size
         func limited(_ pixels: Int, _ points: CGFloat) -> Int {
-            min(pixels, max(1, Int((points / 72 * CGFloat(max(maximumImagePPI, 1))).rounded())))
+            // The smaller one is taken first: a huge limit gives a number that no Int holds.
+            max(1, Int(min(CGFloat(pixels), (points / 72 * CGFloat(max(maximumImagePPI, 1))).rounded())))
         }
         let key = ScaledImageKey(
             file: file, width: limited(loaded.image.width, stored.width), height: limited(loaded.image.height, stored.height)

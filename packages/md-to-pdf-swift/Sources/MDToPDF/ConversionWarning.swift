@@ -11,8 +11,8 @@ public enum ConversionWarning: Equatable, Sendable {
     /// An image outside the directory `ImageScope.sourceDirectory` allows, whether the file
     /// exists or not; `path` is the resolved path.
     case imageOutsideDirectory(path: String)
-    /// A link whose destination has a scheme other than http, https and mailto; `url` is
-    /// the destination as written. Its text is shown like the text around it.
+    /// A link whose destination has a scheme other than http, https and mailto, or is no
+    /// URL; `url` is the destination as written. Its text is shown like the text around it.
     case linkNotWritten(url: String)
     /// A page on which a line does not fit the content height. Pages count from 0.
     case pageOverflow(page: Int)

@@ -259,6 +259,12 @@ struct MarkdownStylerTests {
             let strong = try #require(styled.text.font(of: "粗"))
             #expect(weightTrait(of: strong) > weightTrait(of: regular))
         }
+
+        // An empty destination leads nowhere: no link, and nothing to report.
+        let empty = styler.style("[甲]()\n")
+        #expect(empty.text.attribute(.link, of: "甲") == nil)
+        #expect(empty.text.attribute(.foregroundColor, of: "甲") as? NSColor == plain)
+        #expect(empty.warnings.isEmpty)
     }
 
     // MARK: Image handling

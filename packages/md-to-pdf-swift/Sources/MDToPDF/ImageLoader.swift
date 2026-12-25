@@ -67,7 +67,8 @@ enum ImageLoader {
     /// Whether a file is in a directory or below it, once symbolic links are followed. A
     /// file that does not exist is where the links and the existing part of its path lead.
     static func isInside(_ file: URL, directory: URL) -> Bool {
-        guard let container = realComponents(of: directory.path),
+        guard directory.path.hasPrefix("/"), file.path.hasPrefix("/"),
+              let container = realComponents(of: directory.path),
               let components = realComponents(of: file.path) else { return false }
         // Component by component: /a/doc2 is not in /a/doc.
         return components.count > container.count && components.starts(with: container)

@@ -12,7 +12,8 @@ public enum MarkdownNesting {
     /// a list takes two for each of its levels, and the text at the end is one.
     ///
     /// A release build used up a stack of 8 MB between 1000 and 1500 levels; this leaves
-    /// room for debug builds.
+    /// room for debug builds. Secondary threads have 512 KB unless they ask for more: convert
+    /// on the main thread, or on one with a stack of 8 MB.
     public static let limit = 256
 
     /// Whether a document is nested deeper than `limit`. `MarkdownPDFConverter` checks this

@@ -2,7 +2,7 @@
 
 ### Requirement: Block layout of GFM elements
 
-`MarkdownStyler` SHALL produce styled text for every GFM block element: headings of levels 1 to 6, paragraphs, block quotes, ordered and unordered lists with nesting, task lists, fenced and indented code blocks, tables, and thematic breaks. Headings SHALL carry `PagedLayout.keepWithNext`. An ordered list SHALL be numbered from the start number of its first item, increasing by one. A task-list item of an unordered list SHALL begin with ☑ when checked and ☐ when unchecked, in place of the bullet; one of an ordered list SHALL begin with its number followed by the box, and SHALL count in the numbering. A nested list item SHALL start further right than its parent item. A code block SHALL keep its lines and leading spaces unchanged. A table SHALL be laid out header row first, then body rows in source order, each column aligned as its delimiter row says. A table inside a block quote or a list item SHALL start at the indent of the text there and end at the right edge of the content area, with its columns sharing that width equally (an indent of more than half of the content width counts as half), and the bar of a block quote SHALL run beside its tables without a break; a quote that ends with a table SHALL end its bar at the lower border of the table. A soft line break SHALL become one space and a hard line break SHALL become a line separator inside the same paragraph. A code block and a block quote SHALL be laid out as paragraphs that break across pages line by line: when one does not fit in the rest of its page, its first lines SHALL stay on that page, the following lines SHALL continue on the next pages, and no line SHALL be lost.
+`MarkdownStyler` SHALL produce styled text for every GFM block element: headings of levels 1 to 6, paragraphs, block quotes, ordered and unordered lists with nesting, task lists, fenced and indented code blocks, tables, and thematic breaks. Headings SHALL carry `PagedLayout.keepWithNext`. An ordered list SHALL be numbered from the start number of its first item, increasing by one. A task-list item of an unordered list SHALL begin with ☑ when checked and ☐ when unchecked, in place of the bullet; one of an ordered list SHALL begin with its number followed by the box, and SHALL count in the numbering. A nested list item SHALL start further right than its parent item. A code block SHALL keep its lines and leading spaces unchanged. A table SHALL be laid out header row first, then body rows in source order, each column aligned as its delimiter row says. A table inside a block quote or a list item SHALL start at the indent of the text there and end at the right edge of the content area, with its columns sharing that width equally (an indent of more than half of the content width counts as half), and the bar of a block quote SHALL run beside its tables without a break; a quote that ends with a table SHALL end its bar at the lower border of the table. Text SHALL be laid out with the characters it is written with: hyphens, dots and straight quotation marks SHALL NOT be replaced by dashes, an ellipsis or curly ones. A soft line break SHALL become one space and a hard line break SHALL become a line separator inside the same paragraph. A code block and a block quote SHALL be laid out as paragraphs that break across pages line by line: when one does not fit in the rest of its page, its first lines SHALL stay on that page, the following lines SHALL continue on the next pages, and no line SHALL be lost.
 
 #### Scenario: Headings are kept with what follows
 
@@ -55,6 +55,12 @@
 
 - **WHEN** a paragraph holds a soft break and a hard break
 - **THEN** the soft break is a space and the hard break a line separator
+
+##### Example: plain punctuation
+
+- **GIVEN** the paragraph `執行 macdoc --help... "x" it's 'y' ---`
+- **WHEN** it is styled
+- **THEN** the text is those characters unchanged, and the last hyphen maps to its own line and column of the source
 
 ##### Example: soft and hard break
 
@@ -112,7 +118,7 @@
 
 ### Requirement: Inline styles
 
-`MarkdownStyler` SHALL express inline elements through the attributes the layout engine supports: strong text in a font heavier than the surrounding text; emphasized text in a font that either carries the italic trait or has a non-zero horizontal shear; strikethrough text with the single strikethrough style; inline code in a monospaced font with a background color; link text with the link attribute set to its destination. Inline code inside strong or emphasized text SHALL stay in the monospaced font at the same size, in the heavier weight or the slant of the text around it; inline code in a heading or a table header without strong text SHALL keep the regular weight. Only destinations with the scheme http, https or mailto, in any letter case, and destinations without a scheme SHALL become links. The text of any other link SHALL be laid out like the text around it, without the link attribute and the link color, and one warning carrying the destination as written SHALL be recorded.
+`MarkdownStyler` SHALL express inline elements through the attributes the layout engine supports: strong text in a font heavier than the surrounding text; emphasized text in a font that either carries the italic trait or has a non-zero horizontal shear; strikethrough text with the single strikethrough style; inline code in a monospaced font with a background color; link text with the link attribute set to its destination. Inline code inside strong or emphasized text SHALL stay in the monospaced font at the same size, in the heavier weight or the slant of the text around it; inline code in a heading or a table header without strong text SHALL keep the regular weight. Only destinations with the scheme http, https or mailto, in any letter case, and destinations without a scheme SHALL become links. The text of any other link, and of one whose destination is empty or is no URL, SHALL be laid out like the text around it, without the link attribute and the link color, and one warning carrying the destination as written SHALL be recorded unless the destination is empty.
 
 #### Scenario: Attributes of styled inline elements
 
@@ -155,6 +161,7 @@ In every row the font has the monospace trait, and in the first three rows the s
 | Destination of the link text 甲粗, 粗 as strong text | Result |
 | --- | --- |
 | https://example.com, HTTPS://EXAMPLE.COM, http://example.com, mailto:a@example.com, other.md, #section, //example.com/x | link attribute, no warning |
+| none, as in `[甲]()` | no link attribute, the color of body text, no warning |
 | javascript:alert(1), JavaScript:x, file:///etc/hosts, smb://h/s | no link attribute, the color of body text, 粗 still heavier, exactly one link-not-written warning carrying the destination |
 
 ### Requirement: Source map
@@ -247,7 +254,7 @@ The source is the one of the example "heading, strong text and inline code".
 
 ### Requirement: Image handling
 
-An image destination SHALL be resolved against the directory of the Markdown file, or against the current directory of the process when the Markdown text is converted without a file; absolute paths and file URLs SHALL be accepted. The scheme of the destination decides, whatever its letter case: http and https are network destinations, and file is a file URL with or without the two slashes. The path of a file URL is percent-decoded; like any other path it is relative to the directory of the Markdown file unless it starts with a slash. A path SHALL be tried as written first and percent-decoded only when no file has that name. An empty destination, or a file URL with nothing after the scheme and the slashes that belong to it, names no file: it SHALL be treated as an image that is not found, with an empty path. A readable local image SHALL become an attachment whose size in points is its pixel size times 72 divided by its resolution (72 when the file states none), for the image turned upright as its orientation states, scaled down proportionally, never up, until it fits both the width and the height left for its line. An image whose file states an orientation (EXIF orientation 2 to 8) SHALL be shown upright; the PDF SHALL store its pixels as the file does. The width left for a line is the content width less the indent of the list item or block quote the image is in; inside a table cell it is the width of the cell without its padding and borders. The height left is the content height; inside a table cell it is the content height without the padding and the borders of the cell, and in the last row without the margin below the table. When the image is not alone in its paragraph, shares its line with the marker of a list item, or is in a table cell, the height that text takes below its baseline is subtracted too. A table row whose text and image together are taller than a page is reported as a page overflow. Scaling changes the size at which the image is placed, not its pixels: the PDF SHALL store the image with the pixel size of the file, whatever display the converting machine has, unless the caller sets `maximumImagePPI`. With that limit, an image with more pixels per inch at the size it is placed SHALL be scaled down to the limit, as a JPEG when every pixel is opaque and without loss otherwise; an image within the limit SHALL be stored as without one. An image whose header states more than `maximumImagePixels` pixels (134,217,728 by default) SHALL be treated as unreadable and SHALL NOT be decoded. A file SHALL be read and decoded once per document, however often it is referred to. An image whose destination has the scheme http or https SHALL NOT be fetched. A destination that leads, through any symbolic links, to something other than a regular file (a directory, a device, a named pipe) SHALL be treated as unreadable and SHALL NOT be opened. A file that is replaced while it is being loaded SHALL NOT make the conversion wait: what is opened is checked again, and read through the same file descriptor. By default a destination can name any local file. When the caller sets `imageScope` to the source directory, an image outside the directory of the Markdown file, once symbolic links are followed, SHALL NOT be opened, and SHALL be recorded as outside the directory whether the file exists or not. Only raster images are embedded: a file the system cannot decode as a raster image, which includes SVG and PDF files, is unreadable as an image. When an image is not embedded — network destination, file outside the allowed directory, file not found, or file unreadable as an image — its alternative text SHALL be laid out in its place (the destination when the alternative text is empty) and one warning SHALL be recorded. None of these cases SHALL fail the conversion.
+An image destination SHALL be resolved against the directory of the Markdown file, or against the current directory of the process when the Markdown text is converted without a file; absolute paths and file URLs SHALL be accepted. The scheme of the destination decides, whatever its letter case: http and https are network destinations, and file is a file URL with or without the two slashes. The path of a file URL is percent-decoded; like any other path it is relative to the directory of the Markdown file unless it starts with a slash. A path SHALL be tried as written first and percent-decoded only when no file has that name. An empty destination, or a file URL with nothing after the scheme and the slashes that belong to it, names no file: it SHALL be treated as an image that is not found, with an empty path. A readable local image SHALL become an attachment whose size in points is its pixel size times 72 divided by its resolution (72 when the file states none), for the image turned upright as its orientation states, scaled down proportionally, never up, until it fits both the width and the height left for its line. An image whose file states an orientation (EXIF orientation 2 to 8) SHALL be shown upright; the PDF SHALL store its pixels as the file does. The width left for a line is the content width less the indent of the list item or block quote the image is in; inside a table cell it is the width of the cell without its padding and borders. The height left is the content height; inside a table cell it is the content height without the padding and the borders of the cell, and in the last row without the margin below the table. When the image is not alone in its paragraph, shares its line with the marker of a list item, or is in a table cell, the height that text takes below its baseline is subtracted too. A table row whose text and image together are taller than a page is reported as a page overflow. Scaling changes the size at which the image is placed, not its pixels: the PDF SHALL store the image with the pixel size of the file, whatever display the converting machine has, unless the caller sets `maximumImagePPI`. With that limit, an image with more pixels per inch at the size it is placed SHALL be scaled down to the limit, as a JPEG when every pixel is opaque and without loss otherwise; an image within the limit SHALL be stored as without one. An image whose header states more than `maximumImagePixels` pixels (134,217,728 by default) SHALL be treated as unreadable and SHALL NOT be decoded. A file SHALL be read and decoded once per document, however often it is referred to. An image whose destination has the scheme http or https SHALL NOT be fetched. A destination with the scheme data holds the image itself, which is not embedded: the image is unreadable, and in the text laid out and in the warning only the start of the destination up to its first semicolon or comma, at most 64 characters, stands for it. A destination that leads, through any symbolic links, to something other than a regular file (a directory, a device, a named pipe) SHALL be treated as unreadable and SHALL NOT be opened. A file that is replaced while it is being loaded SHALL NOT make the conversion wait: what is opened is checked again, and read through the same file descriptor. By default a destination can name any local file. When the caller sets `imageScope` to the source directory, an image outside the directory of the Markdown file, once symbolic links are followed, SHALL NOT be opened, and SHALL be recorded as outside the directory whether the file exists or not. Only raster images are embedded: a file the system cannot decode as a raster image, which includes SVG and PDF files, is unreadable as an image. When an image is not embedded — network destination, file outside the allowed directory, file not found, or file unreadable as an image — its alternative text SHALL be laid out in its place (the destination when the alternative text is empty) and one warning SHALL be recorded. None of these cases SHALL fail the conversion.
 
 #### Scenario: Local image
 
@@ -274,6 +281,14 @@ An image destination SHALL be resolved against the directory of the Markdown fil
 | https://example.com/a.png | 示意圖 | 示意圖 | network image not fetched, carrying the URL |
 | missing.png, which does not exist | empty | missing.png | image not found, carrying the resolved path |
 | broken.png, a file holding the text not an image | 壞圖 | 壞圖 | image unreadable, carrying the resolved path |
+
+##### Example: image written into the destination
+
+| Destination, followed by 100000 characters of data | Alternative text | Text laid out | Warning |
+| --- | --- | --- | --- |
+| data:image/png;base64, | empty | data:image/png | image unreadable, carrying data:image/png |
+| DATA:image/png;base64, | 圖表 | 圖表 | image unreadable, carrying DATA:image/png |
+| data: | empty | the first 64 characters of the destination | image unreadable, carrying the same 64 characters |
 
 ##### Example: named pipe as an image
 
@@ -437,7 +452,7 @@ With the default page setup, for every row there is one page, no page overflows,
 | 2000 × 1000 pixels, opaque, placed 451.28 pt wide | 150 | 940 × 470 pixels, JPEG |
 | 2000 × 1000 pixels, half transparent | 150 | 940 × 470 pixels, no JPEG |
 | 100 × 50 pixels, placed 100 pt wide | 150 | 100 × 50 pixels, no JPEG |
-| 2000 × 1000 pixels, opaque | none | 2000 × 1000 pixels, no JPEG |
+| 2000 × 1000 pixels, opaque | none, or the largest number the type holds | 2000 × 1000 pixels, no JPEG |
 
 #### Scenario: Scope of the source directory
 
@@ -630,6 +645,8 @@ A document nested deeper than 256 levels SHALL fail the conversion with an error
 | --- | --- |
 | 253 nested block quotes holding x (the document, 253 quotes, a paragraph, its text) | no |
 | 254 nested block quotes holding x | yes |
+| 126 nested lists (the document, 126 lists with one item each, a paragraph, its text) | no |
+| 127 nested lists | yes |
 | an empty document | no |
 | shallow blocks followed by 254 nested block quotes | yes |
 | five times 100 nested block quotes with a paragraph after each | no |
@@ -643,7 +660,7 @@ A document nested deeper than 256 levels SHALL fail the conversion with an error
 
 | Source | Result |
 | --- | --- |
-| 100 nested block quotes, or 50 nested lists | PDF data |
+| 100 or 253 nested block quotes, or 50 or 126 nested lists | PDF data |
 | 10,000 nested block quotes, 1000 nested lists, or 10,000 nested emphases | the nesting-too-deep error carrying 256 |
 
 ##### Example: ten thousand nested quotes

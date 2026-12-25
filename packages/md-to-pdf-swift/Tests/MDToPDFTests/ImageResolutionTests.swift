@@ -47,10 +47,12 @@ struct ImageResolutionTests {
         #expect(small.sizes.contains([100, 50]), "\(small.sizes)")
         #expect(!small.hasJPEG)
 
-        // Without a limit nothing changes.
-        let whole = try stored("opaque.png", in: directory, ppi: nil)
-        #expect(whole.sizes.contains([2000, 1000]), "\(whole.sizes)")
-        #expect(!whole.hasJPEG)
+        // Without a limit nothing changes, nor with one whose number of pixels no Int holds.
+        for ppi in [nil, Int.max] {
+            let whole = try stored("opaque.png", in: directory, ppi: ppi)
+            #expect(whole.sizes.contains([2000, 1000]), "\(whole.sizes)")
+            #expect(!whole.hasJPEG)
+        }
     }
 
     @Test("the picture stays the same picture: its size on the page and its color")
