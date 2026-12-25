@@ -180,10 +180,11 @@ public final class TextKit1PagedLayout: PagedLayout {
     /// - a table row that hangs over the bottom edge, or is cut by the page end, and does
     ///   not start at the top of the page, moves to the next page as a whole;
     /// - a row with a single cell that starts at the top of the page and is taller than
-    ///   the page continues on the next page from the first line that does not fit;
+    ///   the page continues on the next page from the first line that does not fit, where
+    ///   TextKit can do that: only for a row that starts the text;
     /// - any other line that hangs over the bottom edge moves to the next page.
-    /// A row with several cells that is taller than a page cannot be continued by
-    /// TextKit; it is left as it is and reported in `overflowPages`.
+    /// Any other row that is taller than a page cannot be continued by TextKit; it is left
+    /// as it is and reported in `overflowPages`.
     private func settlePageEnd(of container: NSTextContainer, glyphs: NSRange, glyphCount: Int) -> NSRange {
         var glyphs = glyphs
         for _ in 0..<4 {

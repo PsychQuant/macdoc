@@ -554,9 +554,14 @@ extension MacDoc {
         private func convertMDToPDF(inputURL: URL) throws {
             // 先決定輸出路徑：--stdout 在這裡被拒絕，轉換還沒開始。
             let outputURL = try resolveBinaryOutputURL(inputURL: inputURL, ext: "pdf")
-            let converted = try MarkdownPDFConverter().convert(input: inputURL)
-            try converted.data.write(to: outputURL)
-            FileHandle.standardError.write(Data("已寫入: \(outputURL.path)\n".utf8))
+            let converted: MarkdownPDFConverter.Output
+            do {
+                converted = try MarkdownPDFConverter().convert(input: inputURL)
+                try converted.data.write(to: outputURL)
+            } catch {
+                throw PrintableError(description: Self.printable(MacDoc.message(for: error)))
+            }
+            FileHandle.standardError.write(Data("已寫入: \(Self.printable(outputURL.path))\n".utf8))
             for warning in converted.warnings {
                 FileHandle.standardError.write(Data("警告：\(Self.message(for: warning))\n".utf8))
             }
@@ -577,18 +582,34 @@ extension MacDoc {
             }
         }
 
-        /// 路徑與網址來自 Markdown 檔，可能含換行或終端機的控制序列。印出前把控制字元
-        /// 換成 `\u{XX}` 的寫法，一則警告就維持一行，也不會改動終端機的狀態。
+        /// 錯誤訊息裡的檔名也可能含控制字元；換掉之後以原本的方式結束。
+        private struct PrintableError: Error, CustomStringConvertible {
+            let description: String
+        }
+
+        /// 路徑、網址與檔名可能含換行、終端機的控制序列，或改變顯示方向的字元。印出前
+        /// 換成 `\u{XX}` 的寫法，一則訊息就維持一行，看到的順序也是真正的順序。
         private static func printable(_ text: String) -> String {
             var result = ""
             for scalar in text.unicodeScalars {
-                if scalar.value < 0x20 || (0x7F...0x9F).contains(scalar.value) {
+                if changesDisplay(scalar) {
                     result += "\\u{" + String(scalar.value, radix: 16, uppercase: true) + "}"
                 } else {
                     result.unicodeScalars.append(scalar)
                 }
             }
             return result
+        }
+
+        /// 控制字元、行分隔與段落分隔字元（U+2028、U+2029），以及方向控制字元
+        /// （Unicode 的 Bidi_Control 屬性）。
+        private static func changesDisplay(_ scalar: Unicode.Scalar) -> Bool {
+            switch scalar.properties.generalCategory {
+            case .control, .lineSeparator, .paragraphSeparator:
+                return true
+            default:
+                return scalar.properties.isBidiControl
+            }
         }
 
         /// Markdown → PDF 用不到的選項一律拒絕並點名，不默默忽略：被忽略的選項看起來

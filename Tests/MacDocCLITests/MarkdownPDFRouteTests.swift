@@ -157,6 +157,47 @@ struct MarkdownPDFRouteTests {
         #expect(!result.stderr.unicodeScalars.contains { $0.value == 0x1B })
     }
 
+    /// spec-example: md-to-pdf-conversion / line separators and direction controls
+    @Test("line and paragraph separators and direction controls of a destination are printed escaped")
+    func directionControlsInWarnings() throws {
+        // U+2028, U+2029, U+202E, U+2066, U+200F and U+061C, percent-encoded.
+        let workspace = try Workspace(markdown: "![圖](a%E2%80%A8b%E2%80%A9c%E2%80%AEd%E2%81%A6e%E2%80%8Ff%D8%9Cg.png)\n")
+        defer { workspace.remove() }
+        let result = try CLITestHelper.convert(to: "pdf", input: workspace.input.path)
+
+        #expect(result.exitCode == 0, "stderr: \(result.stderr)")
+        let expected = "/a\\u{2028}b\\u{2029}c\\u{202E}d\\u{2066}e\\u{200F}f\\u{61C}g.png"
+        #expect(result.stderr.contains(expected), "stderr: \(result.stderr)")
+    }
+
+    /// spec-example: md-to-pdf-conversion / control characters in the route's own paths
+    @Test("the path written, the name of a file that is not UTF-8 and a write error are printed escaped")
+    func controlCharactersInOwnPaths() throws {
+        let workspace = try Workspace(markdown: "內文\n", fileName: "n\u{1B}[31m\u{202E}.md")
+        defer { workspace.remove() }
+        let escaped = "/n\\u{1B}[31m\\u{202E}"
+        func hasNoControls(_ text: String) -> Bool {
+            !text.unicodeScalars.contains { $0.value == 0x1B || $0.value == 0x202E }
+        }
+
+        let written = try CLITestHelper.convert(to: "pdf", input: workspace.input.path)
+        #expect(written.exitCode == 0)
+        #expect(written.stderr.contains("已寫入: ") && written.stderr.contains(escaped + ".pdf\n"), "stderr: \(written.stderr)")
+        #expect(hasNoControls(written.stderr))
+
+        let unwritable = try CLITestHelper.convert(
+            to: "pdf", input: workspace.input.path, flags: ["--output", workspace.file("no\u{1B}/x\u{202E}.pdf").path]
+        )
+        #expect(unwritable.exitCode != 0)
+        #expect(hasNoControls(unwritable.stderr), "stderr: \(unwritable.stderr)")
+
+        try Data([0x63, 0x61, 0x66, 0xE9, 0x0A]).write(to: workspace.input)
+        let latin = try CLITestHelper.convert(to: "pdf", input: workspace.input.path)
+        #expect(latin.exitCode != 0)
+        #expect(latin.stderr.contains("無法以 UTF-8 讀取檔案: ") && latin.stderr.contains(escaped + ".md"), "stderr: \(latin.stderr)")
+        #expect(hasNoControls(latin.stderr))
+    }
+
     // MARK: Route documentation
 
     /// spec-example: md-to-pdf-conversion / committed files
