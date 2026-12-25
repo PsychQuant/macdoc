@@ -102,7 +102,7 @@
 | Source holding the same table | After layout with the default page setup |
 | --- | --- |
 | two nested block quotes, between the paragraphs 前 and 後 | one bar at 1.5 pt and one at 14.5 pt, and the left border at 26 pt within 0.5 pt |
-| a list item 項目 | the left border at the left edge of 項 within 0.5 pt, no ink more than 0.5 pt beyond the content area |
+| a list item 項目 | the left border at the left edge of 項 within 1 pt, no ink more than 0.5 pt beyond the content area |
 
 ##### Example: quoted table on several pages
 
@@ -453,11 +453,12 @@ With the default page setup, for every row there is one page, no page overflows,
 | in.png, sub/in.png, sub/../in.png, the absolute path of in.png | embedded, no warning | |
 | none.png, which does not exist | one image-not-found warning | |
 | ../out/x.png, its absolute path and its file URL, link.png, folder/x.png, ../doc2/y.png | alternative text, one outside-directory warning | embedded, no warning |
-| ../out/none.png, which does not exist | alternative text, one outside-directory warning | |
+| ../out/none.png, which does not exist; a symbolic link in doc to it; two symbolic links in doc that lead to each other | alternative text, one outside-directory warning | |
+| a symbolic link in doc to sub/none.png, which does not exist | one image-not-found warning | |
 
 ### Requirement: Default page setup and theme
 
-Without arguments the converter SHALL use `PageSetup.a4` and `Theme.default`. Both SHALL be replaceable by the caller. A theme font that is not installed SHALL be replaced by the system font of the same size and SHALL NOT fail the conversion. A theme font name SHALL be accepted as a family name or as a PostScript name, and both SHALL resolve to the installed font of that name, so that all text set in one theme font comes from one font file. Characters the code font does not have, such as CJK ideographs, SHALL be set in the body font of the theme, in code blocks, inline code and raw HTML; the other characters of code stay monospaced.
+Without arguments the converter SHALL use `PageSetup.a4` and `Theme.default`. Both SHALL be replaceable by the caller. A theme font that is not installed SHALL be replaced by the system font of the same size and SHALL NOT fail the conversion. A theme font name SHALL be accepted as a family name or as a PostScript name, and both SHALL resolve to the installed font of that name, so that all text set in one theme font comes from one font file. Characters the code font does not have, such as CJK ideographs, SHALL be set in the body font of the theme, in code blocks, inline code and raw HTML, except in a code font that has no italic face and is slanted for emphasis; the other characters of code stay monospaced.
 
 #### Scenario: Defaults and overrides
 

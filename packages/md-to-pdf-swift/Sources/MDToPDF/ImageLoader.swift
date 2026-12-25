@@ -65,23 +65,38 @@ enum ImageLoader {
     }
 
     /// Whether a file is in a directory or below it, once symbolic links are followed. A
-    /// file that does not exist is where the part of its path that exists leads.
+    /// file that does not exist is where the links and the existing part of its path lead.
     static func isInside(_ file: URL, directory: URL) -> Bool {
-        let container = realComponents(of: directory)
-        let components = realComponents(of: file)
+        guard let container = realComponents(of: directory.path),
+              let components = realComponents(of: file.path) else { return false }
         // Component by component: /a/doc2 is not in /a/doc.
         return components.count > container.count && components.starts(with: container)
     }
 
-    private static func realComponents(of url: URL) -> [String] {
-        var existing = url.path.split(separator: "/").map(String.init)
+    /// The components of an absolute path without symbolic links; nil when its links lead
+    /// in a circle. `realpath` gives nothing for a path that does not exist, so a link to a
+    /// missing file is followed here.
+    private static func realComponents(of path: String, followedLinks: Int = 0) -> [String]? {
+        var existing = path.split(separator: "/").map(String.init)
         var missing: [String] = []
         while true {
-            if let real = realpath("/" + existing.joined(separator: "/"), nil) {
+            let current = "/" + existing.joined(separator: "/")
+            if let real = realpath(current, nil) {
                 defer { free(real) }
-                return String(cString: real).split(separator: "/").map(String.init) + missing.reversed()
+                var result = String(cString: real).split(separator: "/").map(String.init)
+                for component in missing.reversed() where component != "." {
+                    if component == ".." { _ = result.popLast() } else { result.append(component) }
+                }
+                return result
             }
             guard let last = existing.popLast() else { return missing.reversed() }
+            if let target = try? FileManager.default.destinationOfSymbolicLink(atPath: current) {
+                guard followedLinks < 32 else { return nil }
+                let start = target.hasPrefix("/") ? [target] : existing + [target]
+                return realComponents(
+                    of: "/" + (start + missing.reversed()).joined(separator: "/"), followedLinks: followedLinks + 1
+                )
+            }
             missing.append(last)
         }
     }
@@ -145,12 +160,16 @@ enum ImageLoader {
     /// PDF stores as it is, and otherwise a bitmap, which a PDF stores without loss. Nil
     /// when it cannot be made.
     static func scaled(_ image: CGImage, width: Int, height: Int) -> CGImage? {
-        let own = image.colorSpace.flatMap { $0.model == .rgb && $0.supportsOutput ? $0 : nil }
-        guard let space = own ?? CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(
-                  data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-              ) else { return nil }
+        // In the color space of the image when a bitmap can have it, and in sRGB otherwise
+        // (gray, CMYK, extended range).
+        let spaces = [image.colorSpace.flatMap { $0.model == .rgb ? $0 : nil }, CGColorSpace(name: CGColorSpace.sRGB)]
+        let contexts = spaces.lazy.compactMap { $0 }.compactMap { space in
+            CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+        }
+        guard let context = contexts.first, let space = context.colorSpace else { return nil }
         context.interpolationQuality = .high
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         guard let result = context.makeImage() else { return nil }

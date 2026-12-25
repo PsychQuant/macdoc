@@ -54,6 +54,7 @@ The Markdown → PDF route of issue #305 was merged with a list of known limitat
     - CONVERSIONS.md
     - README.md
     - docs/md-to-pdf-benchmark.md
+    - .claude/rules/cli-design/convert-entry-point.md
   - New:
     - packages/md-to-pdf-swift/Sources/MDToPDF/MarkdownNesting.swift
     - packages/md-to-pdf-swift/Tests/MDToPDFTests/CodeFontTests.swift

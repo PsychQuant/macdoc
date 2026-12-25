@@ -24,6 +24,14 @@ struct ImageScopeTests {
         try FileManager.default.createSymbolicLink(
             atPath: document.appendingPathComponent("folder").path, withDestinationPath: "../out"
         )
+        // Links to files that do not exist: one outside, one inside, two in a circle.
+        for (name, target) in [
+            ("dangling.png", "../out/none.png"), ("inner.png", "sub/none.png"), ("a.png", "b.png"), ("b.png", "a.png"),
+        ] {
+            try FileManager.default.createSymbolicLink(
+                atPath: document.appendingPathComponent(name).path, withDestinationPath: target
+            )
+        }
         let outside = directory.url.appendingPathComponent("out/x.png").path
 
         var styler = MarkdownStyler()
@@ -39,8 +47,13 @@ struct ImageScopeTests {
             .imageNotFound(path: document.appendingPathComponent("none.png").standardizedFileURL.path),
         ])
 
-        let refused = ["../out/x.png", outside, "file://\(outside)", "link.png", "folder/x.png", "../doc2/y.png", "../out/none.png"]
-        for name in refused {
+        let inner = styler.style("![圖](inner.png)\n", baseDirectory: document)
+        #expect(inner.warnings.count == 1)
+        if case .imageNotFound? = inner.warnings.first {} else { Issue.record("\(inner.warnings)") }
+
+        let missingOutside = ["../out/none.png", "dangling.png", "a.png"]
+        let refused = ["../out/x.png", outside, "file://\(outside)", "link.png", "folder/x.png", "../doc2/y.png"]
+        for name in refused + missingOutside {
             let styled = styler.style("![圖](\(name))\n", baseDirectory: document)
             #expect(styled.text.string == "圖\n", "\(name)")
             #expect(styled.text.firstAttachment == nil, "\(name)")
@@ -52,7 +65,7 @@ struct ImageScopeTests {
         }
 
         // The default scope embeds each of them that exists.
-        for name in refused.dropLast() {
+        for name in refused {
             let styled = MarkdownStyler().style("![圖](\(name))\n", baseDirectory: document)
             #expect(styled.text.firstAttachment != nil, "\(name)")
             #expect(styled.warnings.isEmpty, "\(name)")

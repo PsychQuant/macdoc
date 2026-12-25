@@ -123,8 +123,31 @@ struct IndentedTableTests {
         let text = try line("項目", in: item)
         let cell = try line("1", in: item)
         let itemFrame = try #require(Page(0, of: item.layout).ink(y: cell.midY, from: 0))
-        #expect(isNear(itemFrame.lowerBound, text.minX, tolerance: 0.5), "border \(itemFrame.lowerBound), text \(text.minX)")
+        // The text follows the marker at its natural width, the table stands at that width
+        // rounded up.
+        #expect(isNear(itemFrame.lowerBound, text.minX, tolerance: 1), "border \(itemFrame.lowerBound), text \(text.minX)")
         #expect(itemFrame.upperBound <= item.layout.pageSetup.contentSize.width + 0.5)
+    }
+
+    @Test("the bar covers the whole of a row whose cell has several lines")
+    func wrappedCell() throws {
+        let long = String(repeating: "這一格的文字很長。", count: 20)
+        let result = layout(quoted("前\n\n| a | b |\n|---|---|\n| \(long) | 2 |\n| 3 | \(long) |\n\n後"))
+        let page = Page(0, of: result.layout)
+        let bars = page.bars(x: 1.5)
+        #expect(bars.count == 1, "\(bars)")
+        let bar = try #require(bars.first)
+        #expect(isNear(bar.lowerBound, try line("前", in: result).minY, tolerance: 0.5))
+        #expect(bar.upperBound > (try line("後", in: result)).midY)
+
+        // Alone in the quote, so that the table decides both ends of the bar.
+        let alone = layout(quoted("| a | b |\n|---|---|\n| \(long) | 2 |\n| 3 | \(long) |"))
+        let map = Page(0, of: alone.layout)
+        let border = try #require(map.bars(x: 13.25).first)
+        let only = try #require(map.bars(x: 1.5).first)
+        #expect(map.bars(x: 1.5).count == 1)
+        #expect(isNear(only.lowerBound, border.lowerBound, tolerance: 1), "\(only), \(border)")
+        #expect(isNear(only.upperBound, border.upperBound, tolerance: 1), "\(only), \(border)")
     }
 
     @Test("a table in more quotes than the page is wide keeps half of the width and all of its text")

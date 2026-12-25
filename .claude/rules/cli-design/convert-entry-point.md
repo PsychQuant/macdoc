@@ -31,7 +31,7 @@
 (html, docx), (htm, docx)      → HTMLToWordConverter（二進位輸出，不支援 stdout）
 (md, html), (markdown, html)   → MarkdownConverter（支援 --full）
 (md, docx), (markdown, docx)   → MarkdownToWordConverter（二進位輸出，不支援 stdout；支援 --math）
-(md, pdf), (markdown, pdf)     → MarkdownPDFConverter（二進位輸出，不支援 stdout；內建分頁排版引擎，不需要外部工具；不接受格式轉換選項，給了會點名拒絕）
+(md, pdf), (markdown, pdf)     → MarkdownPDFConverter（二進位輸出，不支援 stdout；內建分頁排版引擎，不需要外部工具；只接受 --images-within-folder 與 --image-ppi，其他轉換選項會點名拒絕）
 (srt, html)                    → SRTConverter（支援 --full + --css dark|light；沒帶 --css 時這條路由自己預設 dark，見 #216）
 (bib, html)                    → BibToAPAHTMLFormatter（支援 --full + --css minimal|web；沒帶 --css 時預設 web）
 (bib, md)                      → BibToAPAFormatter
@@ -64,6 +64,8 @@
 
 - `--frontmatter` — Word → Markdown 時輸出 YAML frontmatter
 - `--html-extensions` — HTML → Markdown 時保留 `<u>/<sup>/<sub>/<mark>` 為 raw HTML
+- `--images-within-folder` — Markdown → PDF 只嵌入 Markdown 檔所在資料夾裡的圖片
+- `--image-ppi <n>` — Markdown → PDF 時把每英寸像素數超過 n 的圖縮到 n
 - `--full` — HTML 輸出時包含完整文件結構（DOCTYPE + head + CSS + body）
 - `--css <style>` — HTML 輸出時選擇 CSS 風格
 
