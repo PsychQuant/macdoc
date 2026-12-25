@@ -6,6 +6,9 @@ Direct Word (.docx) → HTML converter for macdoc.
 
 - Streaming `DocumentConverter` API
 - Semantic HTML for headings, paragraphs, lists, tables, links, images, code blocks, and blockquotes
+- Inline content in the order of the Word file: text, line breaks, tabs, links, fields, content controls, ruby and note references
+- Tracked changes: writes the text with all revisions accepted
+- Formulas as MathML; a formula that cannot be converted leaves a visible marker with its text
 - HTML comment frontmatter option
 - Footnote / endnote emission
 - URL-based conversion from `.docx` input via `OOXMLSwift.DocxReader`
