@@ -33,7 +33,7 @@ public struct PageSetup: Equatable, Sendable {
         self.margins = margins
     }
 
-    /// The paper size minus the margins.
+    /// The paper size minus the margins, never below 0.
     public var contentSize: CGSize {
         CGSize(
             width: max(0, paperSize.width - margins.left - margins.right),

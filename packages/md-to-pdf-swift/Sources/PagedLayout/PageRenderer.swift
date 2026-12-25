@@ -114,7 +114,7 @@ extension TextKit1PagedLayout {
     }
 
     /// Whether a UTF-16 unit ends a paragraph (a line separator, U+2028, does not).
-    private static func isParagraphEnding(_ unit: unichar) -> Bool {
+    static func isParagraphEnding(_ unit: unichar) -> Bool {
         unit == 0x0A || unit == 0x0D || unit == 0x2029
     }
 

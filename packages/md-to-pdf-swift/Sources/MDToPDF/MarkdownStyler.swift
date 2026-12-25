@@ -471,7 +471,8 @@ private struct StyledTextBuilder: MarkupWalker {
                 // its borders on every side, the last row the margin below the table too.
                 // The layout moves a row that does not fit below the rows above it to the
                 // next page, so the height is that of a page.
-                let frame = 2 * (Self.cellPadding + Self.cellBorder)
+                // TextKit gives a border whole points.
+                let frame = 2 * (Self.cellPadding + Self.cellBorder.rounded(.up))
                 cellSize = CGSize(
                     width: contentSize.width / CGFloat(columns) - frame,
                     height: contentSize.height - frame - marginBelow
@@ -594,7 +595,9 @@ private struct StyledTextBuilder: MarkupWalker {
             var room = cellSize ?? CGSize(width: contentSize.width - indent, height: contentSize.height)
             if !(image.isAloneInItsBlock && cellSize == nil) {
                 // An image stands on the baseline: what hangs below it is part of the line.
-                room.height -= currentFont.leading + max(-currentFont.descender, 0)
+                // Inline code on the line can hang lower than the text around it, and
+                // TextKit counts whole points.
+                room.height -= [currentFont, inlineCodeFont].map { $0.leading + max(-$0.descender, 0).rounded(.up) }.max()!
             }
             let scale = min(1, max(room.width, 1) / loaded.size.width, max(room.height, 1) / loaded.size.height)
             let size = CGSize(width: loaded.size.width * scale, height: loaded.size.height * scale)

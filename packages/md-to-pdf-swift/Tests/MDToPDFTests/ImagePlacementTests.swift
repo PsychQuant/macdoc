@@ -43,6 +43,7 @@ struct ImagePlacementTests {
     @Test("a tall image in a table cell stays inside the content area", arguments: [
         "| ![圖](tall.png) | 乙 |\n|---|---|\n| 甲 | 丙 |\n",
         "| ![圖](tall.png) |\n|---|\n| 甲 |\n",
+        "| ![圖](tall.png) `gypq` |\n|---|\n| 甲 |\n",
         "| 甲 | 乙 |\n|---|---|\n| ![圖](tall.png) | 丙 |\n",
         "| 甲 |\n|---|\n| ![圖](tall.png) |\n",
         "前言\n\n| 甲 | 乙 |\n|---|---|\n| 前 ![圖](tall.png) 後 | 丙 |\n\n結尾\n",
@@ -131,16 +132,21 @@ struct ImagePlacementTests {
         #expect(mkfifo(pipe, 0o600) == 0)
 
         let base = directory.url
-        let finished = DispatchSemaphore(value: 0)
+        let converted = DispatchSemaphore(value: 0)
+        let count = 400
         let stop = StopFlag()
         Thread.detachNewThread {
             while !stop.isSet { _ = renamex_np(picture, pipe, UInt32(RENAME_SWAP)) }
         }
         Thread.detachNewThread {
-            for _ in 0..<400 { _ = MarkdownStyler().style("![圖](p.png)\n", baseDirectory: base) }
-            finished.signal()
+            for _ in 0..<count {
+                _ = MarkdownStyler().style("![圖](p.png)\n", baseDirectory: base)
+                converted.signal()
+            }
         }
-        let result = finished.wait(timeout: .now() + 60)
+        // The limit is for one conversion of milliseconds, so a busy machine does not reach it.
+        var result = DispatchTimeoutResult.success
+        for _ in 0..<count where result == .success { result = converted.wait(timeout: .now() + 60) }
         stop.set()
         #expect(result == .success, "a conversion is still waiting for the pipe")
         if result != .success {

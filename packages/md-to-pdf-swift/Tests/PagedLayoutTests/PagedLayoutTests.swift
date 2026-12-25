@@ -134,6 +134,33 @@ struct PagedLayoutTests {
         #expect(layout.overflowPages.isEmpty)
     }
 
+    /// spec-example: paged-layout / row whose padding does not fit
+    @Test("a row whose lines fit but whose padding and border do not moves as a whole", arguments: [8, 9])
+    func rowWithFrameAfterLines(lines: Int) throws {
+        let text = Sample.fixedLines((1...lines).map { "行\($0)" } + [""])
+        let table = Sample.table(rows: [[["甲"], ["乙"]]])
+        table.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: table.length)) { value, _, _ in
+            for block in (value as? NSParagraphStyle)?.textBlocks ?? [] {
+                block.setWidth(4, type: .absoluteValueType, for: .padding)
+                block.setWidth(0.5, type: .absoluteValueType, for: .border)
+                block.setBorderColor(.black)
+            }
+        }
+        text.append(table)
+        let layout = TextKit1PagedLayout(text: text, pageSetup: Sample.smallPage)
+
+        // The row needs 16 pt and 5 pt on each side; 37 pt are left after eight lines, 21
+        // after nine.
+        let page = lines == 8 ? 0 : 1
+        #expect(layout.position(ofCharacterAt: text.index(of: "甲"))?.page == page)
+        #expect(layout.position(ofCharacterAt: text.index(of: "乙"))?.page == page)
+        #expect(layout.overflowPages.isEmpty)
+        for page in 0..<layout.pageCount {
+            let ink = try #require(PageBitmap(drawing: page, of: layout).inkRangeY(scale: 2))
+            #expect(ink.upperBound <= 185.5, "ink down to \(ink.upperBound) on page \(page)")
+        }
+    }
+
     // MARK: Oversized content is reported
 
     /// spec-example: paged-layout / long cell beside a short cell
@@ -146,6 +173,20 @@ struct PagedLayoutTests {
             #expect(layout.position(ofCharacterAt: index) != nil, "character \(index) has no page")
         }
         #expect(layout.overflowPages == [0])
+    }
+
+    /// Beyond the spec examples: a first row that TextKit itself cuts. Every page that
+    /// holds a part of the row is reported.
+    @Test("a row with several cells that is spread over pages is reported on each of them")
+    func rowSpreadOverPages() throws {
+        let long = String(repeating: "長", count: 400)
+        let text = Sample.table(rows: [[[String(repeating: "首", count: 60)], [long], ["尾"]], [["甲"], ["乙"], ["丙"]]])
+        // Ten lines fill the page exactly, so that no line hangs over its bottom.
+        let setup = PageSetup(paperSize: CGSize(width: 200, height: 200), margins: PageMargins(all: 20))
+        let layout = TextKit1PagedLayout(text: text, pageSetup: setup)
+        let last = try #require(layout.position(ofCharacterAt: text.index(of: "尾"))).page
+        #expect(last > 0)
+        #expect(layout.overflowPages == Array(0...last), "尾 is on page \(last)")
     }
 
     /// spec-example: paged-layout / fifteen-line cell in a one-column table

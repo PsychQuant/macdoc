@@ -122,7 +122,18 @@ public final class TextKit1PagedLayout: PagedLayout {
             placed = NSMaxRange(glyphs)
         }
 
-        overflowPages = pages.indices.filter { firstOverflowingLine(in: pages[$0].glyphRange) != nil }
+        overflowPages = pages.indices.filter {
+            firstOverflowingLine(in: pages[$0].glyphRange) != nil || cutsRowOfSeveralCells(pages[$0])
+        }
+    }
+
+    /// Whether a page ends inside a table row with several cells. `settlePageEnd` moves
+    /// such a row to the next page unless it is taller than a page.
+    private func cutsRowOfSeveralCells(_ page: Page) -> Bool {
+        let end = page.characterRange.upperBound
+        guard end > page.characterRange.lowerBound, end < storage.length,
+              let row = tableRow(containing: end - 1) else { return false }
+        return row.cellCount > 1 && NSMaxRange(row.range) > end
     }
 
     /// The character after the first line fragment of a glyph range, or after the table
@@ -146,25 +157,46 @@ public final class TextKit1PagedLayout: PagedLayout {
     /// bottom edge; it squeezes what is left of a table row that is taller than a page
     /// into a line fragment of height zero; and it cuts the fragment of the last line of a
     /// text block to the height that is left, while the line is drawn at its full height.
+    /// It does not count the padding and the border below the last line of a block either.
     /// The used rectangle of the container does not show these cases reliably, the line
     /// fragments do.
     private func firstOverflowingLine(in glyphs: NSRange) -> NSRange? {
         let limit = containerSize.height + 0.5
         var result: NSRange?
         layoutManager.enumerateLineFragments(forGlyphRange: glyphs) { rect, _, _, glyphRange, stop in
-            let isOver = rect.maxY > limit || rect.height <= 0
-            guard isOver || rect.maxY > limit - 1 else { return }
             let characters = self.layoutManager.characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil)
-            guard characters.length > 0, isOver || self.isCut(rect, glyphs: glyphRange, characters: characters) else { return }
+            guard characters.length > 0,
+                  rect.maxY + self.frameBelow(characters) > limit || rect.height <= 0
+                    || self.isCut(rect, limit: limit, glyphs: glyphRange, characters: characters) else { return }
             result = characters
             stop.pointee = true
         }
         return result
     }
 
+    /// The height of what is painted below a line because it is the last one of its text
+    /// blocks: their padding and borders. TextKit gives a border whole points.
+    private func frameBelow(_ characters: NSRange) -> CGFloat {
+        let end = NSMaxRange(characters)
+        let blocks = textBlocks(at: characters.location)
+        guard !blocks.isEmpty else { return 0 }
+        if end < storage.length {
+            guard Self.isParagraphEnding((storage.string as NSString).character(at: end - 1)) else { return 0 }
+        }
+        let next = end < storage.length ? textBlocks(at: end) : []
+        return blocks.filter { block in !next.contains { $0 === block } }.reduce(0) { sum, block in
+            sum + block.width(for: .padding, edge: .maxY) + block.width(for: .border, edge: .maxY).rounded(.up)
+        }
+    }
+
+    private func textBlocks(at index: Int) -> [NSTextBlock] {
+        (storage.attribute(.paragraphStyle, at: index, effectiveRange: nil) as? NSParagraphStyle)?.textBlocks ?? []
+    }
+
     /// Whether the last fragment of a page is less high than its line: the baseline, or
     /// what hangs below it, lies outside the fragment.
-    private func isCut(_ fragment: CGRect, glyphs: NSRange, characters: NSRange) -> Bool {
+    private func isCut(_ fragment: CGRect, limit: CGFloat, glyphs: NSRange, characters: NSRange) -> Bool {
+        guard fragment.maxY > limit - 1 else { return false }
         let style = storage.attribute(.paragraphStyle, at: characters.location, effectiveRange: nil) as? NSParagraphStyle
         guard let style, !style.textBlocks.isEmpty else { return false }
         var descent: CGFloat = 0
