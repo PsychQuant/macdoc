@@ -1,0 +1,145 @@
+import CommonConverterSwift
+import XCTest
+@testable import HTMLToMD
+
+final class HTMLArticleTests: XCTestCase {
+    private func withFile<T>(_ html: String, _ body: (URL) throws -> T) throws -> T {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("article-\(UUID().uuidString).html")
+        try html.write(to: url, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: url) }
+        return try body(url)
+    }
+
+    private func article(_ html: String, options: ConversionOptions = .default) throws -> ArticleConversion {
+        try withFile(html) { try HTMLConverter().convertArticle(input: $0, options: options) }
+    }
+
+    private func markdown(_ body: String) throws -> String {
+        try article("<article>\(body)</article>").markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private let page = """
+    <html><head><title>T</title></head><body>
+      <header>Site name</header><nav><a href="/">Menu</a></nav>
+      <article>
+        <header><h1>Title</h1><nav>In-article menu</nav></header>
+        <p>Body text.</p>
+        <aside>Related links</aside>
+        <blockquote><p>Quote</p><footer>Source of quote</footer></blockquote>
+        <aside role="doc-footnote"><p>A footnote.</p></aside>
+        <footer>Share this</footer>
+      </article>
+      <footer>Copyright</footer>
+    </body></html>
+    """
+
+    // MARK: - 正文
+
+    func testOutputsOnlyTheArticle() throws {
+        XCTAssertEqual(try article(page).markdown, """
+        # Title
+
+        Body text.
+
+        > Quote
+        >
+        > Source of quote
+
+        A footnote.
+
+
+        """)
+    }
+
+    func testPlainConvertStillOutputsTheWholePage() throws {
+        let md = try withFile(page) { try HTMLConverter().convertToString(input: $0, options: .default) }
+        for text in ["Site name", "Menu", "Related links", "Share this", "Copyright"] {
+            XCTAssertTrue(md.contains(text), "missing \(text): \(md)")
+        }
+    }
+
+    func testPlainConvertLeavesMathUntouched() throws {
+        let html = "<p>x<sup>2</sup> \\(y\\) <math><mfrac><mi>a</mi><mi>b</mi></mfrac></math></p>"
+        let md = try withFile(html) { try HTMLConverter().convertToString(input: $0, options: .default) }
+        XCTAssertFalse(md.contains("$"), md)
+        XCTAssertTrue(md.contains("x2"), md)
+        XCTAssertTrue(md.contains("ab"), md)
+    }
+
+    func testCandidateOrder() throws {
+        XCTAssertEqual(
+            try article("<main><p>Outside</p><article><p>Inside</p></article></main>").markdown, "Inside\n\n"
+        )
+        XCTAssertEqual(try article("<article></article><main><p>Main</p></main>").markdown, "Main\n\n")
+        XCTAssertEqual(try article("<div role=\"main\"><p>Role</p></div><p>Other</p>").markdown, "Role\n\n")
+        XCTAssertEqual(
+            try article("<article><p>Card</p></article><article><p>The long one</p></article>").markdown,
+            "The long one\n\n"
+        )
+    }
+
+    func testNoArticleIsAnError() throws {
+        for html in ["<p>Text</p>", "<main> </main><p>Text</p>", "<main><nav>Menu</nav></main>", ""] {
+            XCTAssertThrowsError(try article(html), html) {
+                XCTAssertEqual($0 as? HTMLArticleError, .articleNotFound)
+            }
+        }
+    }
+
+    // MARK: - 公式
+
+    func testInlineAndDisplayMath() throws {
+        XCTAssertEqual(
+            try markdown("<p>Let <math><mfrac><mi>a</mi><mi>b</mi></mfrac></math> be.</p>"),
+            "Let $\\frac{a}{b}$ be."
+        )
+        XCTAssertEqual(
+            try markdown("<p>A</p><math display=\"block\"><mi>x</mi></math><p>B</p>"), "A\n\n$$x$$\n\nB"
+        )
+        XCTAssertEqual(
+            try markdown("<p>A <script type=\"math/tex\">x_1</script></p><script type=\"math/tex; mode=display\">y</script><p>B</p>"),
+            "A $x_1$\n\n$$y$$\n\nB"
+        )
+    }
+
+    func testDelimitedTeXInText() throws {
+        XCTAssertEqual(try markdown("<p>If \\(a_1 &lt; b\\) then \\[c_2\\] done_ok</p>"),
+                       "If $a_1 < b$ then $$c_2$$ done\\_ok")
+        XCTAssertFalse(try markdown("<p>Use <code>\\(x\\)</code></p>").contains("$"))
+        XCTAssertFalse(try markdown("<p>open \\( only</p>").contains("$"))
+    }
+
+    func testRenderedCopiesAreNotDuplicated() throws {
+        XCTAssertEqual(try markdown("""
+        <p>K <span class="katex"><span class="katex-mathml"><math><semantics><mi>x</mi>\
+        <annotation encoding="application/x-tex">x</annotation></semantics></math></span>\
+        <span class="katex-html" aria-hidden="true">x</span></span>.</p>
+        """), "K $x$.")
+        XCTAssertEqual(try markdown("""
+        <p>M <span class="MathJax_Preview">x</span><span class="MathJax" id="MathJax-Element-1-Frame">x</span>\
+        <script type="math/tex" id="MathJax-Element-1">x</script>.</p>
+        """), "M $x$.")
+    }
+
+    func testVerticalBarsInTableCells() throws {
+        let md = try markdown("<table><tr><th>A</th></tr><tr><td><math><mo>|</mo><mi>x</mi><mo>|</mo></math></td></tr></table>")
+        XCTAssertTrue(md.contains("| $\\vert x\\vert$ |"), md)
+    }
+
+    func testUnsupportedMathKeepsSourceAndIsReported() throws {
+        let result = try article("""
+        <article><h2>Methods</h2><p><math><mi>a</mi></math> and
+        <math><menclose><mi>x</mi></menclose></math></p></article>
+        """)
+        XCTAssertTrue(result.markdown.contains("$a$"), result.markdown)
+        let compact = result.markdown.replacingOccurrences(of: " ", with: "")
+        XCTAssertTrue(compact.contains("<math><menclose><mi>x</mi></menclose></math>"), result.markdown)
+        XCTAssertEqual(result.unconvertedMath, [
+            UnconvertedMath(index: 2, heading: "Methods", reason: "不支援 MathML 元素 <menclose>"),
+        ])
+    }
+
+    func testSuperscriptsSurviveWithoutHTMLExtensions() throws {
+        XCTAssertEqual(try markdown("<p>10<sup>-3</sup> H<sub>2</sub>O</p>"), "10<sup>-3</sup> H<sub>2</sub>O")
+    }
+}

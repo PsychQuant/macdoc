@@ -42,6 +42,24 @@ let converter = HTMLConverter()
 let markdown = try converter.convertToString(input: htmlURL)
 ```
 
+### Article only, with math (macdoc#346)
+
+```swift
+let result = try HTMLConverter().convertArticle(input: htmlURL)
+result.markdown         // article body; formulas as $…$ / $$…$$
+result.unconvertedMath  // formulas kept as source, with index, heading and reason
+```
+
+- The body is the first of `article`, `main`, `[role=main]` that has text; among several of one
+  kind, the one with the most text. `nav`, `footer`, `aside` and their ARIA roles are dropped,
+  except `doc-*` notes and a quotation's `footer`. No publisher-specific selectors.
+- A page with none of the three throws `HTMLArticleError.articleNotFound`; it never falls back to
+  the whole page.
+- Formulas come from a TeX annotation, `script[type^="math/tex"]`, `\(…\)` / `\[…\]`, or the
+  closed list of MathML elements in `MathMLConverter`. Anything else keeps its source.
+- `<sup>` / `<sub>` are kept as raw HTML, so `10<sup>-3</sup>` does not become `10-3`.
+- `convert(input:output:options:)` is unchanged.
+
 ## Design notes
 
 The parser necessarily builds an HTML DOM through SwiftSoup, but Markdown output is emitted in document order and streamed through `StreamingOutput`. The converter does not build an intermediate Markdown tree.
