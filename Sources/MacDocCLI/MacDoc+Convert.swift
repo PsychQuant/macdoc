@@ -82,6 +82,9 @@ extension MacDoc {
         @Flag(name: .long, help: "Preserve <u>/<sup>/<sub>/<mark> as raw HTML in Markdown (HTML to Markdown only; Markdown to DOCX turns <sup>/<sub> into superscript/subscript without it)")
         var htmlExtensions: Bool = false
 
+        @Flag(name: .long, help: "Embed only images inside the folder of the Markdown file, with symbolic links followed (Markdown to PDF only)")
+        var imagesWithinFolder: Bool = false
+
         @Option(name: .long, help: "Markdown math mode: literal|omath (Markdown to DOCX only; default: literal)")
         private var math: MathOption?
 
@@ -99,6 +102,8 @@ extension MacDoc {
             let isMarkdownToPDF = ["md", "markdown"].contains(ext) && target == "pdf"
             if isMarkdownToPDF {
                 try validateMarkdownPDFOptions()
+            } else if imagesWithinFolder {
+                throw ValidationError("--images-within-folder 只支援 Markdown 轉 PDF")
             }
 
             if (profile != nil || documentConfig != nil) && target != "docx" {
@@ -556,7 +561,9 @@ extension MacDoc {
             let outputURL = try resolveBinaryOutputURL(inputURL: inputURL, ext: "pdf")
             let converted: MarkdownPDFConverter.Output
             do {
-                converted = try MarkdownPDFConverter().convert(input: inputURL)
+                var converter = MarkdownPDFConverter()
+                converter.imageScope = imagesWithinFolder ? .sourceDirectory : .anywhere
+                converted = try converter.convert(input: inputURL)
                 try converted.data.write(to: outputURL)
             } catch {
                 throw PrintableError(description: Self.printable(MacDoc.message(for: error)))
@@ -576,6 +583,8 @@ extension MacDoc {
                 return "找不到圖片：\(printable(path))"
             case .imageUnreadable(let path):
                 return "無法讀取圖片：\(printable(path))"
+            case .imageOutsideDirectory(let path):
+                return "圖片在 Markdown 檔的資料夾之外，改顯示替代文字：\(printable(path))"
             case .linkNotWritten(let url):
                 return "不寫入這種連結，只保留文字：\(printable(url))"
             case .pageOverflow(let page):

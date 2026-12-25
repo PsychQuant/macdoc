@@ -98,6 +98,7 @@ struct CLISpecContractTests {
         #expect(try option("--math", of: "macdoc convert").values == ["literal", "omath"])
         #expect(convert.flags.map(\.names) == [
             ["--allow-network"], ["--stdout"], ["--hard-breaks"], ["--full"], ["--frontmatter"], ["--html-extensions"],
+            ["--images-within-folder"],
         ])
         #expect(convert.flags.allSatisfy { !$0.required })
         #expect(convert.arguments.map(\.name) == ["input"])

@@ -11,6 +11,14 @@ public struct StyledMarkdown {
     public let warnings: [ConversionWarning]
 }
 
+/// Which local images a document may show.
+public enum ImageScope: Sendable {
+    /// Any file the destination names.
+    case anywhere
+    /// Only files in the base directory or below it, with symbolic links followed.
+    case sourceDirectory
+}
+
 /// Turns GitHub Flavored Markdown into styled text for the paged layout engine.
 ///
 /// The page setup is needed for one thing: an image is scaled down to its content size.
@@ -21,6 +29,8 @@ public struct MarkdownStyler {
     /// the power of 27, which take 512 MB at four bytes per pixel. A file of a few
     /// kilobytes can state many more.
     public var maximumImagePixels = 134_217_728
+    /// Which local images the document may show. A file outside the scope is not opened.
+    public var imageScope = ImageScope.anywhere
 
     public init(theme: Theme = .default, pageSetup: PageSetup = .a4) {
         self.theme = theme
@@ -38,6 +48,7 @@ public struct MarkdownStyler {
             contentSize: pageSetup.contentSize,
             baseDirectory: baseDirectory,
             maximumImagePixels: maximumImagePixels,
+            imageScope: imageScope,
             source: SourceLines(markdown)
         )
         builder.visit(document)
@@ -135,6 +146,7 @@ private struct StyledTextBuilder: MarkupWalker {
     let contentSize: CGSize
     let baseDirectory: URL?
     let maximumImagePixels: Int
+    let imageScope: ImageScope
     let source: SourceLines
 
     private(set) var output = NSMutableAttributedString()
@@ -178,11 +190,15 @@ private struct StyledTextBuilder: MarkupWalker {
     private static let cellPadding: CGFloat = 4
     private static let cellBorder: CGFloat = 0.5
 
-    init(theme: Theme, contentSize: CGSize, baseDirectory: URL?, maximumImagePixels: Int, source: SourceLines) {
+    init(
+        theme: Theme, contentSize: CGSize, baseDirectory: URL?, maximumImagePixels: Int, imageScope: ImageScope,
+        source: SourceLines
+    ) {
         self.theme = theme
         self.contentSize = contentSize
         self.baseDirectory = baseDirectory
         self.maximumImagePixels = maximumImagePixels
+        self.imageScope = imageScope
         self.source = source
         blockFont = theme.bodyFont()
         attributes = [.font: blockFont, .foregroundColor: Self.textColor]
@@ -642,6 +658,13 @@ private struct StyledTextBuilder: MarkupWalker {
             warnings.append(.imageUnreadable(path: kind))
             emit(alternative.isEmpty ? kind : alternative)
         case .file(let fileURL):
+            // Before looking whether the file exists: the warning is the same either way.
+            if imageScope == .sourceDirectory,
+               !ImageLoader.isInside(fileURL, directory: baseDirectory ?? ImageLoader.currentDirectory) {
+                warnings.append(.imageOutsideDirectory(path: fileURL.path))
+                emit(replacement)
+                return
+            }
             let loaded: ImageLoader.LoadedImage
             let result = loadedImages[fileURL] ?? ImageLoader.load(fileURL, maximumPixels: maximumImagePixels)
             loadedImages[fileURL] = result

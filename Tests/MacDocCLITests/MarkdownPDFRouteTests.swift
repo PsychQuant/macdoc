@@ -136,6 +136,27 @@ struct MarkdownPDFRouteTests {
         )
     }
 
+    /// spec-example: md-to-pdf-conversion / image outside the folder
+    @Test("images-within-folder leaves out an image outside the folder, and is refused on other routes")
+    func imagesWithinFolder() throws {
+        let workspace = try Workspace(markdown: "![圖](../none.png)\n")
+        defer { workspace.remove() }
+        let result = try CLITestHelper.convert(
+            to: "pdf", input: workspace.input.path, flags: ["--images-within-folder"]
+        )
+        #expect(result.exitCode == 0, "stderr: \(result.stderr)")
+        let warnings = result.stderr.components(separatedBy: "\n").filter { $0.hasPrefix("警告：") }
+        #expect(warnings.count == 1, "stderr: \(result.stderr)")
+        #expect(warnings.first?.hasPrefix("警告：圖片在 Markdown 檔的資料夾之外，改顯示替代文字：") == true, "stderr: \(result.stderr)")
+
+        let refused = try CLITestHelper.convert(
+            to: "docx", input: workspace.input.path, flags: ["--images-within-folder"]
+        )
+        #expect(refused.exitCode != 0)
+        #expect(refused.stderr.contains("--images-within-folder 只支援 Markdown 轉 PDF"), "stderr: \(refused.stderr)")
+        #expect(!workspace.exists("note.docx"))
+    }
+
     /// spec-example: md-to-pdf-conversion / link to a local file
     @Test("a link with a scheme that is not allowed is reported, and the PDF has no link")
     func refusedLink() throws {

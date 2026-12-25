@@ -29,6 +29,8 @@ public struct MarkdownPDFConverter {
 
     public var theme: Theme
     public var pageSetup: PageSetup
+    /// Which local images are embedded (see `MarkdownStyler.imageScope`).
+    public var imageScope = ImageScope.anywhere
 
     public init(theme: Theme = .default, pageSetup: PageSetup = .a4) {
         self.theme = theme
@@ -54,8 +56,9 @@ public struct MarkdownPDFConverter {
         guard !MarkdownNesting.exceedsLimit(markdown) else {
             throw MarkdownPDFError.nestingTooDeep(limit: MarkdownNesting.limit)
         }
-        let styled = MarkdownStyler(theme: theme, pageSetup: pageSetup)
-            .style(markdown, baseDirectory: baseDirectory)
+        var styler = MarkdownStyler(theme: theme, pageSetup: pageSetup)
+        styler.imageScope = imageScope
+        let styled = styler.style(markdown, baseDirectory: baseDirectory)
         let layout = TextKit1PagedLayout(text: styled.text, pageSetup: pageSetup)
         let data = try PDFWriter.data(for: layout)
         let overflows = layout.overflowPages.map { ConversionWarning.pageOverflow(page: $0) }

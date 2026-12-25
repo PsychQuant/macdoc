@@ -1,5 +1,5 @@
 /// Something the converter dropped or could not show. A warning never fails a
-/// conversion. The five cases are a closed list.
+/// conversion. The six cases are a closed list.
 public enum ConversionWarning: Equatable, Sendable {
     /// An image with an http or https destination. It is not fetched.
     case networkImageNotFetched(url: String)
@@ -8,6 +8,9 @@ public enum ConversionWarning: Equatable, Sendable {
     /// An image whose file exists but cannot be decoded; `path` is the resolved path.
     /// Also an image written into its destination (`data:`); `path` is the start of it.
     case imageUnreadable(path: String)
+    /// An image outside the directory `ImageScope.sourceDirectory` allows, whether the file
+    /// exists or not; `path` is the resolved path.
+    case imageOutsideDirectory(path: String)
     /// A link whose destination has a scheme other than http, https and mailto; `url` is
     /// the destination as written. Its text is shown like the text around it.
     case linkNotWritten(url: String)

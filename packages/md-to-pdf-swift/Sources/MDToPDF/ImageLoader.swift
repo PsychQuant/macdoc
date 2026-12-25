@@ -38,8 +38,7 @@ enum ImageLoader {
         if scheme == "data" {
             return .data(String(destination.prefix { $0 != ";" && $0 != "," }.prefix(64)))
         }
-        let base = baseDirectory
-            ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+        let base = baseDirectory ?? currentDirectory
         func fileURL(_ path: String) -> URL {
             path.hasPrefix("/")
                 ? URL(fileURLWithPath: path).standardizedFileURL
@@ -59,6 +58,32 @@ enum ImageLoader {
             return .file(literal)
         }
         return .file(fileURL(destination.removingPercentEncoding ?? destination))
+    }
+
+    static var currentDirectory: URL {
+        URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+    }
+
+    /// Whether a file is in a directory or below it, once symbolic links are followed. A
+    /// file that does not exist is where the part of its path that exists leads.
+    static func isInside(_ file: URL, directory: URL) -> Bool {
+        let container = realComponents(of: directory)
+        let components = realComponents(of: file)
+        // Component by component: /a/doc2 is not in /a/doc.
+        return components.count > container.count && components.starts(with: container)
+    }
+
+    private static func realComponents(of url: URL) -> [String] {
+        var existing = url.path.split(separator: "/").map(String.init)
+        var missing: [String] = []
+        while true {
+            if let real = realpath("/" + existing.joined(separator: "/"), nil) {
+                defer { free(real) }
+                return String(cString: real).split(separator: "/").map(String.init) + missing.reversed()
+            }
+            guard let last = existing.popLast() else { return missing.reversed() }
+            missing.append(last)
+        }
     }
 
     /// An image as the file stores it, the way it has to be turned to be upright, and the

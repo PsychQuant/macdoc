@@ -92,7 +92,7 @@ Notability 轉換目前支援舊版 plist-based `.note`（`Session.plist`）。�
 | HTML → Word | `html-to-word-swift` | ✅ implemented | SwiftSoup → OOXML writer |
 | HTML → PDF | `playwright`（外部 CLI） | ✅ implemented | `playwright pdf`，A4；需先 `pip install playwright && playwright install chromium` |
 | Markdown → Word | `md-to-word-swift` | ✅ implemented | swift-markdown AST → OOXML writer; native OMath is opt-in with `macdoc convert input.md --to docx --math omath --output output.docx` (`literal` is the default) |
-| Markdown → PDF | `md-to-pdf-swift` | ✅ implemented | GFM 以內建的分頁排版引擎排成 A4（TextKit 1 排版、CoreText 繪字、CoreGraphics 輸出），不需要外部工具；本機的點陣圖嵌入（SVG 與 PDF 不嵌入），網路圖片不下載，直接寫在 `data:` 裡的圖片不嵌入，兩者都改顯示替代文字並在 stderr 警告；高度超過一頁的表格列也會警告，內容可能沒有完整顯示 |
+| Markdown → PDF | `md-to-pdf-swift` | ✅ implemented | GFM 以內建的分頁排版引擎排成 A4（TextKit 1 排版、CoreText 繪字、CoreGraphics 輸出），不需要外部工具；本機的點陣圖嵌入（SVG 與 PDF 不嵌入），網路圖片不下載，直接寫在 `data:` 裡的圖片不嵌入，兩者都改顯示替代文字並在 stderr 警告；`--images-within-folder` 只嵌入 Markdown 檔所在資料夾裡的圖片；高度超過一頁的表格列也會警告，內容可能沒有完整顯示 |
 | PDF → DOCX | `pdf-to-docx-swift` | ✅ implemented | PDFKit text extraction → OOXML writer |
 | LaTeX → Word | `tex-to-docx-swift` | ✅ implemented | preamble / `\newcommand` 設定映射到 OOXML 樣式（heuristic output） |
 | 舊版 Note → HTML | `note-to-html-swift` | ✅ implemented | plist-based `.note` → interactive HTML player with audio-synced stroke replay |
