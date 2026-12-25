@@ -4,9 +4,9 @@ import CoreText
 
 /// Paginates with TextKit 1: one text container per page.
 ///
-/// TextKit decides three things only: where lines break, the rectangle of each line
-/// fragment, and which page a line is on. Positions inside a line, and the drawing of
-/// the line, come from one `CTLine` per line fragment (see `Line`), so a query and the
+/// TextKit decides where lines break, the rectangle of each line fragment, where its text
+/// starts and ends, and which page it is on. The drawing of a line and the positions of
+/// its characters both come from the CoreText lines of `LaidOutLine`, so a query and the
 /// drawing cannot disagree.
 ///
 /// The whole text is laid out when the initializer returns. An instance is not safe to
@@ -19,27 +19,15 @@ public final class TextKit1PagedLayout: PagedLayout {
     let storage: NSTextStorage
     let layoutManager: NSLayoutManager
     private(set) var pages: [Page] = []
-    private var lineCache: [Int: [Line]] = [:]
+    private var lineCache: [Int: [LaidOutLine]] = [:]
+    /// The typesetter of the paragraph whose lines were built last (see `LineBuilder.swift`).
+    var lastTypesetter: ParagraphTypesetter?
 
     /// One laid-out page.
     struct Page {
         let container: NSTextContainer
         let glyphRange: NSRange
         let characterRange: Range<Int>
-    }
-
-    /// One line fragment and the CoreText line that measures and draws it.
-    struct Line {
-        /// Characters of the line fragment, as a range of the whole text.
-        let characterRange: NSRange
-        /// The line fragment rectangle, in container coordinates (origin top-left, y down).
-        let fragmentRect: CGRect
-        /// Baseline origin of `ctLine`, in container coordinates.
-        let origin: CGPoint
-        let ctLine: CTLine
-        /// Number of characters handed to `ctLine`: the line without the paragraph or
-        /// line separator that ends it.
-        let drawnLength: Int
     }
 
     /// A page tall enough for any content; used only when TextKit places nothing on a
@@ -307,110 +295,16 @@ public final class TextKit1PagedLayout: PagedLayout {
 
     // MARK: - Lines
 
-    /// The line fragments of a page, each with its CoreText line. Built once per page.
-    func lines(onPage page: Int) -> [Line] {
+    /// The line fragments of a page, each with its CoreText lines. Built once per page.
+    func lines(onPage page: Int) -> [LaidOutLine] {
         if let cached = lineCache[page] { return cached }
         guard pages.indices.contains(page) else { return [] }
-        var lines: [Line] = []
-        let string = storage.string as NSString
-        layoutManager.enumerateLineFragments(forGlyphRange: pages[page].glyphRange) { rect, _, _, glyphRange, _ in
-            let characters = self.layoutManager.characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil)
-            guard characters.length > 0 else { return }
-
-            var drawnLength = characters.length
-            while drawnLength > 0, Self.isLineEnding(string.character(at: characters.location + drawnLength - 1)) {
-                drawnLength -= 1
-            }
-            let drawn = NSRange(location: characters.location, length: drawnLength)
-            let lineText = NSMutableAttributedString(attributedString: self.storage.attributedSubstring(from: drawn))
-            self.reserveAttachmentWidths(in: lineText, lineStart: drawn.location)
-
-            // A CoreText line is drawn from its visual left edge. That is the leftmost
-            // glyph of the drawn characters, which in a right-to-left line is not the
-            // first one. The baseline is the same for every glyph of the fragment.
-            let first = self.layoutManager.location(forGlyphAt: glyphRange.location)
-            var left = first.x
-            // Asking for every glyph is slow, and only needed when the line holds
-            // right-to-left characters; in any other line the first glyph is the leftmost.
-            if drawnLength > 0, Self.holdsRightToLeftCharacters(string, in: drawn) {
-                let drawnGlyphs = self.layoutManager.glyphRange(forCharacterRange: drawn, actualCharacterRange: nil)
-                for glyph in drawnGlyphs.location..<NSMaxRange(drawnGlyphs) {
-                    left = min(left, self.layoutManager.location(forGlyphAt: glyph).x)
-                }
-            }
-            Self.alignTabStops(of: lineText, lineStart: left)
-            lines.append(Line(
-                characterRange: characters,
-                fragmentRect: rect,
-                origin: CGPoint(x: rect.minX + left, y: rect.minY + first.y),
-                ctLine: CTLineCreateWithAttributedString(lineText),
-                drawnLength: drawnLength
-            ))
+        var lines: [LaidOutLine] = []
+        layoutManager.enumerateLineFragments(forGlyphRange: pages[page].glyphRange) { rect, used, _, glyphs, _ in
+            if let line = self.makeLine(fragment: rect, used: used, glyphs: glyphs) { lines.append(line) }
         }
         lineCache[page] = lines
         return lines
-    }
-
-    /// Makes CoreText put tabs where TextKit put them. TextKit measures tab stops from
-    /// the left edge of the line fragment, CoreText from the start of the line it is
-    /// given, which lies `lineStart` further right (the head indent). The stops are
-    /// therefore handed to CoreText moved left by that distance.
-    private static func alignTabStops(of lineText: NSMutableAttributedString, lineStart: CGFloat) {
-        guard lineStart != 0, lineText.length > 0, lineText.string.contains("\t") else { return }
-        let whole = NSRange(location: 0, length: lineText.length)
-        let source = (lineText.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
-            ?? NSParagraphStyle.default
-        guard let style = source.mutableCopy() as? NSMutableParagraphStyle else { return }
-        let interval = source.defaultTabInterval > 0 ? source.defaultTabInterval : 28
-        // The paragraph's own stops, then the default ones, far enough to cover any line.
-        var stops = source.tabStops.map(\.location)
-        var next = ((stops.last ?? 0) / interval).rounded(.down) * interval + interval
-        while next < lineStart + 4_000, stops.count < 1_024 {
-            stops.append(next)
-            next += interval
-        }
-        style.tabStops = stops.map { $0 - lineStart }.filter { $0 > 0 }.map {
-            NSTextTab(textAlignment: .left, location: $0, options: [:])
-        }
-        lineText.addAttribute(.paragraphStyle, value: style, range: whole)
-    }
-
-    /// Whether a range holds a character of a right-to-left script or a directional
-    /// control: Hebrew to Thaana and the following right-to-left blocks (U+0590–U+08FF),
-    /// the embedding and isolate controls, the presentation forms, or a surrogate (the
-    /// supplementary right-to-left scripts; a few false positives only cost time).
-    private static func holdsRightToLeftCharacters(_ string: NSString, in range: NSRange) -> Bool {
-        for index in range.location..<NSMaxRange(range) {
-            let unit = string.character(at: index)
-            if unit < 0x0590 { continue }
-            if unit <= 0x08FF || (0x200F...0x202E).contains(unit) || (0x2066...0x2069).contains(unit)
-                || (0xD800...0xDFFF).contains(unit) || (0xFB1D...0xFDFF).contains(unit)
-                || (0xFE70...0xFEFF).contains(unit) {
-                return true
-            }
-        }
-        return false
-    }
-
-    private static func isLineEnding(_ unit: unichar) -> Bool {
-        unit == 0x0A || unit == 0x0D || unit == 0x2028 || unit == 0x2029
-    }
-
-    /// Gives every attachment character of a line a CoreText run delegate with the width
-    /// TextKit reserved, so that the CoreText line and TextKit agree on what follows it.
-    private func reserveAttachmentWidths(in lineText: NSMutableAttributedString, lineStart: Int) {
-        let whole = NSRange(location: 0, length: lineText.length)
-        lineText.enumerateAttribute(.attachment, in: whole) { value, range, _ in
-            guard value is NSTextAttachment else { return }
-            for offset in range.location..<NSMaxRange(range) {
-                let size = self.attachmentSize(atCharacter: lineStart + offset)
-                lineText.addAttribute(
-                    kCTRunDelegateAttributeName as NSAttributedString.Key,
-                    value: AttachmentRunDelegate.make(width: size.width, height: size.height),
-                    range: NSRange(location: offset, length: 1)
-                )
-            }
-        }
     }
 
     /// The size TextKit reserved for the attachment at a character index.
@@ -446,14 +340,11 @@ public final class TextKit1PagedLayout: PagedLayout {
             return PagePosition(page: page, rect: CGRect(x: margins.left, y: margins.top, width: 0, height: 0))
         }
         let composed = (storage.string as NSString).rangeOfComposedCharacterSequence(at: index)
-        let start = min(composed.location - line.characterRange.location, line.drawnLength)
-        let end = min(NSMaxRange(composed) - line.characterRange.location, line.drawnLength)
-        let startOffset = CTLineGetOffsetForStringIndex(line.ctLine, max(start, 0), nil)
-        let endOffset = CTLineGetOffsetForStringIndex(line.ctLine, max(end, 0), nil)
+        let extent = line.extent(of: composed)
         return PagePosition(page: page, rect: CGRect(
-            x: margins.left + line.origin.x + min(startOffset, endOffset),
+            x: margins.left + extent.lowerBound,
             y: margins.top + line.fragmentRect.minY,
-            width: abs(endOffset - startOffset),
+            width: extent.upperBound - extent.lowerBound,
             height: line.fragmentRect.height
         ))
     }
@@ -470,7 +361,7 @@ public final class TextKit1PagedLayout: PagedLayout {
         // The line whose fragment contains the point; otherwise the vertically nearest
         // one, and among equally near ones (cells of one table row) the horizontally
         // nearest.
-        func distance(_ line: Line) -> (CGFloat, CGFloat) {
+        func distance(_ line: LaidOutLine) -> (CGFloat, CGFloat) {
             let rect = line.fragmentRect
             let vertical = max(rect.minY - local.y, local.y - rect.maxY, 0)
             let horizontal = max(rect.minX - local.x, local.x - rect.maxX, 0)
@@ -478,31 +369,9 @@ public final class TextKit1PagedLayout: PagedLayout {
         }
         guard let line = lines.min(by: { distance($0) < distance($1) }) else { return nil }
 
-        // The character whose rectangle contains the point, else the horizontally nearest
-        // one. Rectangles come from the same CoreText line as `position(ofCharacterAt:)`,
-        // so the answer holds for right-to-left runs as well, where the order of the
-        // characters on the line is not the order of their indices.
-        let x = local.x - line.origin.x
-        let string = storage.string as NSString
-        var index = line.characterRange.location
-        var best = CGFloat.greatestFiniteMagnitude
-        var cursor = 0
-        while cursor < max(line.drawnLength, 1) {
-            let composed = string.rangeOfComposedCharacterSequence(at: line.characterRange.location + cursor)
-            let start = composed.location - line.characterRange.location
-            let end = min(NSMaxRange(composed) - line.characterRange.location, line.drawnLength)
-            let a = CTLineGetOffsetForStringIndex(line.ctLine, max(start, 0), nil)
-            let b = CTLineGetOffsetForStringIndex(line.ctLine, max(end, 0), nil)
-            let distance = max(min(a, b) - x, x - max(a, b), 0)
-            if distance < best {
-                best = distance
-                index = composed.location
-            }
-            cursor = max(NSMaxRange(composed) - line.characterRange.location, cursor + 1)
-        }
+        let index = line.characterIndex(atX: local.x)
         return min(max(index, range.lowerBound), range.upperBound - 1)
     }
-
 }
 
 /// A CoreText run delegate that reserves the space of an attachment and draws nothing.

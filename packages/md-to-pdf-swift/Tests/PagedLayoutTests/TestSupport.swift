@@ -166,4 +166,35 @@ struct PageBitmap: Equatable {
         }
         return result
     }
+
+    /// The least and the greatest x, in points, of a pixel that is not white, in the
+    /// given rows (points from the top), or in all of them.
+    func inkRangeX(scale: CGFloat, rows: ClosedRange<CGFloat>? = nil) -> ClosedRange<CGFloat>? {
+        let first = rows.map { max(0, Int(($0.lowerBound * scale).rounded(.down))) } ?? 0
+        let last = rows.map { min(height, Int(($0.upperBound * scale).rounded(.up))) } ?? height
+        var least = width
+        var greatest = -1
+        bytes.withUnsafeBytes { buffer in
+            let pixels = buffer.bindMemory(to: UInt32.self)
+            for y in first..<max(first, last) {
+                let row = y * width
+                var x = 0
+                while x < least, pixels[row + x] == .max { x += 1 }
+                least = min(least, x)
+                x = width - 1
+                while x > greatest, pixels[row + x] == .max { x -= 1 }
+                greatest = max(greatest, x)
+            }
+        }
+        return greatest < 0 ? nil : (CGFloat(least) / scale)...(CGFloat(greatest + 1) / scale)
+    }
+
+    /// The bytes of one column of pixels.
+    func column(_ x: Int) -> [UInt8] {
+        (0..<height).flatMap { y in bytes[(y * width + x) * 4..<(y * width + x) * 4 + 4] }
+    }
+
+    func hasInk(inColumn x: Int) -> Bool {
+        column(x).contains { $0 != 255 }
+    }
 }

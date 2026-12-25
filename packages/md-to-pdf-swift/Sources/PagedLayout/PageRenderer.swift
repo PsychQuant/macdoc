@@ -35,9 +35,12 @@ extension TextKit1PagedLayout {
         NSGraphicsContext.restoreGraphicsState()
 
         for line in lines(onPage: page) {
-            context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-            context.textPosition = line.origin
-            CTLineDraw(line.ctLine, context)
+            for segment in line.segments {
+                context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+                context.textPosition = CGPoint(x: segment.x, y: line.baseline)
+                CTLineDraw(segment.ctLine, context)
+            }
+            drawTabUnderlines(of: line, in: context)
             drawStrikethroughs(of: line, in: context)
             drawAttachments(of: line, in: context)
         }
@@ -113,50 +116,66 @@ extension TextKit1PagedLayout {
         unit == 0x0A || unit == 0x0D || unit == 0x2029
     }
 
-    /// Offset of a character of the text from the origin of its line.
-    private func offset(ofCharacter index: Int, in line: Line) -> CGFloat {
-        let local = min(max(index - line.characterRange.location, 0), line.drawnLength)
-        return CTLineGetOffsetForStringIndex(line.ctLine, local, nil)
-    }
-
-    /// CoreText has no strikethrough attribute: one line across each struck run, at half
-    /// the x-height of the run's font, in the run's foreground color.
-    private func drawStrikethroughs(of line: Line, in context: CGContext) {
-        let drawn = NSRange(location: line.characterRange.location, length: line.drawnLength)
-        guard drawn.length > 0 else { return }
-        storage.enumerateAttribute(.strikethroughStyle, in: drawn) { value, range, _ in
-            guard let style = (value as? NSNumber)?.intValue, style != 0 else { return }
-            self.storage.enumerateAttributes(in: range) { attributes, run, _ in
-                let font = (attributes[.font] as? NSFont) ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)
-                let color = (attributes[.foregroundColor] as? NSColor) ?? .black
-                let start = self.offset(ofCharacter: run.location, in: line)
-                let end = self.offset(ofCharacter: NSMaxRange(run), in: line)
-                let y = line.origin.y - font.xHeight / 2
-                context.saveGState()
-                context.setStrokeColor(color.cgColor)
-                context.setLineWidth(max(font.underlineThickness, 0.5))
-                context.move(to: CGPoint(x: line.origin.x + min(start, end), y: y))
-                context.addLine(to: CGPoint(x: line.origin.x + max(start, end), y: y))
-                context.strokePath()
-                context.restoreGState()
+    /// The underline of the tabs CoreText does not draw (`LaidOutLine.tabsOutsideSegments`),
+    /// where the font puts it.
+    private func drawTabUnderlines(of line: LaidOutLine, in context: CGContext) {
+        for tabs in line.tabsOutsideSegments {
+            storage.enumerateAttribute(.underlineStyle, in: tabs) { value, range, _ in
+                guard let style = (value as? NSNumber)?.intValue, style != 0 else { return }
+                self.drawRules(over: range, of: line, thickness: { $0.underlineThickness }, in: context) {
+                    line.baseline - $0.underlinePosition
+                }
             }
         }
     }
 
+    /// CoreText has no strikethrough attribute: one line across each struck run, at half
+    /// the x-height of the run's font, in the run's foreground color.
+    private func drawStrikethroughs(of line: LaidOutLine, in context: CGContext) {
+        guard line.drawnRange.length > 0 else { return }
+        storage.enumerateAttribute(.strikethroughStyle, in: line.drawnRange) { value, range, _ in
+            guard let style = (value as? NSNumber)?.intValue, style != 0 else { return }
+            self.drawRules(over: range, of: line, thickness: { max($0.underlineThickness, 0.5) }, in: context) {
+                line.baseline - $0.xHeight / 2
+            }
+        }
+    }
+
+    /// Strokes a horizontal line across every piece of a range of a line, for each run of
+    /// equal attributes at the height and with the thickness its font gives, in its
+    /// foreground color.
+    private func drawRules(
+        over range: NSRange, of line: LaidOutLine, thickness: (NSFont) -> CGFloat, in context: CGContext,
+        y: (NSFont) -> CGFloat
+    ) {
+        storage.enumerateAttributes(in: range) { attributes, run, _ in
+            let font = (attributes[.font] as? NSFont) ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)
+            let color = (attributes[.foregroundColor] as? NSColor) ?? .black
+            context.saveGState()
+            context.setStrokeColor(color.cgColor)
+            context.setLineWidth(thickness(font))
+            for piece in line.pieces(of: run) {
+                context.move(to: CGPoint(x: piece.lowerBound, y: y(font)))
+                context.addLine(to: CGPoint(x: piece.upperBound, y: y(font)))
+            }
+            context.strokePath()
+            context.restoreGState()
+        }
+    }
+
     /// Draws the image of each attachment of a line in the rectangle TextKit reserved.
-    private func drawAttachments(of line: Line, in context: CGContext) {
-        let drawn = NSRange(location: line.characterRange.location, length: line.drawnLength)
-        guard drawn.length > 0 else { return }
-        storage.enumerateAttribute(.attachment, in: drawn) { value, range, _ in
+    private func drawAttachments(of line: LaidOutLine, in context: CGContext) {
+        guard line.drawnRange.length > 0 else { return }
+        storage.enumerateAttribute(.attachment, in: line.drawnRange) { value, range, _ in
             guard let attachment = value as? NSTextAttachment,
                   let image = Self.image(of: attachment) else { return }
             for index in range.location..<NSMaxRange(range) {
                 let size = self.attachmentSize(atCharacter: index)
                 guard size.width > 0, size.height > 0 else { continue }
-                let x = line.origin.x + self.offset(ofCharacter: index, in: line)
+                let x = line.extent(of: NSRange(location: index, length: 1)).lowerBound
                 // The attachment sits on the baseline, shifted by the y of its bounds
                 // (positive is upward in text coordinates).
-                let bottom = line.origin.y - attachment.bounds.origin.y
+                let bottom = line.baseline - attachment.bounds.origin.y
                 context.saveGState()
                 context.translateBy(x: x, y: bottom)
                 context.scaleBy(x: 1, y: -1)

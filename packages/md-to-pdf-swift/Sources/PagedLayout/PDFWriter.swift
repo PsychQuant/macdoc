@@ -30,7 +30,8 @@ public enum PDFWriter {
         return output as Data
     }
 
-    /// Registers the URL of every linked range of a page, one rectangle per line.
+    /// Registers the URL of every linked range of a page: on each line, one rectangle for
+    /// each stretch of characters that touch.
     ///
     /// Annotations exist only in PDF contexts, which is why they are written here and
     /// not by `draw(page:in:)`.
@@ -41,14 +42,24 @@ public enum PDFWriter {
         layout.text.enumerateAttribute(.link, in: pageRange) { value, linked, _ in
             guard let url = (value as? URL) ?? (value as? String).flatMap({ URL(string: $0) }) else { return }
 
-            var lineRects: [CGRect] = []
+            // The rectangles of the characters, by line. In a line of mixed direction the
+            // characters of a range can lie in several places, and what is between them
+            // is not part of the link.
+            var lines: [(top: CGFloat, height: CGFloat, ranges: [ClosedRange<CGFloat>])] = []
             for index in linked.location..<NSMaxRange(linked) {
                 guard let position = layout.position(ofCharacterAt: index),
                       position.page == page, position.rect.width > 0 else { continue }
-                if let last = lineRects.last, abs(last.minY - position.rect.minY) < 0.01 {
-                    lineRects[lineRects.count - 1] = last.union(position.rect)
+                let rect = position.rect
+                let range = rect.minX...rect.maxX
+                if let last = lines.last, abs(last.top - rect.minY) < 0.01 {
+                    lines[lines.count - 1].ranges.append(range)
                 } else {
-                    lineRects.append(position.rect)
+                    lines.append((rect.minY, rect.height, [range]))
+                }
+            }
+            let lineRects = lines.flatMap { line in
+                ClosedRange.joiningTouching(line.ranges).map { piece in
+                    CGRect(x: piece.lowerBound, y: line.top, width: piece.upperBound - piece.lowerBound, height: line.height)
                 }
             }
             for rect in lineRects {
