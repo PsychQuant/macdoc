@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - binary 沒有換，仍是 0.5.0。
 
 ### Security
-- wrapper 和同一個 marketplace 的其他 MCP plugin 一樣，驗不過就拒絕：讀不到 release 公布的 SHA-256 時不再安裝；下載的檔案要有 Developer ID Team `6W377FS7BS` 的簽章；指定的 release 沒有檔案時不再改裝最新版；`~/bin` 裡已安裝的 binary 每次啟動前都重新驗簽章，不符就重新下載。`~/Developer` 底下自己編譯的版本不受影響。
+- wrapper 和同一個 marketplace 的其他 MCP plugin 一樣，驗不過就拒絕：讀不到 release 公布的 SHA-256 時不再安裝；下載的檔案要有 Developer ID Team `6W377FS7BS` 的簽章；指定的 release 沒有檔案時不再改裝最新版；`~/bin` 裡已安裝的 binary 每次啟動前都重新驗簽章，不符就重新下載；不再使用 `/usr/local/bin` 與 `~/.local/bin` 裡沒有驗過的版本。`~/Developer` 底下自己編譯的版本不受影響。
 
 ## [0.7.1] - 2026-12-24
 

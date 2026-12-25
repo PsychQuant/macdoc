@@ -68,7 +68,7 @@ AI call extract_annotations(pdf) → 拿到所有 reviewer comment + 位置 + su
 ## 結構
 
 - **MCP server**（20 tools）：編譯、視覺驗證、layout 偵測、字型/標點/box overflow 檢查、PDF annotation 抽取
-- **4 個 skills**：把 tools 串成完整工作流，trigger keywords 自動 invoke
+- **6 個 skills**：把 tools 串成完整工作流，trigger keywords 自動 invoke
 
 ## Tools 一覽（20 個）
 
@@ -137,7 +137,7 @@ cd ~/Developer/che-mcps/che-latex-mcp
 swift build -c release
 ```
 
-Wrapper script 會優先用 `~/Developer/che-mcps/che-latex-mcp/.build/release/che-latex-mcp`（從 source build 永遠不會被 auto-replace）。
+`~/bin/che-latex-mcp` 不存在時，wrapper 會用 `~/Developer/che-mcps/che-latex-mcp/.build/release/che-latex-mcp`（自己編譯的版本不驗簽章，也不會被自動取代）。`~/bin` 已經裝過 release 版時以那一份優先；要改用自己編譯的版本，先把 `~/bin/che-latex-mcp` 移走。
 
 ## License
 

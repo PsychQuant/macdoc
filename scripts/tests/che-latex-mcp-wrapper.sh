@@ -14,11 +14,6 @@ WORK=$(mktemp -d) || exit 1
 trap 'rm -rf "$WORK"' EXIT
 FAILS=0
 
-if [ -x /usr/local/bin/che-latex-mcp ]; then
-    echo "che-latex-mcp-wrapper: skipped, /usr/local/bin/che-latex-mcp exists on this machine"
-    exit 0
-fi
-
 check() {   # name, result of the condition
     if [ "$2" -eq 0 ]; then
         echo "  ok   $1"
@@ -121,6 +116,19 @@ check "a signed older copy is kept when the download fails" $?
 setup; install_old "$PINNED"; SIGNED="old"; run
 [ "$STATUS" -eq 0 ] && grep -qx "RAN old" "$WORK/out" && [ ! -e "$WORK/urls" ]
 check "a signed copy of the right version starts without the network" $?
+
+setup; mkdir -p "$WORK/home/.local/bin"
+program stray > "$WORK/home/.local/bin/che-latex-mcp"
+chmod 755 "$WORK/home/.local/bin/che-latex-mcp"; run
+[ "$STATUS" -eq 0 ] && grep -qx "RAN new" "$WORK/out"
+check "an unchecked copy in another place is not started" $?
+
+BUILD="$WORK/home/Developer/che-mcps/che-latex-mcp/.build/release"
+setup; mkdir -p "$BUILD"
+program build > "$BUILD/che-latex-mcp"
+chmod 755 "$BUILD/che-latex-mcp"; run
+[ "$STATUS" -eq 0 ] && grep -qx "RAN build" "$WORK/out" && [ ! -e "$WORK/urls" ]
+check "a source build is started when no release is installed" $?
 
 echo
 if [ "$FAILS" -ne 0 ]; then

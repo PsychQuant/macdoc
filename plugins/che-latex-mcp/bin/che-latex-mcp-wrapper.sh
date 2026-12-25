@@ -17,12 +17,10 @@ VERSION_FILE="$INSTALL_DIR/.${BINARY_NAME}.version"
 DESIRED_VERSION="0.5.0"
 PLUGIN_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# Find binary — prefer $HOME/bin (release) > source builds
+# Find binary: the installed release, or else a source build. Copies elsewhere are not started: nothing checks them.
 BINARY=""
 for loc in \
     "$INSTALLED_BINARY" \
-    "/usr/local/bin/$BINARY_NAME" \
-    "$HOME/.local/bin/$BINARY_NAME" \
     "$HOME/Developer/che-mcps/che-latex-mcp/.build/release/$BINARY_NAME" \
     "$HOME/Developer/che-mcps/che-latex-mcp/.build/debug/$BINARY_NAME"
 do
