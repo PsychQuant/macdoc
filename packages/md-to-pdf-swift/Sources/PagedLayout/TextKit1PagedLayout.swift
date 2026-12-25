@@ -264,7 +264,7 @@ public final class TextKit1PagedLayout: PagedLayout {
     }
 
     /// The table cell block of the paragraph at a character index, if any.
-    private func tableBlock(at index: Int) -> NSTextTableBlock? {
+    func tableBlock(at index: Int) -> NSTextTableBlock? {
         let style = storage.attribute(.paragraphStyle, at: index, effectiveRange: nil) as? NSParagraphStyle
         return style?.textBlocks.lazy.compactMap { $0 as? NSTextTableBlock }.first
     }

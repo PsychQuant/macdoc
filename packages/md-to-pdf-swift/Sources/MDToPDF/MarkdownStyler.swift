@@ -310,8 +310,13 @@ private struct StyledTextBuilder: MarkupWalker {
         guard var decoration = output.attribute(key, at: last.location, effectiveRange: nil) as? ParagraphDecoration,
               !decoration.bars.isEmpty else { return }
         let style = output.attribute(.paragraphStyle, at: last.location, effectiveRange: nil) as? NSParagraphStyle
-        // Beside a filled paragraph (a code block) the bars end where the fill ends.
-        decoration.barsGapBelow = decoration.fill == nil ? (style?.paragraphSpacing ?? 0) : decoration.fillGapBelow
+        if let cell = style?.textBlocks.lazy.compactMap({ $0 as? NSTextTableBlock }).first {
+            // What follows a table is kept away by the margin of its last row.
+            decoration.barsGapBelow = cell.width(for: .margin, edge: .maxY)
+        } else {
+            // Beside a filled paragraph (a code block) the bars end where the fill ends.
+            decoration.barsGapBelow = decoration.fill == nil ? (style?.paragraphSpacing ?? 0) : decoration.fillGapBelow
+        }
         output.addAttribute(key, value: decoration, range: last)
     }
 
@@ -407,7 +412,9 @@ private struct StyledTextBuilder: MarkupWalker {
             for: NSRange(location: output.length - 1, length: 0)
         )
         output.enumerateAttribute(.paragraphStyle, in: lastParagraph) { value, range, _ in
-            guard let style = (value as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle else { return }
+            guard let style = (value as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle,
+                  // The margin of a table or a rule is that spacing already.
+                  style.textBlocks.isEmpty else { return }
             style.paragraphSpacing = max(style.paragraphSpacing, spacing)
             output.addAttribute(.paragraphStyle, value: style, range: range)
         }
@@ -447,6 +454,10 @@ private struct StyledTextBuilder: MarkupWalker {
         let columns = max(table.maxColumnCount, 1)
         textTable.numberOfColumns = columns
         textTable.setContentWidth(100, type: .percentageValueType)
+        if indent > 0 {
+            // The width stays that of the content area less this margin.
+            textTable.setWidth(indent, type: .absoluteValueType, for: .margin, edge: .minX)
+        }
 
         let alignments = table.columnAlignments
         let bodyRows = Array(table.body.rows)
@@ -482,20 +493,20 @@ private struct StyledTextBuilder: MarkupWalker {
                 if rowIndex == 0 {
                     blockFont = Self.heavier(theme.bodyFont())
                 }
-                // A table inside a block quote is not decorated: its cells sit side by
-                // side, and a bar painted per line would be broken at every row.
-                let undecorated = ParagraphDecoration()
-                // Columns share the content width equally; a cell loses its padding and
+                // Only the bars of the quotes around the table: the engine paints them over
+                // the whole height of its rows.
+                let decoration = ParagraphDecoration(bars: bars)
+                // Columns share the width right of the indent equally; a cell loses its padding and
                 // its borders on every side, the last row the margin below the table too.
                 // The layout moves a row that does not fit below the rows above it to the
                 // next page, so the height is that of a page.
                 // TextKit gives a border whole points.
                 let frame = 2 * (Self.cellPadding + Self.cellBorder.rounded(.up))
                 cellSize = CGSize(
-                    width: contentSize.width / CGFloat(columns) - frame,
+                    width: (contentSize.width - indent) / CGFloat(columns) - frame,
                     height: contentSize.height - frame - marginBelow
                 )
-                with([.font: blockFont, .paragraphStyle: style, PagedLayoutAttribute.paragraphDecoration: undecorated]) { builder in
+                with([.font: blockFont, .paragraphStyle: style, PagedLayoutAttribute.paragraphDecoration: decoration]) { builder in
                     if column < cells.count {
                         builder.descendInto(cells[column])
                     }
