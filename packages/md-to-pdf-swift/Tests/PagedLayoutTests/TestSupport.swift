@@ -202,7 +202,12 @@ struct PageBitmap: Equatable {
 
     /// The bytes of one column of pixels.
     func column(_ x: Int) -> [UInt8] {
-        (0..<height).flatMap { y in bytes[(y * width + x) * 4..<(y * width + x) * 4 + 4] }
+        var column: [UInt8] = []
+        for y in 0..<height {
+            let start = (y * width + x) * 4
+            column += bytes[start..<(start + 4)]
+        }
+        return column
     }
 
     func hasInk(inColumn x: Int) -> Bool {

@@ -69,6 +69,16 @@ struct MarkdownStylerTests {
         #expect(styler.style("甲  \n乙\n").text.string.contains("甲\u{2028}乙"))
     }
 
+    /// spec-example: md-to-pdf-conversion / plain punctuation
+    @Test("hyphens, dots and straight quotation marks stay as written")
+    func plainPunctuation() throws {
+        let source = "執行 macdoc --help... \"x\" it's 'y' ---"
+        let styled = styler.style(source + "\n")
+        #expect(styled.text.string == source + "\n")
+        let last = styled.text.length - 2
+        #expect(styled.sourceMap.position(ofCharacterAt: last) == SourcePosition(line: 1, column: source.utf8.count))
+    }
+
     /// spec-example: md-to-pdf-conversion / list markers
     @Test("ordered numbers, task boxes and nested indentation follow the source")
     func listMarkers() throws {
@@ -271,6 +281,23 @@ struct MarkdownStylerTests {
         #expect(unreadable.text.string.contains("壞圖"))
         #expect(unreadable.text.firstAttachment == nil)
         #expect(unreadable.warnings == [.imageUnreadable(path: broken.standardizedFileURL.path)])
+    }
+
+    /// spec-example: md-to-pdf-conversion / image written into the destination
+    @Test("the data of an image written into its destination reaches neither the text nor the warning")
+    func dataDestination() {
+        let data = String(repeating: "A", count: 100_000)
+        let start = "data:" + String(repeating: "A", count: 59)
+        for (markdown, text, kind) in [
+            ("![](data:image/png;base64,\(data))\n", "data:image/png", "data:image/png"),
+            ("![][p]\n\n[p]: <data:image/png;base64,\(data)>\n", "data:image/png", "data:image/png"),
+            ("![圖表](DATA:image/png;base64,\(data))\n", "圖表", "DATA:image/png"),
+            ("![](data:\(data))\n", start, start),
+        ] {
+            let styled = styler.style(markdown)
+            #expect(styled.text.string == text + "\n")
+            #expect(styled.warnings == [.imageUnreadable(path: kind)])
+        }
     }
 
     /// spec-example: md-to-pdf-conversion / named pipe as an image

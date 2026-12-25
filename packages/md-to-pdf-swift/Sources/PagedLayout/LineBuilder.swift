@@ -18,7 +18,6 @@ extension TextKit1PagedLayout {
     func makeLine(fragment: CGRect, used: CGRect, glyphs: NSRange) -> LaidOutLine? {
         let characters = layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
         guard characters.length > 0 else { return nil }
-        let string = storage.string as NSString
         var drawn = characters
         while drawn.length > 0, Self.isLineEnding(string.character(at: NSMaxRange(drawn) - 1)) {
             drawn.length -= 1
@@ -46,7 +45,6 @@ extension TextKit1PagedLayout {
     /// paragraph are asked for one after the other.
     private func paragraphTypesetter(at index: Int) -> ParagraphTypesetter {
         if let last = lastTypesetter, NSLocationInRange(index, last.range) { return last }
-        let string = storage.string as NSString
         var range = string.paragraphRange(for: NSRange(location: index, length: 0))
         let separatorBefore = string.range(
             of: "\u{2028}", options: [.backwards, .literal],
@@ -90,7 +88,6 @@ extension TextKit1PagedLayout {
         let paragraph = paragraphTypesetter(at: drawn.location)
         let style = (storage.attribute(.paragraphStyle, at: drawn.location, effectiveRange: nil) as? NSParagraphStyle)
             ?? .default
-        let string = storage.string as NSString
         // CoreText measures tab stops from the origin of the paragraph, `offset` left of
         // the line it is asked for.
         let isFirstLine = string.paragraphRange(for: NSRange(location: drawn.location, length: 0)).location == drawn.location
@@ -171,7 +168,6 @@ extension TextKit1PagedLayout {
 
     /// The index after the last character of a range that is not a space.
     private func visibleEnd(of characters: NSRange) -> Int {
-        let string = storage.string as NSString
         var end = NSMaxRange(characters)
         while end > characters.location, LaidOutLine.isSpace(string.character(at: end - 1)) { end -= 1 }
         return end
@@ -252,7 +248,6 @@ extension TextKit1PagedLayout {
 
     /// Whether the text after every tab of a line is where TextKit put it.
     private func agreesAfterTabs(_ segment: LaidOutLine.Segment, fragmentX: CGFloat) -> Bool {
-        let string = storage.string as NSString
         let runs = CTLineGetGlyphRuns(segment.ctLine) as? [CTRun] ?? []
         for glyph in runs.lazy.flatMap({ Self.glyphs(of: $0, base: segment.base) })
         where glyph.character > segment.characters.location && string.character(at: glyph.character - 1) == 0x09 {

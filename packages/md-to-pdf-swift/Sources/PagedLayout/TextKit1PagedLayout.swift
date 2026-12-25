@@ -16,6 +16,9 @@ public final class TextKit1PagedLayout: PagedLayout {
     public let text: NSAttributedString
     public private(set) var overflowPages: [Int] = []
 
+    /// The characters of `text`. Everything reads them from here: `storage.string` can be a
+    /// copy of the whole text each time it is asked for, and every line keeps its string.
+    let string: NSString
     let storage: NSTextStorage
     let layoutManager: NSLayoutManager
     private(set) var pages: [Page] = []
@@ -38,6 +41,7 @@ public final class TextKit1PagedLayout: PagedLayout {
         // An immutable copy: the caller may hand in a mutable string and change it later,
         // and queries, drawing and the PDF writer must all see the text that was laid out.
         self.text = NSAttributedString(attributedString: text)
+        string = self.text.string as NSString
         self.pageSetup = pageSetup
         storage = NSTextStorage(attributedString: Self.keepingSupportedAttributes(of: self.text))
         layoutManager = NSLayoutManager()
@@ -181,7 +185,7 @@ public final class TextKit1PagedLayout: PagedLayout {
         let blocks = textBlocks(at: characters.location)
         guard !blocks.isEmpty else { return 0 }
         if end < storage.length {
-            guard Self.isParagraphEnding((storage.string as NSString).character(at: end - 1)) else { return 0 }
+            guard Self.isParagraphEnding(string.character(at: end - 1)) else { return 0 }
         }
         let next = end < storage.length ? textBlocks(at: end) : []
         return blocks.filter { block in !next.contains { $0 === block } }.reduce(0) { sum, block in
@@ -267,7 +271,6 @@ public final class TextKit1PagedLayout: PagedLayout {
     /// The characters of the table row that holds a character, and its number of cells.
     private func tableRow(containing index: Int) -> (range: NSRange, cellCount: Int)? {
         guard let block = tableBlock(at: index) else { return nil }
-        let string = storage.string as NSString
         func sameRow(_ paragraph: NSRange) -> NSTextTableBlock? {
             guard paragraph.length > 0, let other = tableBlock(at: paragraph.location),
                   other.table === block.table, other.startingRow == block.startingRow else { return nil }
@@ -333,7 +336,6 @@ public final class TextKit1PagedLayout: PagedLayout {
     private func keepRunWithNextParagraph(in container: NSTextContainer, glyphs: NSRange) -> NSRange {
         let characters = layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
         guard characters.length > 0 else { return glyphs }
-        let string = storage.string as NSString
 
         let lastParagraph = string.paragraphRange(for: NSRange(location: NSMaxRange(characters) - 1, length: 0))
         // A marked paragraph that ends this page moves to the next one. So does a marked
@@ -406,7 +408,7 @@ public final class TextKit1PagedLayout: PagedLayout {
             // the layout is expected to take.
             return PagePosition(page: page, rect: CGRect(x: margins.left, y: margins.top, width: 0, height: 0))
         }
-        let composed = (storage.string as NSString).rangeOfComposedCharacterSequence(at: index)
+        let composed = string.rangeOfComposedCharacterSequence(at: index)
         let extent = line.extent(of: composed)
         return PagePosition(page: page, rect: CGRect(
             x: margins.left + extent.lowerBound,

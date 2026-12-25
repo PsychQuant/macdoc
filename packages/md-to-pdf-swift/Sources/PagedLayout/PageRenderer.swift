@@ -75,7 +75,6 @@ extension TextKit1PagedLayout {
         var fills: [Piece] = []
         var bars: [Piece] = []
         let right = containerSize.width
-        let string = storage.string as NSString
         for line in lines(onPage: page) {
             let value = storage.attribute(
                 PagedLayoutAttribute.paragraphDecoration, at: line.characterRange.location, effectiveRange: nil

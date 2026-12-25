@@ -29,7 +29,7 @@ The height available to an image was the content height, wherever the image was.
 
 ## Success Criteria
 
-- Every Example of the two delta specs has a test with its marker, and each test of a finding fails on commit 9e953964.
+- Every Example of the two delta specs has a test with its marker, and each test of a finding fails on commit 2dba6e32.
 - A property test with a fixed seed holds for mixed-direction, aligned, justified, tabbed and wrapped paragraphs: every character is found at the center of its rectangle, and all ink stays inside the content area.
 - The package tests and the convert route tests pass.
 

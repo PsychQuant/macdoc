@@ -9,6 +9,9 @@ enum ImageLoader {
     enum Destination: Equatable {
         /// An http or https destination, as written in the source.
         case network(String)
+        /// A destination that holds the image itself (`data:image/png;base64,…`): its start,
+        /// which says what kind of image it is, without the data.
+        case data(String)
         /// A local file, as a standardized file URL.
         case file(URL)
     }
@@ -19,6 +22,7 @@ enum ImageLoader {
     /// - The scheme decides: http and https are network destinations, file is a file
     ///   URL (with or without the two slashes), whatever the letter case. A file URL is
     ///   percent-decoded; one that names nothing after the scheme names no file.
+    ///   A data destination is not a file name, and can be as long as an image.
     /// - Anything else is a path. A path, that of a file URL included, is relative to
     ///   `baseDirectory`, or to the current directory when that is nil, unless it starts
     ///   with a slash. A tilde is not expanded.
@@ -30,6 +34,9 @@ enum ImageLoader {
         let scheme = destination.firstIndex(of: ":").map { destination[..<$0].lowercased() }
         if scheme == "http" || scheme == "https" {
             return .network(destination)
+        }
+        if scheme == "data" {
+            return .data(String(destination.prefix { $0 != ";" && $0 != "," }.prefix(64)))
         }
         let base = baseDirectory
             ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)

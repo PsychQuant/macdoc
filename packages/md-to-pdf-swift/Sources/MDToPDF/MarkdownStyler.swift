@@ -26,7 +26,9 @@ public struct MarkdownStyler {
     /// Styles a Markdown document. Relative image paths are resolved against
     /// `baseDirectory`, or against the current directory when it is nil.
     public func style(_ markdown: String, baseDirectory: URL? = nil) -> StyledMarkdown {
-        let document = Document(parsing: markdown, options: [])
+        // The smart punctuation of cmark would turn `--help` into `–help` and straight quotes
+        // into curly ones, and GitHub does not do it.
+        let document = Document(parsing: markdown, options: [.disableSmartOpts])
         var builder = StyledTextBuilder(
             theme: theme,
             contentSize: pageSetup.contentSize,
@@ -581,6 +583,9 @@ private struct StyledTextBuilder: MarkupWalker {
         case .network(let url):
             warnings.append(.networkImageNotFetched(url: url))
             emit(replacement)
+        case .data(let kind):
+            warnings.append(.imageUnreadable(path: kind))
+            emit(alternative.isEmpty ? kind : alternative)
         case .file(let fileURL):
             let loaded: ImageLoader.LoadedImage
             switch ImageLoader.load(fileURL) {
