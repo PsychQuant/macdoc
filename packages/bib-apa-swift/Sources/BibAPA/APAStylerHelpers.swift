@@ -349,11 +349,15 @@ func decodeLaTeX(_ text: String, literal: LiteralBraces, protectUnknown: Bool) -
 }
 
 /// The index just past the `$` or `$$` that closes math whose content starts at
-/// `start`, or nil when nothing closes it. A backslash escapes the next character.
+/// `start`, or nil when nothing closes it. A backslash escapes the next character, and
+/// a `$` inside a group (`\text{if $x$}`) belongs to that group. Math does not run past
+/// the end of the group it starts in.
 private func endOfMath(_ chars: [Character], from start: Int, delimiterLength: Int) -> Int? {
     var i = start
     while i + delimiterLength <= chars.count {
         if chars[i] == "\\" { i += 2; continue }
+        if chars[i] == "{", let close = matchingBrace(chars, from: i) { i = close + 1; continue }
+        if chars[i] == "}" { return nil }
         if chars[i..<(i + delimiterLength)].allSatisfy({ $0 == "$" }) { return i + delimiterLength }
         i += 1
     }
