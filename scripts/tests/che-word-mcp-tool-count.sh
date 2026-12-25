@@ -7,6 +7,9 @@
 #   scripts/tests/che-word-mcp-tool-count.sh          # self-test, then check this repo
 #   scripts/tests/che-word-mcp-tool-count.sh <root>   # only check the tree at <root>
 #
+# The binary version written next to a count must be the plugin's
+# binary_version, so a pin update fails here until the count is measured again.
+#
 # CHE_WORD_MCP_BIN=<path to CheWordMCP>: also ask that binary for tools/list.
 # Its version must be the plugin's binary_version. Without the variable that
 # part is skipped, and the output says so.
@@ -57,11 +60,25 @@ NO_DOC_ID = [
     (PLUGIN + "CLAUDE.md", r"不帶 `doc_id` 的 (\d+) 個"),
     (PLUGIN + "README.md", r"不帶 `doc_id` 的工具有 (\d+) 個"),
 ]
+# The binary each count was measured with, next to the count, and the pinned
+# one. After a pin update they differ until someone measures again.
+BINARY = [
+    (PLUGIN + ".claude-plugin/plugin.json", r'^\s*"binary_version": "([\d.]+)"'),
+    (PLUGIN + "CLAUDE.md", r"\d+ tools（binary ([\d.]+)"),
+    (PLUGIN + "README.md", r"\*\*\d+ 個工具\*\*（binary ([\d.]+)"),
+    (PLUGIN + "README.md", r"^- \*\*工具數\*\*：\d+（binary ([\d.]+)"),
+    (SKILL, r"\*\*\d+ tools\*\* \(binary ([\d.]+)"),
+    ("CLAUDE.md", r"Word 文件處理 MCP（\d+ 工具，binary ([\d.]+)"),
+    ("CLAUDE.md", r"^#### che-word-mcp（\d+ 工具，binary ([\d.]+)"),
+    ("CLAUDE.md", r"`Sources/CheWordMCP/Server\.swift` - MCP 伺服器主體（\d+ 工具，binary ([\d.]+)"),
+    ("docs/modular-architecture.md", r"直接讀寫 Word, \d+ tools，binary ([\d.]+)"),
+    ("docs/modular-architecture.md", r"做 Word 操作（\d+ tools，binary ([\d.]+)"),
+]
 errors = []
 
 
 def collect(label, places):
-    """The one number all places agree on, or None after recording why not."""
+    """The one value all places agree on, or None after recording why not."""
     found = []
     for name, pattern in places:
         path = root / name
@@ -70,7 +87,7 @@ def collect(label, places):
         if not matches:
             errors.append(f"{name}：找不到{label}（樣式 {pattern}）")
         for m in matches:
-            found.append((int(m[1]), name, text.count("\n", 0, m.start(1)) + 1))
+            found.append((m[1], name, text.count("\n", 0, m.start(1)) + 1))
     if len({n for n, _, _ in found}) > 1:
         errors.append(f"{label}不一致：")
         errors.extend(f"  {name}:{line}: {n}" for n, name, line in found)
@@ -107,9 +124,16 @@ def ask(path):
         server.wait()
 
 
-total = collect("工具總數", TOTAL)
-session = collect("要 doc_id 的工具數", SESSION)
-no_doc_id = collect("不帶 doc_id 的工具數", NO_DOC_ID)
+def count(label, places):
+    value = collect(label, places)
+    return None if value is None else int(value)
+
+
+total = count("工具總數", TOTAL)
+session = count("要 doc_id 的工具數", SESSION)
+no_doc_id = count("不帶 doc_id 的工具數", NO_DOC_ID)
+if collect("量工具數時的 binary 版本", BINARY) is None:
+    errors.append("  binary_version 更新後，要用新的 binary 重新量工具數（設 CHE_WORD_MCP_BIN），再改文件的數字與版本")
 if None not in (total, session, no_doc_id) and session + no_doc_id != total:
     errors.append(f"要 doc_id 的 {session} 個加不帶 doc_id 的 {no_doc_id} 個，不等於總數 {total}")
 
@@ -224,6 +248,15 @@ expect "different session counts fail" 1 "要 doc_id 的工具數不一致"
 
 replace "$SKILL" "s/$SESSION tools \(all/1 tools (all/"
 expect "session and other tools must add up to the total" 1 "不等於總數 $TOTAL"
+
+copy
+replace $PLUGIN/.claude-plugin/plugin.json 's/^( *"binary_version": ")[^"]+/\199.0.0/'
+line=$(grep -n '"binary_version"' "$REPO/$PLUGIN/.claude-plugin/plugin.json" | cut -d: -f1)
+expect "a new pin fails until the count is measured again" 1 "$PLUGIN/.claude-plugin/plugin.json:$line: 99.0.0"
+
+copy
+replace CLAUDE.md "s/^(#### che-word-mcp（$TOTAL 工具，binary )[0-9.]+/\10.0.1/"
+expect "one place that names another binary fails" 1 "CLAUDE.md:$(grep -n '^#### che-word-mcp（' "$REPO/CLAUDE.md" | cut -d: -f1): 0.0.1"
 
 copy
 server "$PINNED" "$SESSION" $((TOTAL - SESSION))
