@@ -20,7 +20,7 @@ Article conversion SHALL output the contents of one element: from the first of `
 
 ### Requirement: Math becomes TeX
 
-Article conversion SHALL write each formula as `$…$`, or as `$$…$$` when the page marks it as display math. The source SHALL be, in this order, a TeX annotation, a `math/tex` script or `\(…\)` / `\[…\]` text, and otherwise the MathML elements `mi mn mo mtext mspace mrow mpadded mstyle semantics mfrac msqrt mroot msup msub msubsup munder mover munderover mfenced mtable mtr mtd`. Page-supplied TeX with unbalanced braces or a bare `$` SHALL NOT be used. A rendered copy that KaTeX or MathJax 2 placed next to a formula's source SHALL NOT be output.
+Article conversion SHALL write each formula as `$…$`, or as `$$…$$` when the page marks it as display math. The source SHALL be, in this order, a TeX annotation, a `math/tex` script or `\(…\)`, `\[…\]` or `$$…$$` text, and otherwise the MathML elements `mi mn mo mtext mspace mrow mpadded mstyle semantics mfrac msqrt mroot msup msub msubsup munder mover munderover mfenced mtable mtr mtd`. MathML that MathJax 2 moved into a `math/mml` script SHALL be read from there. Page-supplied TeX with unbalanced braces or a bare `$` SHALL NOT be used, and an `equation`, `align` or `gather` environment around it SHALL be replaced by a form that is valid inside `$$`. A `$` in ordinary text SHALL be escaped. A rendered copy that KaTeX or MathJax 2 placed next to a formula's source SHALL NOT be output.
 
 #### Scenario: MathML
 

@@ -38,7 +38,12 @@ final class MathMLConverterTests: XCTestCase {
         XCTAssertEqual(try tex("<msup><mrow/><mn>2</mn></msup>"), "{}^{2}")
     }
 
+    func testPrimedBaseIsGrouped() throws {
+        XCTAssertEqual(try tex("<msup><mi>x′</mi><mn>2</mn></msup>"), "{x'}^{2}")
+    }
+
     func testLimitsAndAccents() throws {
+        XCTAssertEqual(try tex("<munder><mi>lim sup</mi><mi>n</mi></munder>"), "\\limsup_{n}")
         XCTAssertEqual(
             try tex("<munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover>"),
             "\\sum_{i=1}^{n}"
@@ -80,6 +85,10 @@ final class MathMLConverterTests: XCTestCase {
         XCTAssertEqual(try tex("<mtext>if x_1 </mtext>"), "\\text{if x\\_1 }")
         XCTAssertEqual(try tex("<mi mathvariant=\"double-struck\">E</mi>"), "\\mathbb{E}")
         XCTAssertEqual(try tex("<mi mathvariant=\"normal\">∞</mi>"), "\\infty")
+        XCTAssertEqual(try tex("<mi mathvariant=\"bold\">β</mi>"), "\\boldsymbol{\\beta}")
+        XCTAssertEqual(try tex("<mi mathvariant=\"bold\">x</mi>"), "\\mathbf{x}")
+        XCTAssertEqual(try tex("<mn mathvariant=\"bold\">0</mn>"), "\\mathbf{0}")
+        XCTAssertEqual(try tex("<mtext mathvariant=\"bold\">a</mtext>"), "\\textbf{a}")
         XCTAssertEqual(try tex("<mi>Var</mi>"), "\\mathrm{Var}")
     }
 
@@ -108,6 +117,12 @@ final class MathMLConverterTests: XCTestCase {
         assertFails(
             "<mfrac><mi>a</mi></mfrac>", with: .wrongChildCount(element: "mfrac", expected: 2, actual: 1)
         )
+        assertFails("x = 5", with: .strayText(element: "math"))
+        assertFails("<mtable><mtr><mtd>1</mtd></mtr></mtable>", with: .strayText(element: "mtd"))
+        assertFails(
+            "<mo mathvariant=\"script\">+</mo>",
+            with: .unsupportedAttribute(element: "mo", attribute: "mathvariant=script")
+        )
         assertFails("<mi>\u{E000}</mi>", with: .unreadableCharacter(0xE000))
         assertFails("<mi>x</mi><mo>^</mo><mn>2</mn>", with: .unreadableCharacter(0x5E))
     }
@@ -129,6 +144,8 @@ final class TeXSourceTests: XCTestCase {
             ("50\\% x", "50\\% x"),
             ("x\\ ", "x"),
             ("a \\\\ b", "a \\\\ b"),
+            ("\\begin{equation} x=1 \\label{a}\\end{equation}", "x=1"),
+            ("\\begin{align*}a&=b\\end{align*}", "\\begin{aligned}a&=b\\end{aligned}"),
             ("\\documentclass{article}\\begin{document}$$\\alpha$$\\end{document}", "\\alpha"),
         ]
         for (source, expected) in cases {
@@ -137,7 +154,7 @@ final class TeXSourceTests: XCTestCase {
     }
 
     func testRefusesTeXThatWouldBreakTheDelimiters() {
-        for source in ["", "  ", "\\frac{a", "a}b{", "\\text{$x$}", "$x$ and $y$"] {
+        for source in ["", "  ", "\\frac{a", "a}b{", "\\text{$x$}", "$x$ and $y$", "\\begin{eqnarray}a\\end{eqnarray}"] {
             XCTAssertThrowsError(try TeXSource.normalize(source), source)
         }
     }

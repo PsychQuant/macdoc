@@ -19,18 +19,18 @@ final class ArticleMath {
     /// `element` 不是公式時傳回 nil，由呼叫端照一般元素處理。
     func render(_ element: Element) throws -> String? {
         if MathMLConverter.isMath(element) {
-            count += 1
-            let isDisplay = try element.attr("display").lowercased() == "block" || isInsideDisplayWrapper(element)
-            do {
-                return wrap(try MathMLConverter.convert(element), display: isDisplay)
-            } catch let error as MathConversionError {
-                try report(error, at: element)
-                return MarkdownInline.rawHTML(collapse(try element.outerHtml()))
-            }
+            return try renderMathML(element, at: element)
         }
 
+        guard element.tagName().lowercased() == "script" else { return nil }
         let type = try element.attr("type").lowercased()
-        if element.tagName().lowercased() == "script", type.hasPrefix("math/tex") {
+        // MathJax 2 把頁面原本的 MathML 移進 script。
+        if type.hasPrefix("math/mml") {
+            let math = try SwiftSoup.parseBodyFragment(element.data())
+                .getAllElements().array().first(where: MathMLConverter.isMath)
+            return try math.map { try renderMathML($0, at: element) }
+        }
+        if type.hasPrefix("math/tex") {
             count += 1
             let source = element.data()
             do {
@@ -43,28 +43,48 @@ final class ArticleMath {
         return nil
     }
 
-    /// 把文字裡的 `\(…\)` 與 `\[…\]` 轉成公式，其餘交給 `plain`。
-    func renderText(_ text: String, plain: (String) -> String) -> String {
-        var result = ""
+    private func renderMathML(_ math: Element, at position: Element) throws -> String {
+        count += 1
+        let isDisplay = try math.attr("display").lowercased() == "block" || isInsideDisplayWrapper(position)
+        do {
+            return wrap(try MathMLConverter.convert(math), display: isDisplay)
+        } catch let error as MathConversionError {
+            try report(error, at: position)
+            return MarkdownInline.rawHTML(collapse(try math.outerHtml()))
+        }
+    }
+
+    /// 把文字裡的 `\(…\)`、`\[…\]` 與 `$$…$$` 轉成公式，其餘交給 `plain`。
+    func renderText(_ node: TextNode, plain: (String) -> String) throws -> String {
+        let text = node.getWholeText()
+        var pieces: [String] = []
         var rest = Substring(text)
         while let match = nextDelimitedFormula(in: rest) {
-            guard let tex = try? TeXSource.normalize(String(rest[match.content])) else {
-                // 不是能用的 TeX，就當一般文字，內容不會遺失。
-                result += plain(String(rest[..<match.whole.upperBound]))
-                rest = rest[match.whole.upperBound...]
-                continue
-            }
             count += 1
-            result += plain(String(rest[..<match.whole.lowerBound])) + wrap(tex, display: match.isDisplay)
+            pieces.append(plain(String(rest[..<match.whole.lowerBound])))
+            do {
+                pieces.append(wrap(try TeXSource.normalize(String(rest[match.content])), display: match.isDisplay))
+            } catch let error as MathConversionError {
+                try report(error, at: node)
+                pieces.append(MarkdownInline.code(collapse(String(rest[match.whole]))))
+            }
             rest = rest[match.whole.upperBound...]
         }
-        return result + plain(String(rest))
+        return Self.join(pieces + [plain(String(rest))])
+    }
+
+    /// 兩個 `$` 緊鄰會被讀成 `$$`，中間補一個空白。
+    static func join(_ pieces: [String]) -> String {
+        pieces.reduce(into: "") { result, piece in
+            if result.hasSuffix("$"), piece.hasPrefix("$") { result += " " }
+            result += piece
+        }
     }
 
     private func nextDelimitedFormula(
         in text: Substring
     ) -> (whole: Range<String.Index>, content: Range<String.Index>, isDisplay: Bool)? {
-        let candidates = [("\\(", "\\)", false), ("\\[", "\\]", true)].compactMap { open, close, isDisplay in
+        let candidates = [("\\(", "\\)", false), ("\\[", "\\]", true), ("$$", "$$", true)].compactMap { open, close, isDisplay in
             text.range(of: open).flatMap { start in
                 text.range(of: close, range: start.upperBound..<text.endIndex).map { end in
                     (whole: start.lowerBound..<end.upperBound,
@@ -86,24 +106,30 @@ final class ArticleMath {
         element.parents().array().contains { $0.hasClass("katex-display") }
     }
 
-    private func report(_ error: MathConversionError, at element: Element) throws {
+    private func report(_ error: MathConversionError, at node: Node) throws {
         unconverted.append(UnconvertedMath(
             index: count,
-            heading: try nearestHeading(before: element),
+            heading: try nearestHeading(before: node),
             reason: error.description
         ))
     }
 
     /// `getAllElements` 依文件順序傳回，所以公式之前最後一個標題就是最近的。
-    private func nearestHeading(before element: Element) throws -> String? {
+    private func nearestHeading(before node: Node) throws -> String? {
         var heading: Element?
         for candidate in try article.getAllElements().array() {
-            if candidate === element { break }
-            if ["h1", "h2", "h3", "h4", "h5", "h6"].contains(candidate.tagName().lowercased()) {
-                heading = candidate
+            if candidate === node { break }
+            // 文字節點不在清單裡；走到它的父元素就到了。
+            if node is TextNode, candidate === node.parent() {
+                return try (Self.isHeading(candidate) ? candidate : heading)?.text()
             }
+            if Self.isHeading(candidate) { heading = candidate }
         }
         return try heading?.text()
+    }
+
+    private static func isHeading(_ element: Element) -> Bool {
+        ["h1", "h2", "h3", "h4", "h5", "h6"].contains(element.tagName().lowercased())
     }
 
     private func collapse(_ text: String) -> String {

@@ -1,6 +1,6 @@
 ## Context
 
-`HTMLConverter` walks the whole `body` and has no case for `math`. Pages also carry math in several forms at once: MathML, a TeX annotation inside it, a `math/tex` script, `\(…\)` in the text, and a rendered HTML copy that KaTeX and MathJax 2 put next to the source.
+`HTMLConverter` walks the whole `body` and has no case for `math`. Pages also carry math in several forms at once: MathML, a TeX annotation inside it, a `math/tex` or `math/mml` script, `\(…\)` in the text, and a rendered HTML copy that KaTeX and MathJax 2 put next to the source.
 
 ## Goals / Non-Goals
 
@@ -39,4 +39,4 @@ Article mode writes `<sup>` and `<sub>` as raw HTML even without `--html-extensi
 ## Risks / Trade-offs
 
 - [Symbols outside the table stay as Unicode characters] → MathJax and KaTeX accept them; pdfLaTeX may not.
-- [`\(` in ordinary text could be read as math] → only with a matching `\)` in the same text node, and never inside `code` or `pre`.
+- [`\(` or `$$` in ordinary text could be read as math] → only with the matching closing delimiter in the same text node, and never inside `code` or `pre`.

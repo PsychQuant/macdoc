@@ -104,7 +104,7 @@ public struct HTMLConverter: DocumentConverter {
             let text = normalizeInlineWhitespace(textNode.getWholeText())
             guard !text.isEmpty else { return }
             if let math {
-                let rendered = trimMarkdownText(math.renderText(textNode.getWholeText(), plain: renderPlainText))
+                let rendered = trimMarkdownText(try math.renderText(textNode, plain: renderPlainText))
                 guard !rendered.isEmpty else { return }
                 try output.writeLine(rendered)
                 try output.writeBlankLine()
@@ -252,7 +252,7 @@ public struct HTMLConverter: DocumentConverter {
                 chunks.append(rendered)
             }
         }
-        return trimMarkdownText(chunks.joined())
+        return trimMarkdownText(joinInline(chunks))
     }
 
     private func emitBlockquote<W: CommonConverterSwift.StreamingOutput>(
@@ -338,7 +338,7 @@ public struct HTMLConverter: DocumentConverter {
         options: ConversionOptions,
         preserveWhitespace: Bool = false
     ) throws -> String {
-        try nodes.map { try renderInlineNode($0, options: options, preserveWhitespace: preserveWhitespace) }.joined()
+        joinInline(try nodes.map { try renderInlineNode($0, options: options, preserveWhitespace: preserveWhitespace) })
     }
 
     private func renderInlineNode(
@@ -348,7 +348,7 @@ public struct HTMLConverter: DocumentConverter {
     ) throws -> String {
         if let textNode = node as? TextNode {
             if let math, !preserveWhitespace {
-                return math.renderText(textNode.getWholeText(), plain: renderPlainText)
+                return try math.renderText(textNode, plain: renderPlainText)
             }
             let text = preserveWhitespace ? textNode.getWholeText() : normalizeInlineWhitespace(textNode.getWholeText())
             return preserveWhitespace ? text : MarkdownEscaping.escape(text, context: .paragraph)
@@ -381,6 +381,10 @@ public struct HTMLConverter: DocumentConverter {
             let text = trimMarkdownText(try renderInlineNodes(element.getChildNodes(), options: options, preserveWhitespace: preserveWhitespace))
             let href = try element.attr("href")
             guard !href.isEmpty else { return text }
+            if math != nil, !text.isEmpty {
+                // `link` 會再跳脫一次標籤，公式與 <sup> 會壞掉；標籤已經是 Markdown，直接放進去。
+                return "[\(text)]" + MarkdownInline.link("", url: href).dropFirst("[]".count)
+            }
             return MarkdownInline.link(text.isEmpty ? href : text, url: href)
 
         case "img":
@@ -428,8 +432,14 @@ public struct HTMLConverter: DocumentConverter {
         }
     }
 
+    /// 只給正文模式用：那裡的 `$` 是公式的界線，文字裡的要跳脫。
     private func renderPlainText(_ text: String) -> String {
         MarkdownEscaping.escape(normalizeInlineWhitespace(text), context: .paragraph)
+            .replacingOccurrences(of: "$", with: "\\$")
+    }
+
+    private func joinInline(_ pieces: [String]) -> String {
+        math == nil ? pieces.joined() : ArticleMath.join(pieces)
     }
 
     private func rawText(_ node: Node, preserveWhitespace: Bool) -> String {

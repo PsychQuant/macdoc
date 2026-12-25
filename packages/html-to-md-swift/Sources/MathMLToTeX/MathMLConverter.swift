@@ -12,7 +12,7 @@ public enum MathMLConverter {
     /// 有 TeX 註記就用註記；沒有或註記不能用時，才從 MathML 轉。
     public static func convert(_ math: Element) throws -> String {
         if let tex = try annotatedTeX(math) { return tex }
-        return try renderRow(math.children().array()).trimmingCharacters(in: .whitespaces)
+        return try renderRow(childElements(of: math)).trimmingCharacters(in: .whitespaces)
     }
 
     // MARK: - TeX 註記
@@ -35,31 +35,44 @@ public enum MathMLConverter {
 
     private static func render(_ element: Element) throws -> String {
         let tag = name(element)
-        let children = element.children().array()
         switch tag {
         case "mi":
             return try identifier(element)
         case "mn":
             let digits = try leafText(element).filter { !$0.isWhitespace }
             // TeX 會在逗號後面加空白，1,000 要寫成 1{,}000。
-            return try symbols(digits).replacingOccurrences(of: ",", with: "{,}")
+            let number = try symbols(digits).replacingOccurrences(of: ",", with: "{,}")
+            let variant = try variant(of: element)
+            return variant.isEmpty || variant == "normal" ? number : try styled(number, digits, variant, in: tag)
         case "mo":
-            return try operatorSymbol(leafText(element))
+            let symbol = try operatorSymbol(leafText(element))
+            switch try variant(of: element) {
+            case "", "normal": return symbol
+            case "bold": return "\\boldsymbol{\(symbol)}"
+            case let other: throw unsupportedVariant(other, in: tag)
+            }
         case "mtext":
-            return try text(leafText(element))
+            let command: String
+            switch try variant(of: element) {
+            case "", "normal": command = "\\text"
+            case "bold": command = "\\textbf"
+            case "italic": command = "\\textit"
+            case let other: throw unsupportedVariant(other, in: tag)
+            }
+            return try text(leafText(element), command: command)
         case "mspace":
             return try space(element)
 
         case "mrow", "mpadded":
-            return try renderRow(children)
+            return try renderRow(childElements(of: element))
         case "mstyle":
             if element.hasAttr("mathvariant") {
                 throw MathConversionError.unsupportedAttribute(element: tag, attribute: "mathvariant")
             }
-            return try renderRow(children)
+            return try renderRow(childElements(of: element))
         case "semantics":
             // 其餘的子元素是註記，不是畫面上的內容。
-            return try children.first.map(render) ?? ""
+            return try childElements(of: element).first.map(render) ?? ""
 
         case "mfrac":
             let parts = try exactly(2, element)
@@ -70,7 +83,7 @@ public enum MathMLConverter {
             }
             return "\\frac{\(numerator)}{\(denominator)}"
         case "msqrt":
-            return "\\sqrt{\(try renderRow(children))}"
+            return "\\sqrt{\(try renderRow(childElements(of: element)))}"
         case "mroot":
             let parts = try exactly(2, element)
             return "\\sqrt[{\(try render(parts[1]))}]{\(try render(parts[0]))}"
@@ -133,7 +146,10 @@ public enum MathMLConverter {
     private static func scriptBase(_ element: Element) throws -> String {
         let base = unwrapped(element)
         let tex = try render(base)
-        return ["mi", "mn", "mo", "mtext"].contains(name(base)) && !tex.isEmpty ? tex : "{\(tex)}"
+        // 撇號本身就是上標，x'^{2} 是 double superscript。
+        let isAtom = ["mi", "mn", "mo", "mtext"].contains(name(base)) && !tex.isEmpty
+            && !tex.contains("'") && !tex.contains("^")
+        return isAtom ? tex : "{\(tex)}"
     }
 
     private static func superscript(_ element: Element) throws -> String {
@@ -207,7 +223,7 @@ public enum MathMLConverter {
             (element.hasAttr("separators") ? try element.attr("separators") : ",").filter { !$0.isWhitespace }
         )
         var content = ""
-        for (index, child) in element.children().array().enumerated() {
+        for (index, child) in try childElements(of: element).enumerated() {
             if index > 0, let last = separators.last {
                 content += try symbols(String(index - 1 < separators.count ? separators[index - 1] : last))
             }
@@ -218,17 +234,17 @@ public enum MathMLConverter {
     }
 
     private static func table(_ element: Element) throws -> String {
-        let rows = try element.children().array().map { row -> String in
+        let rows = try childElements(of: element).map { row -> String in
             // mlabeledtr 帶公式編號，matrix 放不下，所以不收。
             guard name(row) == "mtr" else { throw MathConversionError.unsupportedElement(name(row)) }
-            return try row.children().array().map { cell -> String in
+            return try childElements(of: row).map { cell -> String in
                 guard name(cell) == "mtd" else { throw MathConversionError.unsupportedElement(name(cell)) }
                 for attribute in ["rowspan", "columnspan", "colspan"] where cell.hasAttr(attribute) {
                     guard try cell.attr(attribute) == "1" else {
                         throw MathConversionError.unsupportedAttribute(element: "mtd", attribute: attribute)
                     }
                 }
-                return try renderRow(cell.children().array())
+                return try renderRow(childElements(of: cell))
             }.joined(separator: " & ")
         }
         return "\\begin{matrix}\(rows.joined(separator: " \\\\ "))\\end{matrix}"
@@ -250,19 +266,38 @@ public enum MathMLConverter {
 
     private static func identifier(_ element: Element) throws -> String {
         let text = try leafText(element)
-        let variant = try element.attr("mathvariant").lowercased()
-        let isName = text.count > 1 && text.allSatisfy(\.isLetter)
-        if isName, variant.isEmpty || variant == "normal", functionNames.contains(text) { return "\\\(text)" }
+        let variant = try variant(of: element)
+        let compact = text.filter { !$0.isWhitespace }
+        let isName = compact.count > 1 && compact.allSatisfy(\.isLetter)
+        if isName, variant.isEmpty || variant == "normal", functionNames.contains(compact) { return "\\\(compact)" }
 
         let content = try symbols(text)
         if variant.isEmpty { return isName ? "\\mathrm{\(content)}" : content }
         if variant == "italic" { return isName ? "\\mathit{\(content)}" : content }
-        guard let command = variants[variant] else {
-            throw MathConversionError.unsupportedAttribute(element: "mi", attribute: "mathvariant=\(variant)")
-        }
         // ∞ 這類符號沒有正體與斜體之分，包起來只會變難讀。
         if variant == "normal", !text.contains(where: \.isLetter) { return content }
-        return "\(command){\(content)}"
+        return try styled(content, compact, variant, in: "mi")
+    }
+
+    private static func variant(of element: Element) throws -> String {
+        try element.attr("mathvariant").trimmingCharacters(in: .whitespaces).lowercased()
+    }
+
+    private static func unsupportedVariant(_ variant: String, in element: String) -> MathConversionError {
+        .unsupportedAttribute(element: element, attribute: "mathvariant=\(variant)")
+    }
+
+    /// `characters` 是轉換前的字元：有些 TeX 字型只有拉丁字母，套在其他字元上不會有效果。
+    private static func styled(
+        _ tex: String, _ characters: String, _ variant: String, in element: String
+    ) throws -> String {
+        guard let command = variants[variant] else { throw unsupportedVariant(variant, in: element) }
+        let isLatin = characters.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+        if variant == "bold", !isLatin { return "\\boldsymbol{\(tex)}" }
+        if ["double-struck", "script", "fraktur"].contains(variant), !isLatin {
+            throw unsupportedVariant(variant, in: element)
+        }
+        return "\(command){\(tex)}"
     }
 
     private static func operatorSymbol(_ text: String) throws -> String {
@@ -271,7 +306,7 @@ public enum MathMLConverter {
         return functionNames.contains(compact) ? "\\\(compact)" : "\\operatorname{\(try symbols(compact))}"
     }
 
-    private static func text(_ value: String) throws -> String {
+    private static func text(_ value: String, command: String) throws -> String {
         let hasContent = value.contains { !$0.isWhitespace }
         guard hasContent else { return value.isEmpty ? "" : "\\;" }
         var escaped = ""
@@ -286,7 +321,7 @@ public enum MathMLConverter {
                 escaped.unicodeScalars.append(scalar)
             }
         }
-        return "\\text{\(escaped)}"
+        return "\(command){\(escaped)}"
     }
 
     private static func space(_ element: Element) throws -> String {
@@ -349,8 +384,16 @@ public enum MathMLConverter {
         return !scalars.isEmpty && scalars.allSatisfy(TeXSymbols.invisible.contains)
     }
 
+    /// 容器的子元素。直接放在容器裡的文字不合 MathML，略過它會少掉內容，所以丟出錯誤。
+    private static func childElements(of element: Element) throws -> [Element] {
+        guard wholeText(element).allSatisfy(\.isWhitespace) else {
+            throw MathConversionError.strayText(element: name(element))
+        }
+        return element.children().array()
+    }
+
     private static func exactly(_ count: Int, _ element: Element) throws -> [Element] {
-        let children = element.children().array()
+        let children = try childElements(of: element)
         guard children.count == count else {
             throw MathConversionError.wrongChildCount(
                 element: name(element), expected: count, actual: children.count

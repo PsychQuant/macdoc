@@ -121,6 +121,37 @@ final class HTMLArticleTests: XCTestCase {
         """), "M $x$.")
     }
 
+    func testMathJaxMathMLScripts() throws {
+        XCTAssertEqual(try markdown("""
+        <p>M <span class="MathJax" id="MathJax-Element-1-Frame"><nobr>ab</nobr><math><mi>a</mi></math></span>\
+        <script type="math/mml" id="MathJax-Element-1"><math><mfrac><mi>a</mi><mi>b</mi></mfrac></math></script>.</p>
+        """), "M $\\frac{a}{b}$.")
+    }
+
+    func testDollarSignsInText() throws {
+        XCTAssertEqual(try markdown("<p>Pay US$<math><mi>x</mi></math> or $5</p>"), "Pay US\\$ $x$ or \\$5")
+        XCTAssertEqual(try markdown("<p>Then $$x_1 + \\alpha$$ ok</p>"), "Then $$x_1 + \\alpha$$ ok")
+    }
+
+    func testAdjacentFormulasStayApart() throws {
+        XCTAssertEqual(try markdown("<p><math><mi>a</mi></math><math><mi>b</mi></math></p>"), "$a$ $b$")
+        XCTAssertEqual(try markdown("<p>\\(a\\)\\(b\\)</p>"), "$a$ $b$")
+    }
+
+    func testLinkLabelsAreNotEscapedTwice() throws {
+        XCTAssertEqual(try markdown("<p><a href=\"#r1\"><sup>1</sup></a></p>"), "[<sup>1</sup>](#r1)")
+        XCTAssertEqual(
+            try markdown("<p><a href=\"#e\"><math><msub><mi>β</mi><mn>1</mn></msub></math></a></p>"), "[$\\beta_{1}$](#e)"
+        )
+    }
+
+    func testUnusableDelimitedTeXIsReported() throws {
+        let result = try article("<article><h2>Model</h2><p>\\(a\\) \\[\\text{if $n$}\\]</p></article>")
+        XCTAssertTrue(result.markdown.contains("`\\[\\text{if $n$}\\]`"), result.markdown)
+        XCTAssertEqual(result.unconvertedMath.map(\.index), [2])
+        XCTAssertEqual(result.unconvertedMath.first?.heading, "Model")
+    }
+
     func testVerticalBarsInTableCells() throws {
         let md = try markdown("<table><tr><th>A</th></tr><tr><td><math><mo>|</mo><mi>x</mi><mo>|</mo></math></td></tr></table>")
         XCTAssertTrue(md.contains("| $\\vert x\\vert$ |"), md)

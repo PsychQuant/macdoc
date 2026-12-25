@@ -55,7 +55,8 @@ result.unconvertedMath  // formulas kept as source, with index, heading and reas
   except `doc-*` notes and a quotation's `footer`. No publisher-specific selectors.
 - A page with none of the three throws `HTMLArticleError.articleNotFound`; it never falls back to
   the whole page.
-- Formulas come from a TeX annotation, `script[type^="math/tex"]`, `\(…\)` / `\[…\]`, or the
+- Formulas come from a TeX annotation, `script[type^="math/tex"]`, `\(…\)` / `\[…\]` / `$$…$$`, a
+  `math/mml` script, or the
   closed list of MathML elements in `MathMLConverter`. Anything else keeps its source.
 - `<sup>` / `<sub>` are kept as raw HTML, so `10<sup>-3</sup>` does not become `10-3`.
 - `convert(input:output:options:)` is unchanged.

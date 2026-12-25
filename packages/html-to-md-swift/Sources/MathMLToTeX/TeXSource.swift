@@ -4,6 +4,7 @@ public enum MathConversionError: Error, Equatable, CustomStringConvertible {
     case unsupportedElement(String)
     case unsupportedAttribute(element: String, attribute: String)
     case wrongChildCount(element: String, expected: Int, actual: Int)
+    case strayText(element: String)
     case unreadableCharacter(UInt32)
     case unusableTeX(String)
 
@@ -15,6 +16,8 @@ public enum MathConversionError: Error, Equatable, CustomStringConvertible {
             return "不支援 <\(element)> 的 \(attribute)"
         case .wrongChildCount(let element, let expected, let actual):
             return "<\(element)> 應有 \(expected) 個子元素，實際有 \(actual) 個"
+        case .strayText(let element):
+            return "<\(element)> 裡有不在 mi、mn、mo、mtext 裡的文字"
         case .unreadableCharacter(let value):
             return "含有無法對應的字元 U+\(String(value, radix: 16, uppercase: true))"
         case .unusableTeX(let reason):
@@ -49,6 +52,7 @@ public enum TeXSource {
         if trailingBackslashCount(tex) % 2 == 1 { tex.removeLast() }
         tex = tex.trimmingCharacters(in: .whitespaces)
 
+        tex = try unwrappingDisplayEnvironment(tex)
         guard !tex.isEmpty else { throw MathConversionError.unusableTeX("內容是空的") }
         try validate(tex)
         return tex
@@ -71,6 +75,30 @@ public enum TeXSource {
             }
         }
         return (escaped ? result + "\\" : result).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// `equation`、`align` 這些環境自己就是展示公式，不能再放進 `$$…$$`。
+    private static func unwrappingDisplayEnvironment(_ source: String) throws -> String {
+        let replacements: [(name: String, inner: String?)] = [
+            ("equation", nil), ("displaymath", nil), ("math", nil), ("align", "aligned"), ("gather", "gathered"),
+        ]
+        var tex = source
+        for (base, inner) in replacements {
+            for name in [base, base + "*"] {
+                let begin = "\\begin{\(name)}", end = "\\end{\(name)}"
+                guard tex.hasPrefix(begin), tex.hasSuffix(end), tex.count >= begin.count + end.count else { continue }
+                let body = tex.dropFirst(begin.count).dropLast(end.count)
+                    .replacingOccurrences(of: #"\\label\s*\{[^{}]*\}"#, with: "", options: .regularExpression)
+                    .trimmingCharacters(in: .whitespaces)
+                tex = inner.map { "\\begin{\($0)}\(body)\\end{\($0)}" } ?? body
+            }
+        }
+        for name in replacements.map(\.name) + ["eqnarray", "multline", "alignat", "flalign"] {
+            if tex.contains("\\begin{\(name)}") || tex.contains("\\begin{\(name)*}") {
+                throw MathConversionError.unusableTeX("\(name) 環境不能放進 $$")
+            }
+        }
+        return tex
     }
 
     private static func removingComment(_ line: Substring) -> String {

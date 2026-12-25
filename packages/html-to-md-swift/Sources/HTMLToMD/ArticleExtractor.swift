@@ -73,7 +73,7 @@ enum ArticleExtractor {
                 try rendered.remove()
             }
         }
-        for script in try document.select("script[type^=math/tex]").array() {
+        for script in try document.select("script[type^=math/tex], script[type^=math/mml]").array() {
             if !script.id().isEmpty, let frame = try document.getElementById(script.id() + "-Frame") {
                 try frame.remove()
             }
