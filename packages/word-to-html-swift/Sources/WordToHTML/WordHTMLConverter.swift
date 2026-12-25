@@ -389,17 +389,19 @@ public struct WordHTMLConverter: DocumentConverter {
             return renderFormula(xml, isDisplay: isDisplay)
         case .reference(.footnote, let id?):
             context.registerFootnote(id: id)
-            return noteReference("\(id)")
+            return noteReference("\(id)", isLinkLabel: isLinkLabel)
         case .reference(.endnote, let id?):
             context.registerEndnote(id: id, mappedId: "en\(id)")
-            return noteReference("en\(id)")
+            return noteReference("en\(id)", isLinkLabel: isLinkLabel)
         case .reference, .fieldCode, .unsupported:
             return ""
         }
     }
 
-    private func noteReference(_ id: String) -> String {
-        "<sup class=\"footnote-ref\"><a id=\"fnref-\(id)\" href=\"#fn-\(id)\">\(id)</a></sup>"
+    private func noteReference(_ id: String, isLinkLabel: Bool) -> String {
+        // A link cannot hold another link; the way back from the note still works.
+        guard !isLinkLabel else { return "<sup class=\"footnote-ref\" id=\"fnref-\(id)\">\(id)</sup>" }
+        return "<sup class=\"footnote-ref\"><a id=\"fnref-\(id)\" href=\"#fn-\(id)\">\(id)</a></sup>"
     }
 
     /// Codes in the private use area, e.g. Wingdings, mean nothing without

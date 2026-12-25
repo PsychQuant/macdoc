@@ -142,6 +142,19 @@ final class InlineContentTests: XCTestCase {
         XCTAssertTrue(lines.contains { $0.contains("<p>new <a class=\"footnote-backref\"") }, "Got: \(lines)")
     }
 
+    func testFieldCodeWithANestedFieldIsNotText() throws {
+        func char(_ type: String) -> String { "<w:r><w:fldChar w:fldCharType=\"\(type)\"/></w:r>" }
+        let nested = char("begin") + "<w:r><w:instrText>PAGE</w:instrText></w:r>" + char("separate") + "<w:r><w:t>7</w:t></w:r>" + char("end")
+        let field = char("begin") + "<w:r><w:instrText>IF </w:instrText></w:r>" + nested + "<w:r><w:instrText> = 7 yes</w:instrText></w:r>"
+            + char("separate") + "<w:r><w:t>yes</w:t></w:r>" + char("end")
+        XCTAssertEqual(try convert(read(field)), ["<p>yes</p>"])
+    }
+
+    func testNoteReferenceInALink() throws {
+        let lines = try convert(read(#"<w:hyperlink w:anchor="here"><w:r><w:t>one</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:hyperlink>"#))
+        XCTAssertEqual(lines[0], ##"<p><a href="#here">one<sup class="footnote-ref" id="fnref-1">1</sup></a></p>"##)
+    }
+
     // MARK: - Formulas
 
     func testFormulasInAParagraph() throws {
