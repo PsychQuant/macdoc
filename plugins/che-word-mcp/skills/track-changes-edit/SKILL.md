@@ -97,6 +97,7 @@ python3 scripts/track_revise.py spec.json 原檔.docx 新檔名.docx
 - 註解不帶 `anchor` 時掛在整段；帶 `anchor` 時只掛在段落中**恰好出現一次**的那段文字上，文字本身不變。段落很長、只想問其中一句時用 `anchor`。
 - `old` 必須在該段落中**恰好出現一次**；寫長一點直到唯一。
 - 每組修訂**必須**有 `comment`，沒有就拒絕執行。
+- `find` 與 `old` 比對的都是**原稿**的文字，即使同一份 spec 裡別的修訂會改到它。
 - 輸出路徑已存在就拒絕；不會寫回原檔。
 
 腳本在寫檔前自動檢查，任何一項失敗就**什麼都不寫**：
@@ -111,6 +112,7 @@ python3 scripts/track_revise.py spec.json 原檔.docx 新檔名.docx
 - 要修訂或用 `anchor` 掛註解的段落，含定位字元、分行、欄位、圖片這類非純文字的 run；
 - 要修訂或用 `anchor` 掛註解的段落，已經有別人（或上一輪）的修訂。整段掛註解（不帶 `anchor`）可以。文件**其他段落**已有的修訂不影響，會原樣保留；
 - 目標段落含文字方塊，或目標在文字方塊裡；目標是空段落；
+- `spec.json` 有不認得的鍵，或沒有任何修訂與註解；
 - 文件解壓後超過 512 MB。
 
 ## 驗證（腳本通過之後仍要做）
@@ -128,6 +130,6 @@ python3 scripts/track_revise.py spec.json 原檔.docx 新檔名.docx
 
 ## 相關
 
-- [`che-word-mcp`](../che-word-mcp/SKILL.md) skill：讀文件、用 `classify_form` 查 paraId、讀回修訂與註解的工具參考。
+- [`che-word-mcp`](../che-word-mcp/SKILL.md) skill：讀文件、讀回修訂與註解的工具參考；查 paraId 的 `classify_form` 見 plugin 的 [README](../../README.md)。
 - [`swiftify`](../../../macdoc/skills/swiftify/SKILL.md)（macdoc plugin）：slot 填寫是為了**可重現的範本填寫**，會把段落坍縮成一個 run、不留修訂。要給人審閱的修改用本 skill，不用 slot。
 - [PsychQuant/claude-code-logos](https://github.com/PsychQuant/claude-code-logos) 的 `skill-best-practices` Practice 7：規則二的研究依據，以及在執行時提醒截斷搜尋的 hook。
