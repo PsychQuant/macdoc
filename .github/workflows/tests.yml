@@ -1,9 +1,9 @@
-# macOS tests, one job per part of scripts/ci-gate.sh, so they run side by side:
-#   root     swift test in the repository root
-#   package  swift test in every packages/<pkg> that has tracked files under Tests/
-#   shell    scripts/tests/*.sh
-# macdoc needs PDFKit, AppKit and MLX, so everything that builds runs on macOS.
-# A package that gains tests is picked up without editing this file.
+# scripts/ci-gate.sh on macOS, in two jobs that run side by side:
+#   root      swift test in the repository root
+#   packages  swift test in every packages/<pkg> with tracked tests, then scripts/tests/*.sh
+# macdoc needs PDFKit, AppKit and MLX, so everything runs on macOS. GitHub hands
+# out few macOS machines at a time and every job waits for one, so the packages
+# share a job. A package that gains tests is picked up without editing this file.
 name: Tests
 
 on:
@@ -20,71 +20,32 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  list-packages:
-    name: list packages
-    runs-on: ubuntu-latest
-    outputs:
-      packages: ${{ steps.list.outputs.packages }}
-    steps:
-      - uses: actions/checkout@v7
-      - id: list
-        shell: bash
-        run: |
-          files=$(git ls-files 'packages/*/Tests/*')
-          packages=$(printf '%s\n' "$files" | cut -d/ -f2 | sort -u | jq -R 'select(. != "")' | jq -cs .)
-          [ "$packages" != "[]" ] || { echo "no package has tests" >&2; exit 1; }
-          echo "packages=$packages" >> "$GITHUB_OUTPUT"
-
-  root:
-    name: swift test (root)
+  tests:
+    name: ${{ matrix.name }}
     runs-on: macos-26
     timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v7
-      - name: Install the Metal toolchain (mlx-swift)
-        run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
-      - run: swift --version
-      - name: swift test
-        shell: bash
-        run: swift test 2>&1 | tee "$RUNNER_TEMP/test.log"
-      - name: Failed tests
-        if: failure()
-        run: grep -nE 'error:|✘|Fatal error|Test Case .* failed' "$RUNNER_TEMP/test.log" | tail -200
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: log-root
-          path: ${{ runner.temp }}/test.log
-
-  package:
-    name: swift test (${{ matrix.package }})
-    needs: list-packages
-    runs-on: macos-26
-    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        package: ${{ fromJSON(needs.list-packages.outputs.packages) }}
-    env:
-      PACKAGE: ${{ matrix.package }}
+        include:
+          - name: root
+            command: swift test
+          - name: packages
+            command: scripts/ci-gate.sh --skip-root
     steps:
       - uses: actions/checkout@v7
-      - name: swift test
+      - name: Install the Metal toolchain (mlx-swift)
+        if: matrix.name == 'root'
+        run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+      - run: swift --version
+      - name: Test
         shell: bash
-        run: swift test --package-path "packages/$PACKAGE" 2>&1 | tee "$RUNNER_TEMP/test.log"
+        run: ${{ matrix.command }} 2>&1 | tee "$RUNNER_TEMP/test.log"
       - name: Failed tests
         if: failure()
-        run: grep -nE 'error:|✘|Fatal error|Test Case .* failed' "$RUNNER_TEMP/test.log" | tail -200
+        run: grep -nE 'error:|✘|Fatal error|FAIL|Test Case .* failed' "$RUNNER_TEMP/test.log" | tail -200
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: log-${{ matrix.package }}
+          name: log-${{ matrix.name }}
           path: ${{ runner.temp }}/test.log
-
-  shell:
-    name: scripts/tests
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - run: scripts/ci-gate.sh --shell-only
