@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `swiftify` skill 的〈相關〉加上指向 che-word-mcp plugin 的 `track-changes-edit`：要給人審閱的修改用那個 skill，不用 slot（PsychQuant/macdoc#242）。
 - `macdoc word reverse --slot`（需要下一版 CLI）：兩個 slot 指到同一段落時，錯誤訊息寫出兩個 slot 名稱與段落，只帶 `--coverage` 時也會拒絕（PsychQuant/macdoc#331）；slot 的整理提示與警告只在腳本寫出之後印，`reverse` 失敗時不印；同一類超過 5 個 slot 時合併成一行，寫明數量與所有 slot 名稱（PsychQuant/macdoc#332）。
 - `macdoc word form` 背後的表單整理函式庫改用 ooxml-swift 3.21.0 的 `DocxForm` product（PsychQuant/macdoc#274，PsychQuant/ooxml-swift#238），行為不變。
 - `word reverse --slot` 的整理提示改由 CLI 內的一份對照（`ParagraphKind.applyOption`）產生，輸出不變。swiftify skill 的分流表有測試比對這份對照：每個類別恰好一列、列出同一個選項，沒有整理選項的類別不提任何類別的整理選項。macdoc SKILL.md 以選項為列的說明表仍是手寫（PsychQuant/macdoc#255）。
