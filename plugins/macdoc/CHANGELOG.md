@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- macdoc skill 的 `convert` 表把 MD→PDF 寫成「純文字、textutil」，但沒有這條路徑。改寫成內建的 Markdown → PDF（需要下一版 CLI，PsychQuant/macdoc#305），並補上指令、`--images-within-folder` 與 `--image-ppi`（PsychQuant/macdoc#323）。
 - `macdoc word form classify`／`apply`（需要下一版 CLI）在資源上設了上限，並把查找改成一次建表（PsychQuant/macdoc#252）：
   - 封裝超過 10,000 個 entry，或 entry 名稱以 `/`、`\`、磁碟機代號（如 `C:`）開頭、任一段是 `..` 時拒絕並點名（名稱逐個 Unicode scalar 判讀，`/` 後面接組合字元也算）；重複的名稱與名稱裡的控制字元還沒處理（PsychQuant/macdoc#266）；`classify` 只解壓 `word/document.xml` 與 `word/numbering.xml`，大小上限只算這兩個 part。
   - XML part 超過 257 層巢狀（XMLParser 能接受的最深層數）或 5,000,000 個 tag 時拒絕，不再可能在 `--remove`／`--truncate-from` 的遞迴裡堆疊溢位。
