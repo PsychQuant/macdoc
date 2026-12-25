@@ -661,6 +661,7 @@ private struct MarkdownWordBuilder {
         var hyperlinks: [Hyperlink] = []
         try appendInlineSequence(children, into: &runs, hyperlinks: &hyperlinks, properties: RunProperties())
         runs = coalesceRuns(runs)
+        placeHyperlinks(&hyperlinks, among: &runs)
 
         let textualContent = runs
             .filter { $0.rawXML == nil && $0.drawing == nil }
@@ -740,42 +741,34 @@ private struct MarkdownWordBuilder {
                     document.hyperlinkReferences.append(
                         HyperlinkReference(relationshipId: relationshipId, url: destination)
                     )
-                    runs.append(
-                        makeRawRun(
-                            makeExternalHyperlinkXML(
-                                segments: segments,
-                                relationshipId: relationshipId
+                    if containsMathPlaceholder(text) {
+                        // Only the raw path turns a math placeholder into
+                        // `<m:oMath>`; a typed run would write the
+                        // placeholder itself.
+                        runs.append(
+                            makeRawRun(
+                                makeExternalHyperlinkXML(
+                                    segments: segments,
+                                    relationshipId: relationshipId
+                                )
                             )
                         )
-                    )
-                    // The forward converter (WordConverter, word-to-md-swift)
-                    // reads `Paragraph.hyperlinks` (the typed model) to emit
-                    // markdown link syntax — it does not introspect
-                    // `Run.rawXML`. The raw `<w:hyperlink>` run above exists
-                    // so a real `.docx` write is byte-correct; this typed
-                    // entry exists so an in-memory round-trip back through
-                    // WordConverter doesn't silently drop the link (it would
-                    // render as empty text otherwise, since the raw run's
-                    // `.text` is ""). See PsychQuant/macdoc#155.
-                    //
-                    // Skipped when the label carries an inline-math
-                    // placeholder: `hyperlinkContentXML` (used by the raw
-                    // run above) substitutes the placeholder for real
-                    // `<m:oMath>` XML and marks the token consumed; a typed
-                    // `Hyperlink(text:)` has no such substitution path and
-                    // would leak the literal placeholder token into a real
-                    // `.docx` write instead of the formula (caught by
-                    // MarkdownOMathConversionTests
-                    // .testInlineMathInLinkLabelPreservesMathAndDestination).
-                    if !containsMathPlaceholder(text) {
-                        hyperlinks.append(
-                            Hyperlink(
-                                id: "link-\(relationshipId)",
-                                text: text,
-                                url: destination,
-                                relationshipId: relationshipId
-                            )
+                    } else {
+                        // One typed entry, and no raw copy of it. It has to
+                        // be typed because WordConverter (word-to-md-swift)
+                        // reads `Paragraph.hyperlinks`, not `Run.rawXML`, so
+                        // a raw-only link is lost when the document is read
+                        // back in memory (macdoc#155). A raw copy next to it
+                        // is written as a second link (macdoc#347). The
+                        // marker run keeps its place until
+                        // `placeHyperlinks` turns it into a `position`.
+                        let hyperlink = makeExternalHyperlink(
+                            segments: segments,
+                            relationshipId: relationshipId,
+                            url: destination
                         )
+                        hyperlinks.append(hyperlink)
+                        runs.append(makeRawRun(hyperlink.id))
                     }
                 }
             } else {
@@ -976,6 +969,46 @@ private struct MarkdownWordBuilder {
         return "rId\(baseID + usedCount)"
     }
 
+    /// The typed form of `makeExternalHyperlinkXML`, with the same look.
+    private func makeExternalHyperlink(segments: [LinkSegment], relationshipId: String, url: String) -> Hyperlink {
+        Hyperlink(
+            id: "link-\(relationshipId)",
+            runs: segments.map { segment in
+                Run(
+                    text: segment.text,
+                    properties: RunProperties(
+                        underline: .single,
+                        color: "0563C1",
+                        verticalAlign: segment.verticalAlign,
+                        rStyle: "Hyperlink"
+                    )
+                )
+            },
+            relationshipId: relationshipId,
+            url: url
+        )
+    }
+
+    /// Replace the marker run of each typed hyperlink with a `position`.
+    ///
+    /// `Paragraph` writes all runs and then all hyperlinks unless they carry
+    /// positions, and anything without one goes to the end, so every run gets
+    /// one too. A paragraph without typed hyperlinks is left alone.
+    private func placeHyperlinks(_ hyperlinks: inout [Hyperlink], among runs: inout [Run]) {
+        guard !hyperlinks.isEmpty else { return }
+        var placed: [Run] = []
+        for (offset, run) in runs.enumerated() {
+            if let marker = run.rawXML, let index = hyperlinks.firstIndex(where: { $0.id == marker }) {
+                hyperlinks[index].position = offset + 1
+            } else {
+                var positioned = run
+                positioned.position = offset + 1
+                placed.append(positioned)
+            }
+        }
+        runs = placed
+    }
+
     private mutating func makeExternalHyperlinkXML(segments: [LinkSegment], relationshipId: String) -> String {
         """
         <w:hyperlink r:id="\(relationshipId)">
@@ -1005,7 +1038,7 @@ private struct MarkdownWordBuilder {
                 xml += hyperlinkTextRunXML(
                     String(text[cursor..<match.range.lowerBound]), verticalAlign: segment.verticalAlign)
             }
-            xml += "<m:oMath>\(match.token.omml)</m:oMath>"
+            xml += inlineMathXML(match.token, verticalAlign: segment.verticalAlign)
             markMathTokenConsumed(match.token)
             cursor = match.range.upperBound
         }
@@ -1059,9 +1092,29 @@ private struct MarkdownWordBuilder {
                     )
                 )
             }
-            runs.append(makeRawRun("<m:oMath>\(match.token.omml)</m:oMath>"))
+            runs.append(makeRawRun(inlineMathXML(match.token, verticalAlign: properties.verticalAlign)))
             markMathTokenConsumed(match.token)
             cursor = match.range.upperBound
+        }
+    }
+
+    /// The base a raised or lowered formula hangs on; Word math has no
+    /// superscript without one. A thin space (U+2009): a full space leaves a
+    /// visible gap after the text before it, and LibreOffice draws an empty
+    /// base as a box or, for zero-width text, does not raise the formula.
+    private static let scriptBaseXML = "<m:e><m:r><m:t xml:space=\"preserve\">\u{2009}</m:t></m:r></m:e>"
+
+    /// An inline formula, raised or lowered when it sits in `<sup>`/`<sub>`.
+    /// Run formatting (`w:vertAlign`) does not move a formula, so it becomes
+    /// the script of an otherwise blank base (macdoc#350).
+    private func inlineMathXML(_ token: RenderedMarkdownMathToken, verticalAlign: VerticalAlign?) -> String {
+        switch verticalAlign {
+        case .superscript:
+            return "<m:oMath><m:sSup>\(Self.scriptBaseXML)<m:sup>\(token.omml)</m:sup></m:sSup></m:oMath>"
+        case .subscript:
+            return "<m:oMath><m:sSub>\(Self.scriptBaseXML)<m:sub>\(token.omml)</m:sub></m:sSub></m:oMath>"
+        default:
+            return "<m:oMath>\(token.omml)</m:oMath>"
         }
     }
 

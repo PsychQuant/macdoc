@@ -157,6 +157,84 @@ final class MarkdownToWordConverterTests: XCTestCase {
         XCTAssertTrue(relsXML.contains("TargetMode=\"External\""), "Got: \(relsXML)")
     }
 
+    private func documentXML(_ markdown: String) throws -> String {
+        let directory = try makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        return try archiveEntry(named: "word/document.xml", in: try convert(markdown: markdown, in: directory))
+    }
+
+    /// Texts of the `<w:t>` elements under the nodes `xpath` selects, in document order.
+    private func texts(_ xml: String, xpath: String = "//w:p") throws -> [String] {
+        let document = try XMLDocument(data: Data(xml.utf8), options: [.nodePreserveAll])
+        // Walked by hand: a relative `.//w:t` on a node of `XMLDocument`
+        // also returns matches from the paragraphs of later table rows.
+        func collect(_ node: XMLNode) -> String {
+            node.name == "w:t" ? (node.stringValue ?? "") : (node.children ?? []).map(collect).joined()
+        }
+        return try document.nodes(forXPath: xpath).map(collect)
+    }
+
+    /// macdoc#347: an external link was written once in place and once more at
+    /// the end of its paragraph.
+    func testExternalLinkIsWrittenOnceInPlace() throws {
+        let xml = try documentXML("See [site](https://example.com) and [part](#x) end.")
+        XCTAssertEqual(try texts(xml), ["See site and part end."])
+        XCTAssertEqual(try texts(xml, xpath: "//w:hyperlink"), ["site", "part"])
+        XCTAssertEqual(try texts(xml, xpath: "//w:hyperlink[@r:id]"), ["site"])
+    }
+
+    func testSeveralExternalLinksKeepTheirOrderAndTargets() throws {
+        let directory = try makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let output = try convert(markdown: "[a](https://a.example)[b](https://b.example) x [c](https://c.example) y", in: directory)
+        let xml = try archiveEntry(named: "word/document.xml", in: output)
+        let rels = try XMLDocument(data: Data(try archiveEntry(named: "word/_rels/document.xml.rels", in: output).utf8))
+
+        XCTAssertEqual(try texts(xml), ["ab x c y"])
+        let document = try XMLDocument(data: Data(xml.utf8))
+        let targets = try document.nodes(forXPath: "//w:hyperlink/@r:id").map { id in
+            try rels.nodes(forXPath: "//*[local-name()='Relationship'][@Id='\(id.stringValue ?? "")']/@Target")
+                .compactMap(\.stringValue).joined()
+        }
+        XCTAssertEqual(targets, ["https://a.example", "https://b.example", "https://c.example"])
+    }
+
+    func testExternalLinkIsWrittenOnceInEveryContainer() throws {
+        let link = "[site](https://example.com)"
+        for (markdown, expected) in [
+            (link, ["site"]),
+            ("# A \(link) b", ["A site b"]),
+            ("- A \(link) b", ["A site b"]),
+            ("> A \(link) b", ["A site b"]),
+            ("A **b \(link) c** d", ["A b site c d"]),
+            ("| A \(link) b |\n|---|\n| c \(link) d |", ["A site b", "c site d"]),
+        ] {
+            let xml = try documentXML(markdown)
+            XCTAssertEqual(try texts(xml).filter { !$0.isEmpty }, expected, markdown)
+            XCTAssertEqual(try texts(xml, xpath: "//w:hyperlink").count, expected.count, markdown)
+        }
+    }
+
+    func testLineBreaksAroundAnExternalLinkStayInPlace() throws {
+        let xml = try documentXML("one  \n[site](https://example.com)  \ntwo")
+        let document = try XMLDocument(data: Data(xml.utf8))
+        let children = try document.nodes(forXPath: "//w:p[1]/*[not(self::w:pPr)]").map { node in
+            try node.nodes(forXPath: ".//w:br").isEmpty ? (node.stringValue ?? "") : "<br>"
+        }
+        XCTAssertEqual(children, ["one", "<br>", "site", "<br>", "two"])
+    }
+
+    /// The label keeps the link look and its superscript, in one link.
+    func testExternalLinkLabelKeepsStyleAndSuperscript() throws {
+        let xml = try documentXML("The [R<sup>2</sup> value](https://example.com) rose.")
+        XCTAssertEqual(try texts(xml, xpath: "//w:hyperlink"), ["R2 value"])
+        XCTAssertEqual(try texts(xml, xpath: "//w:r[w:rPr/w:vertAlign/@w:val='superscript']"), ["2"])
+        XCTAssertEqual(
+            try texts(xml, xpath: "//w:hyperlink/w:r[w:rPr/w:rStyle/@w:val='Hyperlink' and w:rPr/w:color/@w:val='0563C1' and w:rPr/w:u/@w:val='single']"),
+            ["R", "2", " value"]
+        )
+    }
+
     func testFencedCodeBlocksUseMonospaceAndShading() throws {
         let markdown = """
         ```swift
