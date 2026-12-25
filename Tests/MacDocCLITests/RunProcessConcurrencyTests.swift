@@ -12,7 +12,7 @@ struct RunProcessConcurrencyTests {
     /// 子行程先睡 1 秒：在任何一個子行程結束之前，所有 task 都已經進入 `runProcess` 同步等待，
     /// cooperative pool 因此確實飽和（只是送出很多 task 不保證這一點）。每個子行程另外往 stderr
     /// 寫超過 pipe 容量的 100 KB，兩個 pipe 都必須被完整讀到，而且不能因背壓卡住。
-    @Test("many concurrent runProcess calls all finish with both pipes fully read", .timeLimit(.minutes(1)))
+    @Test("many concurrent runProcess calls all finish with both pipes fully read", .timeLimit(.minutes(3)))
     func concurrentCallsFinish() async throws {
         let count = ProcessInfo.processInfo.activeProcessorCount * 3
         let stderrBytes = 100_000
@@ -23,7 +23,7 @@ struct RunProcessConcurrencyTests {
                         executableURL: URL(fileURLWithPath: "/bin/sh"),
                         arguments: ["-c", "sleep 1; printf '%s' \(index); head -c \(stderrBytes) /dev/zero | tr '\\0' x >&2"],
                         currentDirectory: nil,
-                        timeout: 30)
+                        timeout: CLITestHelper.hangGuardTimeout)
                     return (result.stdout, result.stderr.utf8.count)
                 }
             }

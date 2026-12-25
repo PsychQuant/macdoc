@@ -67,11 +67,14 @@ final class NotabilityContainerDetectionTests: XCTestCase {
         try handle.truncate(atOffset: 256 * 1_024 * 1_024)
         try handle.close()
 
-        let clock = ContinuousClock()
-        let elapsed = clock.measure {
-            XCTAssertEqual(NotabilityContainerDetector.classify(at: file), .unknown)
-        }
-        XCTAssertLessThan(elapsed, .seconds(1))
+        // CPU time of this thread, not wall-clock time: a busy machine must not
+        // fail the test (macdoc#348). Scanning all 256 MB takes far longer.
+        let started = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        let generation = NotabilityContainerDetector.classify(at: file)
+        let cpuNanoseconds = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - started
+
+        XCTAssertEqual(generation, .unknown)
+        XCTAssertLessThan(cpuNanoseconds, 1_000_000_000)
     }
 
     func testTruncatedArchiveEnumerationIsUnknown() throws {

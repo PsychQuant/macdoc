@@ -443,19 +443,14 @@ final class MarkdownOMathConversionTests: XCTestCase {
     }
 
     func testDenseInlineMathConversionDoesNotRescanEveryToken() throws {
-        let source = Array(repeating: "$x$", count: 400).joined(separator: " ")
-        let started = Date()
-        let document = try MarkdownToWordConverter(mathMode: .omath)
-            .convertMarkdown(source)
-        let elapsed = Date().timeIntervalSince(started)
+        let (_, document) = try assertRoughlyLinear(
+            largeSize: 400,
+            input: { Array(repeating: "$x$", count: $0).joined(separator: " ") },
+            run: { try MarkdownToWordConverter(mathMode: .omath).convertMarkdown($0) }
+        )
         let xml = document.getAllParagraphs().map { $0.toXML() }.joined()
 
         XCTAssertEqual(count("<m:oMath>", in: xml), 400)
-        XCTAssertLessThan(
-            elapsed,
-            5,
-            "Dense inline conversion took \(elapsed) seconds"
-        )
     }
 
     func testUnsupportedFormulaIsNormalizedWithSourceLocation() {
