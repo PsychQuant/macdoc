@@ -809,6 +809,8 @@ final class MacDocDocxIntegrationTests: XCTestCase {
 
         XCTAssertNotEqual(exitCode, 0, "stdout: \(stdout) stderr: \(stderr)")
         XCTAssertTrue(stderr.contains("已寫入"), "the transaction itself succeeded and must still be reported: \(stderr)")
+        XCTAssertFalse(stderr.contains("。；"), "the warning is one sentence: \(stderr)")
+        XCTAssertTrue(stderr.hasSuffix("請確認路徑後重跑。\n"), stderr)
 
         // The output must still be a valid ZIP/OOXML container — not
         // overwritten by certificate JSON that the case-insensitive
@@ -817,6 +819,48 @@ final class MacDocDocxIntegrationTests: XCTestCase {
         let data = try Data(contentsOf: outputURL)
         XCTAssertEqual(Array(data.prefix(4)), [0x50, 0x4B, 0x03, 0x04],
                        "output must still be a ZIP/OOXML container, not certificate JSON")
+    }
+
+    func testCertificateWarningAfterARejectedTransactionEndsWithOneFullStop() throws {
+        guard let binary = macdocBinary else {
+            throw XCTSkip("Built macdoc binary not found")
+        }
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("cli-stop-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: temp) }
+        guard directoryIsCaseInsensitive(temp) else {
+            throw XCTSkip("this filesystem is case-sensitive — the collision needs a case-insensitive volume (APFS's default)")
+        }
+
+        let baseline = try makeSyntheticBaseline(texts: ["intro"])
+        defer { try? FileManager.default.removeItem(at: baseline) }
+        let manifestURL = temp.appendingPathComponent("manifest.json")
+        let outputURL = temp.appendingPathComponent("Out.docx")
+        // The preserved candidate is Out.rejected.docx: the same file, different case.
+        let certificateURL = temp.appendingPathComponent("out.rejected.docx")
+
+        let json = #"""
+        {
+          "baseline": "\#(baseline.path)",
+          "output": "\#(outputURL.path)",
+          "steps": [
+            { "type": "insert_paragraph", "anchor": { "after_text": "intro" }, "content": "inserted" }
+          ],
+          "verify": { "expected_paragraphs_min": 5 }
+        }
+        """#
+        try Data(json.utf8).write(to: manifestURL)
+
+        let (stdout, stderr, exitCode) = try runProcessFull(
+            binary: binary,
+            args: ["docx", "apply", manifestURL.path, "--input", baseline.path, "--output", outputURL.path,
+                   "--certificate", certificateURL.path]
+        )
+
+        XCTAssertNotEqual(exitCode, 0, "stdout: \(stdout) stderr: \(stderr)")
+        let warning = try XCTUnwrap(stderr.split(separator: "\n").first { $0.hasPrefix("警告：憑證寫入已取消") }, stderr)
+        XCTAssertTrue(warning.hasSuffix("。"), String(warning))
+        XCTAssertFalse(warning.hasSuffix("。。"), String(warning))
     }
 
     // MARK: - R4 (review-c137-r3.md Finding E HIGH, Finding F HIGH)
