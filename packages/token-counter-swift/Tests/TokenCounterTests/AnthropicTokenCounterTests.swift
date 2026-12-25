@@ -288,7 +288,7 @@ struct AnthropicTokenCounterTests {
         #expect(ImmediateOversizedBodyURLProtocol.deliveredByteCount == 2_000_000)
         #expect(observation.maximumCallbackByteCount > 65_537)
         #expect(observation.maximumRetainedByteCount == 65_537)
-        #expect(ImmediateOversizedBodyURLProtocol.stopCount >= 1)
+        #expect(await becomesTrue { ImmediateOversizedBodyURLProtocol.stopCount >= 1 })
     }
 
     @Test("rejects malformed, missing, negative, and non-integer input_tokens")
