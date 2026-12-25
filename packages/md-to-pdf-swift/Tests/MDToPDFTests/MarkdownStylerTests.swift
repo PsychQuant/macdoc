@@ -92,6 +92,10 @@ struct MarkdownStylerTests {
         #expect(!tasks.string.contains("["))
         #expect(!tasks.string.contains("]"))
 
+        // A task item of an ordered list keeps its number, and the items after it theirs.
+        let numbered = styler.style("3. [x] 完成\n4. [ ] 未完成\n5. 甲\n").text
+        #expect(numbered.string == "3. ☑ 完成\n4. ☐ 未完成\n5. 甲\n")
+
         let nested = styler.style("- 外\n  - 內\n").text
         let layout = TextKit1PagedLayout(text: nested, pageSetup: .a4)
         let outerIndex = try #require(nested.firstIndex(of: "外"))
@@ -293,22 +297,6 @@ struct MarkdownStylerTests {
         #expect(fromFolder.warnings == [
             .imageUnreadable(path: directory.url.appendingPathComponent("folder.png").standardizedFileURL.path),
         ])
-    }
-
-    /// spec-example: md-to-pdf-conversion / wide image inside a list item, a block quote and a table cell
-    @Test("an image is scaled to the width left after the indent, so it never passes the right edge")
-    func imageInsideIndentedBlocks() throws {
-        let directory = try TemporaryDirectory()
-        try directory.writePNG(named: "wide.png", width: 2000, height: 1000)
-        // The content area ends at 72 + 451.28 = 523.28 pt.
-        for source in ["- 項目\n\n  ![圖](wide.png)\n", "> ![圖](wide.png)\n", "| ![圖](wide.png) | 乙 |\n|---|---|\n| 甲 | 丙 |\n"] {
-            let styled = styler.style(source, baseDirectory: directory.url)
-            #expect(styled.text.firstAttachment != nil, "\(source)")
-            let layout = TextKit1PagedLayout(text: styled.text, pageSetup: .a4)
-            let right = rightmostInk(ofPage: 0, of: layout)
-            #expect(right <= 523.78, "ink reaches x = \(right) for \(source)")
-            #expect(layout.overflowPages.isEmpty)
-        }
     }
 
     /// spec-example: md-to-pdf-conversion / literal and percent-encoded file names

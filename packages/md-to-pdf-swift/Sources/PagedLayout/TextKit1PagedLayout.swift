@@ -97,12 +97,16 @@ public final class TextKit1PagedLayout: PagedLayout {
             layoutManager.addTextContainer(container)
             var glyphs = layoutManager.glyphRange(for: container)
             if glyphs.length == 0 {
-                // Nothing fits a page of this height. Give the rest one unbounded page so
-                // that layout ends and every character has a page; it is reported below.
+                // TextKit places nothing on this page: the first line has more space above
+                // it, inside its text block, than the page is high. An unbounded page
+                // takes everything; it is then ended after that line (or its table row),
+                // so that the rest is paginated. The page is reported below.
                 container.size = CGSize(width: containerSize.width, height: Self.unboundedHeight)
                 glyphs = layoutManager.glyphRange(for: container)
                 if glyphs.length == 0 {
                     glyphs = NSRange(location: placed, length: glyphCount - placed)
+                } else if let next = endOfFirstLine(of: glyphs) {
+                    glyphs = endPage(container, before: next, glyphs: glyphs) ?? glyphs
                 }
             } else {
                 glyphs = settlePageEnd(of: container, glyphs: glyphs, glyphCount: glyphCount)
@@ -119,6 +123,17 @@ public final class TextKit1PagedLayout: PagedLayout {
         overflowPages = pages.indices.filter { firstOverflowingLine(in: pages[$0].glyphRange) != nil }
     }
 
+    /// The character after the first line fragment of a glyph range, or after the table
+    /// row that holds it; nil when nothing follows inside the range.
+    private func endOfFirstLine(of glyphs: NSRange) -> Int? {
+        var line = NSRange()
+        layoutManager.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: &line)
+        let characters = layoutManager.characterRange(forGlyphRange: line, actualGlyphRange: nil)
+        let end = tableRow(containing: characters.location).map { NSMaxRange($0.range) } ?? NSMaxRange(characters)
+        let last = NSMaxRange(layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil))
+        return end > characters.location && end < last ? end : nil
+    }
+
     // MARK: - Page ends
 
     /// The characters of the first line fragment of a page that does not fit the content
@@ -126,20 +141,37 @@ public final class TextKit1PagedLayout: PagedLayout {
     ///
     /// TextKit 1 lays lines of a text block (a table cell, a code block) out as long as
     /// the top of the line is inside the container, so the last one can hang over the
-    /// bottom edge; and it squeezes what is left of a table row that is taller than a
-    /// page into a line fragment of height zero. The used rectangle of the container
-    /// does not show either case reliably, the line fragments do.
+    /// bottom edge; it squeezes what is left of a table row that is taller than a page
+    /// into a line fragment of height zero; and it cuts the fragment of the last line of a
+    /// text block to the height that is left, while the line is drawn at its full height.
+    /// The used rectangle of the container does not show these cases reliably, the line
+    /// fragments do.
     private func firstOverflowingLine(in glyphs: NSRange) -> NSRange? {
         let limit = containerSize.height + 0.5
         var result: NSRange?
         layoutManager.enumerateLineFragments(forGlyphRange: glyphs) { rect, _, _, glyphRange, stop in
-            guard rect.maxY > limit || rect.height <= 0 else { return }
+            let isOver = rect.maxY > limit || rect.height <= 0
+            guard isOver || rect.maxY > limit - 1 else { return }
             let characters = self.layoutManager.characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil)
-            guard characters.length > 0 else { return }
+            guard characters.length > 0, isOver || self.isCut(rect, glyphs: glyphRange, characters: characters) else { return }
             result = characters
             stop.pointee = true
         }
         return result
+    }
+
+    /// Whether the last fragment of a page is less high than its line: the baseline, or
+    /// what hangs below it, lies outside the fragment.
+    private func isCut(_ fragment: CGRect, glyphs: NSRange, characters: NSRange) -> Bool {
+        let style = storage.attribute(.paragraphStyle, at: characters.location, effectiveRange: nil) as? NSParagraphStyle
+        guard let style, !style.textBlocks.isEmpty else { return false }
+        var descent: CGFloat = 0
+        storage.enumerateAttribute(.font, in: characters) { value, _, _ in
+            descent = max(descent, -((value as? NSFont)?.descender ?? 0))
+        }
+        // A paragraph that limits its line height accepts lines less high than their font.
+        if style.maximumLineHeight > 0 { descent = 0 }
+        return layoutManager.location(forGlyphAt: glyphs.location).y + descent > fragment.height + 0.5
     }
 
     /// Corrects where a page ends, then applies the keep-with-next rule.

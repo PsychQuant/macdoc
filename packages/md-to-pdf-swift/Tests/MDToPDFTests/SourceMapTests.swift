@@ -51,6 +51,29 @@ struct SourceMapTests {
         #expect(escaped.sourceMap.position(ofCharacterAt: afterEscape) == SourcePosition(line: 1, column: 1))
     }
 
+    /// spec-example: md-to-pdf-conversion / indented code that starts with a fence
+    @Test("a code line maps to its source line, whether the block is indented or fenced", arguments: [
+        // An indented block: the backticks are its first line of code.
+        ("    ```\n    code\n", "```", 1), ("    ```\n    code\n", "code", 2),
+        ("    ~~~\n    code\n", "code", 2),
+        ("     ```\n     code\n", "code", 2),
+        ("\t```\n\tcode\n", "code", 2),
+        ("- 甲\n\n      ```\n      code\n", "code", 4),
+        ("-\t\t```\n\t\tcode\n", "code", 2),
+        ("    ```swift\n    code\n", "code", 2),
+        // A fenced block: the fence is on the line before.
+        ("```\ncode\n```\n", "code", 2),
+        ("   ~~~\n   code\n   ~~~\n", "code", 2),
+        ("- ```\n  code\n  ```\n", "code", 2),
+        ("```swift\n```swift\n```\n", "```swift", 2),
+        ("````\n```\ncode\n````\n", "code", 3),
+    ])
+    func codeLines(source: String, substring: String, line: Int) throws {
+        let styled = styler.style(source)
+        let index = try #require(styled.text.firstIndex(of: substring))
+        #expect(styled.sourceMap.position(ofCharacterAt: index) == SourcePosition(line: line, column: 1), "\(source.debugDescription)")
+    }
+
     /// spec-example: md-to-pdf-conversion / positions in the three-line source
     @Test("a source position leads to the first character at or after it")
     func reverseLookup() throws {

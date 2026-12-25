@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import UniformTypeIdentifiers
 
 /// Resolves image destinations and loads local images. Nothing here touches the
 /// network: a destination with an http or https scheme is reported, never fetched.
@@ -16,10 +17,11 @@ enum ImageLoader {
     /// which names no file.
     ///
     /// - The scheme decides: http and https are network destinations, file is a file
-    ///   URL (with or without the two slashes), whatever the letter case.
-    /// - Anything else is a path, relative to `baseDirectory`, or to the current
-    ///   directory when that is nil, unless it starts with a slash. A tilde is not
-    ///   expanded.
+    ///   URL (with or without the two slashes), whatever the letter case. A file URL is
+    ///   percent-decoded; one that names nothing after the scheme names no file.
+    /// - Anything else is a path. A path, that of a file URL included, is relative to
+    ///   `baseDirectory`, or to the current directory when that is nil, unless it starts
+    ///   with a slash. A tilde is not expanded.
     /// - A path is tried as written first. Only when no file has that name is it
     ///   percent-decoded, so `a%20b.png` finds a file of exactly that name and, failing
     ///   that, `a b.png`.
@@ -29,20 +31,21 @@ enum ImageLoader {
         if scheme == "http" || scheme == "https" {
             return .network(destination)
         }
-        if scheme == "file" {
-            let rest = String(destination[destination.index(after: destination.firstIndex(of: ":")!)...])
-            if let url = URL(string: "file:" + rest), url.isFileURL, !url.path.isEmpty {
-                return .file(url.standardizedFileURL)
-            }
-            let path = rest.hasPrefix("//") ? String(rest.dropFirst(2)) : rest
-            return .file(URL(fileURLWithPath: path.removingPercentEncoding ?? path).standardizedFileURL)
-        }
         let base = baseDirectory
             ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
         func fileURL(_ path: String) -> URL {
             path.hasPrefix("/")
                 ? URL(fileURLWithPath: path).standardizedFileURL
                 : base.appendingPathComponent(path).standardizedFileURL
+        }
+        if scheme == "file" {
+            let rest = String(destination[destination.index(after: destination.firstIndex(of: ":")!)...])
+            if rest.hasPrefix("/"), let url = URL(string: "file:" + rest), url.isFileURL, !url.path.isEmpty {
+                return .file(url.standardizedFileURL)
+            }
+            let path = rest.hasPrefix("//") ? String(rest.dropFirst(2)) : rest
+            guard !path.isEmpty else { return nil }
+            return .file(fileURL(path.removingPercentEncoding ?? path))
         }
         let literal = fileURL(destination)
         if FileManager.default.fileExists(atPath: literal.path) {
@@ -51,30 +54,58 @@ enum ImageLoader {
         return .file(fileURL(destination.removingPercentEncoding ?? destination))
     }
 
-    /// Whether a path leads, through any symbolic links, to a regular file. A directory,
-    /// a device or a named pipe is not opened: opening a pipe without a writer never
-    /// returns, and a device such as /dev/zero never ends.
-    static func isRegularFile(_ url: URL) -> Bool {
-        let resolved = url.resolvingSymlinksInPath()
-        return (try? resolved.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
+    /// An image and its size in points: the pixel size times 72 divided by the resolution
+    /// the file states, 72 when it states none.
+    struct LoadedImage {
+        let image: CGImage
+        let size: CGSize
     }
 
-    /// The first image of a file and its size in points: the pixel size times 72 divided
-    /// by the resolution the file states, 72 when it states none. Nil when the file
-    /// cannot be decoded as an image.
-    static func load(_ url: URL) -> (image: CGImage, size: CGSize)? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+    enum LoadFailure: Error {
+        case notFound
+        /// Not a regular file, not readable, or not decodable as an image.
+        case unreadable
+    }
+
+    /// The first image of a file.
+    static func load(_ url: URL) -> Result<LoadedImage, LoadFailure> {
+        guard FileManager.default.fileExists(atPath: url.path) else { return .failure(.notFound) }
+        guard let data = contents(ofRegularFile: url.path) else { return .failure(.unreadable) }
+        // The decoder no longer sees the name of the file; its extension is a hint for
+        // the few formats that cannot be told from their first bytes.
+        let hint = UTType(filenameExtension: url.pathExtension).map {
+            [kCGImageSourceTypeIdentifierHint: $0.identifier] as CFDictionary
+        }
+        guard let source = CGImageSourceCreateWithData(data as CFData, hint),
               CGImageSourceGetCount(source) > 0,
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
-              image.width > 0, image.height > 0 else { return nil }
+              image.width > 0, image.height > 0 else { return .failure(.unreadable) }
         let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
         func resolution(_ key: CFString) -> CGFloat {
             guard let value = (properties?[key] as? NSNumber)?.doubleValue, value > 0 else { return 72 }
             return CGFloat(value)
         }
-        return (image, CGSize(
+        return .success(LoadedImage(image: image, size: CGSize(
             width: CGFloat(image.width) * 72 / resolution(kCGImagePropertyDPIWidth),
             height: CGFloat(image.height) * 72 / resolution(kCGImagePropertyDPIHeight)
-        ))
+        )))
+    }
+
+    /// The bytes of a path that leads, through any symbolic links, to a regular file; nil
+    /// for anything else.
+    ///
+    /// Reading a named pipe without a writer never returns, and a device such as
+    /// /dev/zero never ends, so neither is opened. What the path leads to can change after
+    /// that check. The file is therefore opened without waiting, checked again through the
+    /// open descriptor, and read through the same descriptor.
+    private static func contents(ofRegularFile path: String) -> Data? {
+        func isRegular(_ status: stat) -> Bool { status.st_mode & S_IFMT == S_IFREG }
+        var status = stat()
+        guard stat(path, &status) == 0, isRegular(status) else { return nil }
+        let descriptor = open(path, O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC)
+        guard descriptor >= 0 else { return nil }
+        let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        guard fstat(descriptor, &status) == 0, isRegular(status) else { return nil }
+        return try? file.readToEnd()
     }
 }

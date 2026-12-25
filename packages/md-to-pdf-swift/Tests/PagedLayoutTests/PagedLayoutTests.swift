@@ -161,14 +161,72 @@ struct PagedLayoutTests {
         #expect(layout.overflowPages.isEmpty)
     }
 
-    /// Boundary beyond the spec examples: a page setup whose margins exceed the paper
-    /// leaves no content area; layout still ends and every character has a page.
+    /// spec-example: paged-layout / fifteen-line cell after a paragraph
+    @Test("a single cell taller than the page is reported when it does not start the text")
+    func fifteenLineCellAfterParagraph() throws {
+        let text = Sample.fixedLines(["前", ""])
+        text.append(Sample.table(rows: [[(1...15).map { "列\($0)" }]]))
+        let layout = TextKit1PagedLayout(text: text, pageSetup: Sample.smallPage)
+
+        #expect(layout.position(ofCharacterAt: text.index(of: "列1"))?.page == 1)
+        #expect(layout.position(ofCharacterAt: text.index(of: "列15"))?.page == 1)
+        #expect(layout.overflowPages == [1])
+    }
+
+    /// spec-example: paged-layout / first line taller than the page
+    @Test("a first line that fits no page takes one page, and the lines after it are paginated", arguments: [true, false])
+    func firstLineTallerThanPage(inBlock: Bool) throws {
+        let text = NSMutableAttributedString()
+        if inBlock {
+            // A block with 300 pt of space above its line: TextKit places nothing at all
+            // in a container of the content height.
+            let block = NSTextBlock()
+            block.setValue(100, type: .percentageValueType, for: .width)
+            block.setWidth(300, type: .absoluteValueType, for: .padding, edge: .minY)
+            text.append(NSAttributedString(string: "甲\n", attributes: Sample.fixedLineAttributes(blocks: [block])))
+        } else {
+            text.append(NSAttributedString(string: "甲\n", attributes: [.font: NSFont.systemFont(ofSize: 300)]))
+        }
+        text.append(Sample.twelveParagraphs)
+        let layout = TextKit1PagedLayout(text: text, pageSetup: Sample.smallPage)
+
+        #expect(layout.pageCount == 3)
+        #expect(layout.characterRange(onPage: 0) == 0..<2)
+        #expect(layout.characterRange(onPage: 1) == 2..<text.index(of: "行11"))
+        #expect(layout.overflowPages == [0])
+    }
+
+    /// spec-example: paged-layout / image that TextKit squeezes into the rest of the page
+    @Test("a table row with an image that does not fit below the rows above it moves to the next page")
+    func imageRowMovesToNextPage() throws {
+        let text = Sample.table(rows: [[["甲"], ["乙"]], [["圖"], ["丙"]]])
+        let attachment = NSTextAttachment()
+        attachment.image = NSImage(size: NSSize(width: 40, height: 155))
+        attachment.bounds = CGRect(x: 0, y: 0, width: 40, height: 155)
+        let index = text.index(of: "圖")
+        let style = try #require(text.attribute(.paragraphStyle, at: index, effectiveRange: nil) as? NSParagraphStyle)
+        let free = try #require(style.mutableCopy() as? NSMutableParagraphStyle)
+        free.maximumLineHeight = 0
+        text.replaceCharacters(in: NSRange(location: index, length: 1), with: NSAttributedString(attachment: attachment))
+        text.addAttribute(.paragraphStyle, value: free, range: NSRange(location: index, length: 2))
+        let layout = TextKit1PagedLayout(text: text, pageSetup: Sample.smallPage)
+
+        // The row above takes 16 of the 165 pt.
+        let image = try #require(layout.position(ofCharacterAt: index))
+        #expect(image.page == 1)
+        #expect(image.rect.height >= 155)
+        #expect(layout.position(ofCharacterAt: text.index(of: "丙"))?.page == 1)
+        #expect(layout.overflowPages.isEmpty)
+    }
+
+    /// spec-example: paged-layout / margins larger than the paper
     @Test("margins larger than the paper still end with every character placed")
     func marginsLargerThanPaper() {
         let setup = PageSetup(paperSize: CGSize(width: 100, height: 100), margins: PageMargins(all: 80))
         let text = Sample.fixedLines(["甲", "乙"])
         let layout = TextKit1PagedLayout(text: text, pageSetup: setup)
 
+        #expect(setup.contentSize == .zero)
         #expect(layout.pageCount >= 1)
         for index in 0..<text.length {
             #expect(layout.position(ofCharacterAt: index) != nil)

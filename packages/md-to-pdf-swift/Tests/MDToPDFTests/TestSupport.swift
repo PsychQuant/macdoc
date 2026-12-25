@@ -124,16 +124,19 @@ final class TemporaryDirectory {
         try? FileManager.default.removeItem(at: url)
     }
 
-    /// Writes a solid grey PNG of the given pixel size, with no stated resolution.
+    /// Writes a PNG of one color (grey when none is given) and the given pixel size, with
+    /// no stated resolution.
     @discardableResult
-    func writePNG(named name: String, width: Int, height: Int) throws -> URL {
+    func writePNG(
+        named name: String, width: Int, height: Int, color: CGColor = CGColor(gray: 0.5, alpha: 1)
+    ) throws -> URL {
         let fileURL = url.appendingPathComponent(name)
         let context = CGContext(
             data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
             space: CGColorSpace(name: CGColorSpace.sRGB)!,
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         )!
-        context.setFillColor(CGColor(gray: 0.5, alpha: 1))
+        context.setFillColor(color)
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         let image = context.makeImage()!
         let destination = CGImageDestinationCreateWithURL(
@@ -182,4 +185,24 @@ func widestRun(red: UInt8, green: UInt8, blue: UInt8, in bitmap: (bytes: [UInt8]
         widest = max(widest, count)
     }
     return widest
+}
+
+/// The part of a page, in points from its top left corner, that the predicate's pixels
+/// (red, green, blue) lie in; nil when there is none.
+func extent(
+    ofPage page: Int, of layout: any PagedLayout, where matches: (UInt8, UInt8, UInt8) -> Bool
+) -> CGRect? {
+    let map = bitmap(ofPage: page, of: layout)
+    var (left, top, right, bottom) = (Int.max, Int.max, -1, -1)
+    map.bytes.withUnsafeBufferPointer { bytes in
+        for y in 0..<map.height {
+            for x in 0..<map.width {
+                let offset = (y * map.width + x) * 4
+                guard matches(bytes[offset], bytes[offset + 1], bytes[offset + 2]) else { continue }
+                (left, top, right, bottom) = (min(left, x), min(top, y), max(right, x), max(bottom, y))
+            }
+        }
+    }
+    guard right >= 0 else { return nil }
+    return CGRect(x: CGFloat(left) / 2, y: CGFloat(top) / 2, width: CGFloat(right + 1 - left) / 2, height: CGFloat(bottom + 1 - top) / 2)
 }

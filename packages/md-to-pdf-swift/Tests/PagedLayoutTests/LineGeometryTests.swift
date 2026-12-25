@@ -214,6 +214,24 @@ struct LineGeometryTests {
         #expect(failedRoundTrips(layout) == [])
     }
 
+    /// spec-example: paged-layout / common ideographs in justified text and beside a moved tab
+    @Test("justified lines and lines cut at their tabs keep plain Han characters in the text layer")
+    func textLayerOfPlacedLines() throws {
+        // Every one of these has a Kangxi radical that looks the same.
+        let han = "一文用生力人大小山日月水火土金木"
+        let justified = layout(String(repeating: han, count: 6)) { $0.alignment = .justified }
+        let tabbed = layout("一文\t用生\t力人\n", size: 12) { style in
+            style.headIndent = 20
+            style.firstLineHeadIndent = 20
+            style.tabStops = [NSTextTab(textAlignment: .right, location: 150), NSTextTab(textAlignment: .center, location: 250)]
+        }
+        for layout in [justified, tabbed] {
+            let document = try #require(PDFDocument(data: try PDFWriter.data(for: layout)))
+            let extracted = (document.page(at: 0)?.string ?? "").filter { !$0.isWhitespace }
+            #expect(extracted == layout.text.string.filter { !$0.isWhitespace })
+        }
+    }
+
     // MARK: Properties
 
     private struct SeededGenerator: RandomNumberGenerator {

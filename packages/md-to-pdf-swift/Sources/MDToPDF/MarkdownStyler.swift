@@ -85,9 +85,16 @@ struct SourceLines {
 
     /// Whether a code block that starts at `location` opens with a fence, in which case
     /// its first line of code is on the next source line.
-    func startsWithFence(at location: SourceLocation) -> Bool {
-        guard let rest = bytes(line: location.line, from: location.column) else { return false }
-        return rest.starts(with: Array("```".utf8)) || rest.starts(with: Array("~~~".utf8))
+    ///
+    /// An indented block can start with the characters of a fence too, but then they are
+    /// its first line of code. A fenced block can only repeat its opening line as its
+    /// first line of code when that line names a language: a line of nothing but the fence
+    /// would close the block. An indented block has no language.
+    func isFenced(_ block: CodeBlock, at location: SourceLocation) -> Bool {
+        guard let rest = bytes(line: location.line, from: location.column),
+              rest.starts(with: Array("```".utf8)) || rest.starts(with: Array("~~~".utf8)) else { return false }
+        if block.language != nil { return true }
+        return !block.code.utf8.prefix { $0 != UInt8(ascii: "\n") }.elementsEqual(rest)
     }
 }
 
@@ -110,8 +117,9 @@ private struct StyledTextBuilder: MarkupWalker {
     private var blockFont: NSFont
     private var strongDepth = 0
     private var emphasisDepth = 0
-    /// The width a line has inside the table cell being emitted; nil outside a table.
-    private var availableWidth: CGFloat?
+    /// The room a line has inside the table cell being emitted, when the cell is at the
+    /// top of a page; nil outside a table.
+    private var cellSize: CGSize?
     /// The bars of the block quotes around the current paragraph, outermost first.
     private var bars: [ParagraphDecoration.Bar] = []
     /// Left edge of the text of the current list level.
@@ -132,6 +140,8 @@ private struct StyledTextBuilder: MarkupWalker {
     private static let quoteBarWidth: CGFloat = 3
     private static let quotePadding: CGFloat = 10
     private static let codePadding: CGFloat = 6
+    private static let cellPadding: CGFloat = 4
+    private static let cellBorder: CGFloat = 0.5
 
     init(theme: Theme, contentSize: CGSize, baseDirectory: URL?, source: SourceLines) {
         self.theme = theme
@@ -285,7 +295,7 @@ private struct StyledTextBuilder: MarkupWalker {
         if lines.isEmpty { lines = [""] }
         // A fenced block starts on the fence line; its code starts on the next line.
         let firstLine = codeBlock.range.map { range in
-            range.lowerBound.line + (source.startsWithFence(at: range.lowerBound) ? 1 : 0)
+            range.lowerBound.line + (source.isFenced(codeBlock, at: range.lowerBound) ? 1 : 0)
         }
 
         // One paragraph per line of code. The padding above the first line and below the
@@ -380,12 +390,17 @@ private struct StyledTextBuilder: MarkupWalker {
 
     mutating func visitListItem(_ item: ListItem) {
         var marker = "•"
+        var isOrdered = false
         if let counter = listCounters.last, let number = counter {
+            isOrdered = true
             marker = "\(number)."
             listCounters[listCounters.count - 1] = number + 1
         }
         if let checkbox = item.checkbox {
-            marker = checkbox == .checked ? "☑" : "☐"
+            // The box takes the place of a bullet, but stands beside a number: an ordered
+            // list is numbered so that its items can be referred to.
+            let box = checkbox == .checked ? "☑" : "☐"
+            marker = isOrdered ? "\(marker) \(box)" : box
         }
         let text = marker + " "
         let width = ceil(NSAttributedString(string: text, attributes: [.font: theme.bodyFont()]).size().width)
@@ -417,11 +432,12 @@ private struct StyledTextBuilder: MarkupWalker {
                     table: textTable, startingRow: rowIndex, rowSpan: 1,
                     startingColumn: column, columnSpan: 1
                 )
-                block.setWidth(0.5, type: .absoluteValueType, for: .border)
+                block.setWidth(Self.cellBorder, type: .absoluteValueType, for: .border)
                 block.setBorderColor(Self.ruleColor)
-                block.setWidth(4, type: .absoluteValueType, for: .padding)
-                if rowIndex == rows.count - 1 {
-                    block.setWidth(theme.paragraphSpacing, type: .absoluteValueType, for: .margin, edge: .maxY)
+                block.setWidth(Self.cellPadding, type: .absoluteValueType, for: .padding)
+                let marginBelow = rowIndex == rows.count - 1 ? theme.paragraphSpacing : 0
+                if marginBelow > 0 {
+                    block.setWidth(marginBelow, type: .absoluteValueType, for: .margin, edge: .maxY)
                 }
                 if rowIndex == 0 {
                     block.backgroundColor = Self.headerBackground
@@ -443,15 +459,22 @@ private struct StyledTextBuilder: MarkupWalker {
                 // side, and a bar painted per line would be broken at every row.
                 let undecorated = ParagraphDecoration()
                 // Columns share the content width equally; a cell loses its padding and
-                // its borders on both sides (4 pt and 0.5 pt each).
-                availableWidth = contentSize.width / CGFloat(columns) - 2 * (4 + 0.5)
+                // its borders on every side, the last row the margin below the table too.
+                // The layout moves a row that does not fit below the rows above it to the
+                // next page, so the height is that of a page. An image stands on the
+                // baseline: what hangs below it is part of the line.
+                let frame = 2 * (Self.cellPadding + Self.cellBorder)
+                cellSize = CGSize(
+                    width: contentSize.width / CGFloat(columns) - frame,
+                    height: contentSize.height - frame - marginBelow - blockFont.leading - max(-blockFont.descender, 0)
+                )
                 with([.font: blockFont, .paragraphStyle: style, PagedLayoutAttribute.paragraphDecoration: undecorated]) { builder in
                     if column < cells.count {
                         builder.descendInto(cells[column])
                     }
                     builder.emit("\n")
                 }
-                availableWidth = nil
+                cellSize = nil
                 blockFont = savedFont
             }
         }
@@ -544,21 +567,24 @@ private struct StyledTextBuilder: MarkupWalker {
             warnings.append(.networkImageNotFetched(url: url))
             emit(replacement)
         case .file(let fileURL):
-            guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            let loaded: ImageLoader.LoadedImage
+            switch ImageLoader.load(fileURL) {
+            case .success(let image):
+                loaded = image
+            case .failure(.notFound):
                 warnings.append(.imageNotFound(path: fileURL.path))
                 emit(replacement)
                 return
-            }
-            guard ImageLoader.isRegularFile(fileURL), let loaded = ImageLoader.load(fileURL) else {
+            case .failure(.unreadable):
                 warnings.append(.imageUnreadable(path: fileURL.path))
                 emit(replacement)
                 return
             }
-            // Scaled down, never up, until it fits the content area both ways.
-            // The width is what is left of the line: the content width less the indent
-            // of a list item or a block quote, or the inside of a table cell.
-            let width = max(availableWidth ?? (contentSize.width - indent), 1)
-            let scale = min(1, width / loaded.size.width, contentSize.height / loaded.size.height)
+            // Scaled down, never up, until it fits both ways into what is left for its
+            // line: the content area less the indent of a list item or a block quote, or
+            // the inside of a table cell.
+            let room = cellSize ?? CGSize(width: contentSize.width - indent, height: contentSize.height)
+            let scale = min(1, max(room.width, 1) / loaded.size.width, max(room.height, 1) / loaded.size.height)
             let size = CGSize(width: loaded.size.width * scale, height: loaded.size.height * scale)
             // The image goes in as a bitmap representation, which keeps the decoded image
             // itself. `NSImage(cgImage:size:)` keeps a snapshot instead: once the original
