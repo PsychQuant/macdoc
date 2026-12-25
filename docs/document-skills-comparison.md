@@ -37,7 +37,7 @@
 xlsx 一類只印出「不做 XSD 驗證」就以 0 結束，什麼都沒檢查，所以 #135、#244 沒有現成的驗證可以參考：
 
 - 每個 XML part 格式正確；`mc:Ignorable` 列出的前綴都有宣告。
-- 該唯一的 id 沒有重複（註解、書籤、投影片、母片、版面配置、圖形等）。
+- 該唯一的 id 沒有重複（註解、書籤、投影片、母片、版面配置、投影片上的圖形等；docx 裡圖形的 `wp:docPr` id 不檢查）。
 - `.rels` 指到的檔案都存在；relationship id 不重複，文件裡引用的 `r:id` 都找得到，型別也對。
 - `[Content_Types].xml` 的宣告：只查八種根元素的 XML part（`sld`、`sldLayout`、`sldMaster`、`presentation`、`document`、
   `workbook`、`worksheet`、`theme`）與非 XML 檔的副檔名。沒登記的 `comments.xml`、`footnotes.xml` 抓不到。
@@ -73,7 +73,7 @@ upstream 自己寫明「通過不代表檔案有效」：有些 PowerPoint 會�
 |---|---|---|---|
 | `validate_whitespace_preservation` | `w:t` 有頭尾空白而沒有 `xml:space="preserve"` | DSL 輸出缺這個屬性、字會黏在一起，是 PsychQuant/ooxml-swift#259（#336 的 C6） | DSL 編譯執行的路徑在 PsychQuant/ooxml-swift 的 PR #263 處理（未合併），`word render` 解析腳本的路徑不在內；還原既有檔案的路徑要維持原檔寫法，不能自動補；讀回時照 Word 的規則去掉頭尾空白（#337 的驗證步驟已這樣寫） |
 | `validate_id_constraints` | `w14:paraId` 必須小於 `0x80000000`；`durableId` 也有上限 | `ooxml-script-transcode` 規格已要求**自動產生**的 paraId 落在 `0x00000000` 與 `0x80000000` 之間（不含兩端） | **手寫的 paraId 工具不檢查**：`mdocx-author` skill（PR #341）已寫明範圍 `00000001` 到 `7FFFFFFF`；`word render`（0.17.0 實測）把 `FFFFFFFF` 與重複的 paraId 都照樣寫出、以 0 結束，應該拒絕或警告（#324） |
-| `validate_style_ids` | `styles.xml` 裡同一個 style id 定義兩次時，Word 只用最後一個，不會警告 | `defineStyle` 操作以第一個定義為準：同一個 id 再定義一次時不寫出、也不警告（`ooxml-operation-log` 規格如此寫，0.17.0 實測相同） | 手寫腳本把同一個樣式定義成兩種樣子（#324）、來源檔本來就有重複的樣式 id（#338）時會遇到，列入那兩張的測試 |
+| `validate_style_ids` | 編輯讓 `styles.xml` 的同一個 style id 多定義一次時報錯，理由是 Word 只用最後一個，不會警告；原檔本來就有的重複會放行，沒有給 `--original` 時不檢查 | `defineStyle` 操作以第一個定義為準：同一個 id 再定義一次時不寫出、也不警告（`ooxml-operation-log` 規格如此寫，0.17.0 實測相同） | 手寫腳本把同一個樣式定義成兩種樣子（#324）、來源檔本來就有重複的樣式 id（#338）時會遇到，列入那兩張的測試 |
 | `validate_comment_markers` | 只查兩件事：`commentRangeStart` 與 `commentRangeEnd` 成對；文件裡每個標記（含 `commentReference`）的 id 在 `comments.xml` 都有條目。反過來不查 | `word form apply` 刪除時會留下沒有引用的註解條目，或只剩引用（#262） | 這兩種情形它**都會放行**（單獨取出這個函式，以合成檔執行確認），#262 要自己定判準 |
 | `validate_deletions`／`validate_insertions` | `w:del` 裡必須用 `w:delText`（與 `w:delInstrText`），`w:ins` 裡不該有不在 `w:del` 內的 `w:delText` | `docx-revision-parsing` 規格管讀取；PR #243 的腳本寫修訂 | PR #243 合併後就有：腳本在刪除的 run 寫 `w:delText`，測試依修訂種類檢查標籤 |
 | `RedliningValidator`（`--author`） | 比對原檔與改後的文字，找出沒有包在 `w:ins`／`w:del` 裡的改動；不論作者，`--author` 只標示這是修訂工作，不用來過濾 | PR #243 的腳本在寫出前做 reject-all／accept-all 的比對，範圍內更嚴 | PR #243 合併後就有，不必另外補 |
@@ -198,16 +198,17 @@ raw channel 的重播）有沒有可能寫出資料夾條目，**沒有核對**�
 | 動作 | 對象 | 紀錄 |
 |---|---|---|
 | `mdocx-author` skill 寫明手寫 `paraId` 的範圍 | #337 | 已完成，見 PR #341 |
-| DSL 寫出的文字頭尾有空白時帶 `xml:space="preserve"`，並加測試（還原既有檔案的路徑維持原檔寫法） | PsychQuant/ooxml-swift#259（#336 的 C6） | LINK-comment-ooxml-swift-259 |
-| 註解的四個檔案一起處理；upstream 的註解檢查不涵蓋的兩種情形要自訂判準 | #262 | LINK-comment-macdoc-262 |
-| 新增元素後的 id 唯一性與 `r:id` 引用檢查（§2 第 2 點） | #327 | LINK-comment-macdoc-327 |
-| 手寫的 paraId 超出範圍或重複時拒絕或警告（§3） | #324 | LINK-comment-macdoc-324 |
-| 同一個樣式 id 定義兩次的測試（§3） | #324、#338 | LINK-comment-macdoc-324、LINK-comment-macdoc-338 |
-| 段落標記刪除時把段落併起來，並當成 `--revisions final` 的測試 | #239 | LINK-comment-macdoc-239 |
-| §4 的格式層限制寫進版面陷阱與規格 | #291、#290 | LINK-comment-macdoc-291、LINK-comment-macdoc-290 |
-| `duplicate_slide`、`delete_slide` 的封裝登記與清理對照 §5 核對 | #278、#90 | LINK-comment-macdoc-278、LINK-comment-macdoc-90 |
-| 以原檔為基準的 XSD 驗證（pptx） | #278、#290 | LINK-comment-macdoc-278、LINK-comment-macdoc-290 |
-| 以原檔為基準的 XSD 驗證（docx）：先做可行性試驗 | 新 issue | LINK-issue-xsd-validation |
-| zip 資料夾條目的處理 | #266 | LINK-comment-macdoc-266 |
-| 重算在副本上做、區分「有錯誤」與「算不出來」；公式與值分開讀 | #135、#244 | LINK-comment-macdoc-135、LINK-comment-macdoc-244 |
-| 可填欄位的 PDF 表單 | 新 issue | LINK-issue-pdf-form-fields |
+| DSL 寫出的文字頭尾有空白時帶 `xml:space="preserve"`，並加測試（還原既有檔案的路徑維持原檔寫法） | PsychQuant/ooxml-swift#259（#336 的 C6） | [PsychQuant/ooxml-swift#259 留言](https://github.com/PsychQuant/ooxml-swift/issues/259#issuecomment-8057222416) |
+| 註解的四個檔案一起處理；upstream 的註解檢查不涵蓋的兩種情形要自訂判準 | #262 | [#262 留言](https://github.com/PsychQuant/macdoc/issues/262#issuecomment-8057188335) |
+| 新增元素後的 id 唯一性與 `r:id` 引用檢查（§2 第 2 點） | #327 | [#327 留言](https://github.com/PsychQuant/macdoc/issues/327#issuecomment-8057207658) |
+| 手寫的 paraId 超出範圍或重複時拒絕或警告（§3） | #324 | [#324 留言](https://github.com/PsychQuant/macdoc/issues/324#issuecomment-8057202781) |
+| 同一個樣式 id 定義兩次的測試（§3） | #324、#338 | [#324 留言](https://github.com/PsychQuant/macdoc/issues/324#issuecomment-8057202781)、[#338 留言](https://github.com/PsychQuant/macdoc/issues/338#issuecomment-8057213578) |
+| 段落標記刪除時把段落併起來，並當成 `--revisions final` 的測試 | #239 | [#239 留言](https://github.com/PsychQuant/macdoc/issues/239#issuecomment-8057182725) |
+| §4 的格式層限制寫進版面陷阱與規格 | #291、#290 | [#291 留言](https://github.com/PsychQuant/macdoc/issues/291#issuecomment-8057199109)、[#290 留言](https://github.com/PsychQuant/macdoc/issues/290#issuecomment-8057195910) |
+| `duplicate_slide`、`delete_slide` 的封裝登記與清理對照 §5 核對 | #278、#90 | [#278 留言](https://github.com/PsychQuant/macdoc/issues/278#issuecomment-8057193552)、[#90 留言](https://github.com/PsychQuant/macdoc/issues/90#issuecomment-8057219461) |
+| 以原檔為基準的 XSD 驗證（pptx） | #278、#290 | [#278 留言](https://github.com/PsychQuant/macdoc/issues/278#issuecomment-8057193552)、[#290 留言](https://github.com/PsychQuant/macdoc/issues/290#issuecomment-8057195910) |
+| 以原檔為基準的 XSD 驗證（docx）：先做可行性試驗 | 新 issue | [#354](https://github.com/PsychQuant/macdoc/issues/354) |
+| 結構化投影片：以佔位框名稱填入、角色對版面、章節（section）、寫出主題 | #290、#90 | [#290 留言](https://github.com/PsychQuant/macdoc/issues/290#issuecomment-8057195910)、[#90 留言](https://github.com/PsychQuant/macdoc/issues/90#issuecomment-8057219461) |
+| zip 資料夾條目的處理 | #266 | [#266 留言](https://github.com/PsychQuant/macdoc/issues/266#issuecomment-8057190690) |
+| 重算在副本上做、區分「有錯誤」與「算不出來」；公式與值分開讀 | #135、#244 | [#135 留言](https://github.com/PsychQuant/macdoc/issues/135#issuecomment-8057179228)、[#244 留言](https://github.com/PsychQuant/macdoc/issues/244#issuecomment-8057185788) |
+| 可填欄位的 PDF 表單 | 新 issue | [#353](https://github.com/PsychQuant/macdoc/issues/353) |

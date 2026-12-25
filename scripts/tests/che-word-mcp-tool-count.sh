@@ -129,6 +129,14 @@ def count(label, places):
     return None if value is None else int(value)
 
 
+def differs(message, places):
+    """Records message and every place that states the number."""
+    errors.append(message + "：")
+    for name, pattern in places:
+        text = (root / name).read_text(encoding="utf-8")
+        errors.extend(f"  {name}:{text.count(chr(10), 0, m.start(1)) + 1}: {m[1]}" for m in re.finditer(pattern, text, re.M))
+
+
 total = count("工具總數", TOTAL)
 session = count("要 doc_id 的工具數", SESSION)
 no_doc_id = count("不帶 doc_id 的工具數", NO_DOC_ID)
@@ -153,9 +161,9 @@ else:
         else:
             print(f"server {version} 註冊 {len(tools)} 個工具，其中 {with_doc_id} 個收 doc_id")
             if total is not None and len(tools) != total:
-                errors.append(f"server 註冊 {len(tools)} 個工具，文件寫 {total}")
+                differs(f"server 註冊 {len(tools)} 個工具，文件寫 {total}", TOTAL)
             if session is not None and with_doc_id != session:
-                errors.append(f"server 有 {with_doc_id} 個工具收 doc_id，文件寫 {session}")
+                differs(f"server 有 {with_doc_id} 個工具收 doc_id，文件寫 {session}", SESSION)
 
 if errors:
     print("\n".join(errors), file=sys.stderr)
@@ -263,6 +271,10 @@ server "$PINNED" "$SESSION" $((TOTAL - SESSION))
 expect "a server with the documented count passes" 0 "註冊 $TOTAL 個工具" "$WORK/server"
 server "$PINNED" "$SESSION" $((TOTAL - SESSION + 1))
 expect "a server with one more tool fails" 1 "註冊 $((TOTAL + 1)) 個工具，文件寫 $TOTAL" "$WORK/server"
+server "$PINNED" $((SESSION - 1)) $((TOTAL - SESSION + 1))
+line=$(grep -n '^## Tool Categories' "$REPO/$SKILL" | cut -d: -f1)
+server "$PINNED" "$SESSION" $((TOTAL - SESSION + 1))
+expect "a different server count names every place" 1 "$SKILL:$line: $TOTAL" "$WORK/server"
 server "$PINNED" $((SESSION - 1)) $((TOTAL - SESSION + 1))
 expect "a server with fewer doc_id tools fails" 1 "$((SESSION - 1)) 個工具收 doc_id，文件寫 $SESSION" "$WORK/server"
 server 0.0.1 "$SESSION" $((TOTAL - SESSION))

@@ -36,6 +36,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- 修正 Markdown 轉 Word 時，外部連結在段落結尾重複出現一次；現在每個連結只寫一次，位置與原文相同（需要下一版 CLI，PsychQuant/macdoc#347）。
+- 修正 Markdown 轉 Word 使用 `--math omath` 時，`<sup>`、`<sub>` 裡的公式照一般大小輸出；現在會變成上標、下標，連結文字裡的公式也一樣（需要下一版 CLI，PsychQuant/macdoc#350）。
+- `macdoc word form classify --grid`（需要下一版 CLI）：表格裡有段落讀不出欄列位置時，提示只描述那些段落，不再說整張表都無法判讀、段落全部被略過；這些段落的 paraId 都不合格時，提示寫明它們沒有印在輸出裡（PsychQuant/macdoc#298）。
+- 書目標題裡的 TeX 引號（需要下一版 CLI，PsychQuant/macdoc#248）：前面有單獨的 `$`、後面有 `\$` 時，引號會正確轉成 “…”；`$$…$$` 裡的撇號（例如 `$$f''(x)$$`）不再被當成引號；數學裡的 `\text{…}` 含有 `$` 時也能正確配對。單一的 `'` 與 `` ` `` 維持原樣。
+- `macdoc ocr` 的移除提示（需要下一版 CLI）與 macdoc skill 改用實際存在的 `bestocr run <input>`（原本寫的 `bestocr ocr` 不存在），`bestocr recommend` 也補上必填的 `--doc-type`（PsychQuant/macdoc#345）。
+- `macdoc docx apply` 的憑證警告句尾固定只有一個句號（需要下一版 CLI，PsychQuant/macdoc#137）。
 - `macdoc word form classify`／`apply`（需要下一版 CLI）在資源上設了上限，並把查找改成一次建表（PsychQuant/macdoc#252）：
   - 封裝超過 10,000 個 entry，或 entry 名稱以 `/`、`\`、磁碟機代號（如 `C:`）開頭、任一段是 `..` 時拒絕並點名（名稱逐個 Unicode scalar 判讀，`/` 後面接組合字元也算）；重複的名稱與名稱裡的控制字元還沒處理（PsychQuant/macdoc#266）；`classify` 只解壓 `word/document.xml` 與 `word/numbering.xml`，大小上限只算這兩個 part。
   - XML part 超過 257 層巢狀（XMLParser 能接受的最深層數）或 5,000,000 個 tag 時拒絕，不再可能在 `--remove`／`--truncate-from` 的遞迴裡堆疊溢位。
