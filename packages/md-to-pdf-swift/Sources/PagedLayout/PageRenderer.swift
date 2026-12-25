@@ -200,11 +200,32 @@ extension TextKit1PagedLayout {
                 context.saveGState()
                 context.translateBy(x: x, y: bottom)
                 context.scaleBy(x: 1, y: -1)
-                context.draw(image, in: CGRect(origin: .zero, size: size))
+                let orientation = (self.storage.attribute(
+                    PagedLayoutAttribute.imageOrientation, at: index, effectiveRange: nil
+                ) as? NSNumber)?.intValue ?? 1
+                if let upright = Self.uprightTransforms[orientation] {
+                    context.scaleBy(x: size.width, y: size.height)
+                    context.concatenate(upright)
+                    context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+                } else {
+                    context.draw(image, in: CGRect(origin: .zero, size: size))
+                }
                 context.restoreGState()
             }
         }
     }
+
+    /// For each orientation but 1 (upright), the map of the unit square that puts a stored
+    /// image the right way up, y upward.
+    private static let uprightTransforms: [Int: CGAffineTransform] = [
+        2: CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 1, ty: 0),
+        3: CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: 1, ty: 1),
+        4: CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: 1),
+        5: CGAffineTransform(a: 0, b: -1, c: -1, d: 0, tx: 1, ty: 1),
+        6: CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: 1),
+        7: CGAffineTransform(a: 0, b: 1, c: 1, d: 0, tx: 0, ty: 0),
+        8: CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 1, ty: 0),
+    ]
 
     /// The pixels of an attachment's image.
     ///

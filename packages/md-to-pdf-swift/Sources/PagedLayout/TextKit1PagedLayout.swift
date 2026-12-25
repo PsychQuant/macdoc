@@ -57,6 +57,7 @@ public final class TextKit1PagedLayout: PagedLayout {
         .font, .foregroundColor, .underlineStyle, .strikethroughStyle,
         .link, .paragraphStyle, .attachment,
         PagedLayoutAttribute.keepWithNext, PagedLayoutAttribute.paragraphDecoration,
+        PagedLayoutAttribute.imageOrientation,
     ]
 
     private static func keepingSupportedAttributes(of text: NSAttributedString) -> NSAttributedString {

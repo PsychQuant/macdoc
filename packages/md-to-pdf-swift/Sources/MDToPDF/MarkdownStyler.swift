@@ -638,6 +638,12 @@ private struct StyledTextBuilder: MarkupWalker {
             attachment.bounds = CGRect(origin: .zero, size: size)
             let piece = NSMutableAttributedString(attachment: attachment)
             piece.addAttributes(attributes, range: NSRange(location: 0, length: piece.length))
+            if loaded.orientation != .up {
+                piece.addAttribute(
+                    PagedLayoutAttribute.imageOrientation, value: NSNumber(value: loaded.orientation.rawValue),
+                    range: NSRange(location: 0, length: piece.length)
+                )
+            }
             output.append(piece)
         }
     }

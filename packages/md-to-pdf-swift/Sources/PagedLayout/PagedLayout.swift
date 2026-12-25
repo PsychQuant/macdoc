@@ -44,4 +44,10 @@ public enum PagedLayoutAttribute {
     /// A `ParagraphDecoration` on a paragraph: the fill and the bars the engine paints
     /// behind its lines.
     public static let paragraphDecoration = NSAttributedString.Key("PagedLayout.paragraphDecoration")
+
+    /// A number from 1 to 8 on an attachment: how the pixels of its image are turned or
+    /// mirrored, as the raw value of `CGImagePropertyOrientation`. The bounds of the
+    /// attachment are those of the upright image. Turning at drawing time leaves the stored
+    /// image alone, so a JPEG goes into a PDF as it is.
+    public static let imageOrientation = NSAttributedString.Key("PagedLayout.imageOrientation")
 }

@@ -61,11 +61,13 @@ enum ImageLoader {
         return .file(fileURL(destination.removingPercentEncoding ?? destination))
     }
 
-    /// An image and its size in points: the pixel size times 72 divided by the resolution
-    /// the file states, 72 when it states none.
+    /// An image as the file stores it, the way it has to be turned to be upright, and the
+    /// size of the upright image in points: the pixel size times 72 divided by the
+    /// resolution the file states, 72 when it states none.
     struct LoadedImage {
         let image: CGImage
         let size: CGSize
+        let orientation: CGImagePropertyOrientation
     }
 
     enum LoadFailure: Error {
@@ -98,10 +100,17 @@ enum ImageLoader {
             guard let value = (properties?[key] as? NSNumber)?.doubleValue, value > 0 else { return 72 }
             return CGFloat(value)
         }
-        return .success(LoadedImage(image: image, size: CGSize(
+        let stored = CGSize(
             width: CGFloat(image.width) * 72 / resolution(kCGImagePropertyDPIWidth),
             height: CGFloat(image.height) * 72 / resolution(kCGImagePropertyDPIHeight)
-        )))
+        )
+        let orientation = (properties?[kCGImagePropertyOrientation] as? NSNumber)
+            .flatMap { CGImagePropertyOrientation(rawValue: $0.uint32Value) } ?? .up
+        return .success(LoadedImage(
+            image: image,
+            size: orientation.swapsSides ? CGSize(width: stored.height, height: stored.width) : stored,
+            orientation: orientation
+        ))
     }
 
     /// The bytes of a path that leads, through any symbolic links, to a regular file; nil
@@ -120,5 +129,15 @@ enum ImageLoader {
         let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         guard fstat(descriptor, &status) == 0, isRegular(status) else { return nil }
         return try? file.readToEnd()
+    }
+}
+
+extension CGImagePropertyOrientation {
+    /// Whether the upright image is as wide as the stored one is high.
+    var swapsSides: Bool {
+        switch self {
+        case .leftMirrored, .right, .rightMirrored, .left: return true
+        default: return false
+        }
     }
 }
