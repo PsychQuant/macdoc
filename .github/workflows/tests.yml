@@ -37,6 +37,14 @@ jobs:
       - name: Install the Metal toolchain (mlx-swift)
         if: matrix.name == 'root'
         run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+      # The pdf form-fill tests skip themselves when xelatex is missing.
+      - name: Install xelatex (BasicTeX)
+        if: matrix.name == 'root'
+        run: |
+          brew install --cask basictex
+          echo /Library/TeX/texbin >> "$GITHUB_PATH"
+          /Library/TeX/texbin/xelatex --version
+          /Library/TeX/texbin/kpsewhich tikz.sty geometry.sty hyperref.sty
       - run: swift --version
       - name: Test
         shell: bash
