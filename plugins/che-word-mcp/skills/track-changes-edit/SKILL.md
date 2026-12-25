@@ -95,7 +95,7 @@ python3 scripts/track_revise.py spec.json 原檔.docx 新檔名.docx
 
 - 段落用 `paragraph`（`w14:paraId`，用 che-word-mcp 4.10.0 起的 `classify_form` 帶 `source_path` 查，或 `macdoc word form classify <檔案>`；`get_paragraphs` 只給索引，不給 paraId）或 `find`（只出現在一個段落的文字）指定。
 - 註解不帶 `anchor` 時掛在整段；帶 `anchor` 時只掛在段落中**恰好出現一次**的那段文字上，文字本身不變。段落很長、只想問其中一句時用 `anchor`。
-- `old` 必須在該段落中**恰好出現一次**；寫長一點直到唯一。
+- `old` 必須在該段落中**恰好出現一次**；寫長一點直到唯一。同一段落裡各組 `old` 的文字不能互相重疊，重疊時合併成一組。
 - 每組修訂**必須**有 `comment`，沒有就拒絕執行。
 - `find` 與 `old` 比對的都是**原稿**的文字，即使同一份 spec 裡別的修訂會改到它。
 - 輸出路徑已存在就拒絕；不會寫回原檔。
@@ -105,7 +105,8 @@ python3 scripts/track_revise.py spec.json 原檔.docx 新檔名.docx
 - 拒絕這次新增的修訂後，每一段文字都等於原稿；
 - 接受這次新增的修訂後，被改的段落等於預期的文字；
 - 修訂與註解以外的段落逐位元組不變；
-- 所有 XML part 格式正確；含 DOCTYPE／ENTITY 宣告的文件直接拒絕。
+- 除 `customXml/` 以外的 XML part 格式正確；含 DOCTYPE／ENTITY 宣告就拒絕；
+- 另以 XML 解析器獨立檢查：拒絕新修訂後的文字、每則新註解的標記恰好一組、新修訂沒有和既有修訂巢狀。
 
 下列情況腳本會拒絕並說明，請在 Word 裡手動處理：
 

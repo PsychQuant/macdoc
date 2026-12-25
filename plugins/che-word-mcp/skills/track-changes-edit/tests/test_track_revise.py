@@ -599,6 +599,63 @@ class TrackRevise(unittest.TestCase):
             self.assertIn("word/styles.xml", proc.stderr)
             self.assertFalse(self.dst.exists())
 
+    # ---------- overlapping text and unusual XML (third review) ----------
+
+    def refused(self, spec, src, *words):
+        proc = run(spec, src, self.dst)
+        self.assertNotEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn("refused:", proc.stderr)
+        for word in words:
+            self.assertIn(word, proc.stderr)
+        self.assertFalse(self.dst.exists())
+
+    def test_changes_that_share_old_text_are_refused(self):
+        src = self.docx("a.docx", [("00000005", "<w:r><w:t>這是是錯的</w:t></w:r>")])
+        changes = [{"old": "是是", "new": "是"}, {"old": "是錯", "new": "不是錯"}]
+        self.refused(self.spec([{"paragraph": "00000005", "comment": "x", "changes": changes}]), src, "join them")
+        self.refused(self.spec([{"paragraph": "00000005", "comment": "x", "changes": [c]} for c in changes]), src)
+
+    def test_overlapping_occurrences_are_counted(self):
+        src = self.docx("a.docx", [("00000005", "<w:r><w:t>哈哈哈，好</w:t></w:r>")])
+        self.refused(self.spec([{"paragraph": "00000005", "comment": "x", "changes": [{"old": "哈哈", "new": "呵哈"}]}]),
+                     src, "2 matches")
+        self.refused(self.spec(comments=[{"paragraph": "00000005", "anchor": "哈哈", "text": "x"}]), src, "2 matches")
+
+    def test_line_breaks_inside_tags_never_misplace_a_mark(self):
+        src = self.docx("a.docx", [("00000005", '<w:r\n w:rsidR="1"><w:t>甲乙</w:t></w:r><w:r><w:t>丙丁戊己</w:t></w:r>')])
+        for anchor in ("丙丁", "丁戊", "戊己"):
+            self.refused(self.spec(comments=[{"paragraph": "00000005", "anchor": anchor, "text": "x"}]), src)
+        self.refused(self.spec([{"paragraph": "00000005", "comment": "x", "changes": [{"old": "丙", "new": "X"}]}]), src)
+
+    def test_a_revision_is_never_nested_however_the_earlier_one_is_written(self):
+        for number, tag in enumerate(('<w:ins\n w:id="7" w:author="E">', '<w:ins w:id="7" w:author="E/>F">')):
+            src = self.docx(f"a{number}.docx", [("00000005", f"<w:r><w:t>前</w:t></w:r>{tag}<w:r><w:t>甲</w:t></w:r></w:ins>")])
+            self.refused(self.spec([{"paragraph": "00000005", "comment": "x", "changes": [{"old": "甲", "new": "X"}]}]), src)
+
+    def test_a_new_comment_id_is_free_however_the_others_are_quoted(self):
+        for number, attribute in enumerate(("w:id='1'", 'w:id = "1"', 'w:id="2147483647"')):
+            existing = f'<w:comments xmlns:w="{W}"><w:comment {attribute} w:author="E"><w:p/></w:comment></w:comments>'
+            src = self.docx(f"a{number}.docx", PARAS, {"word/comments.xml": existing}, with_comments=True)
+            dst = self.dir / f"out{number}.docx"
+            proc = run(self.spec(comments=[{"paragraph": "00000004", "text": "x"}]), src, dst)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            ids = [int(i) for i in re.findall(r"""<w:comment w:id\s*=\s*["'](\d+)""", part(dst, "word/comments.xml"))]
+            self.assertEqual(len(set(ids)), 2, ids)
+            self.assertLess(min(ids), 2**31 - 1)
+
+    def test_encodings(self):
+        latin = f'<?xml version="1.0" encoding="ISO-8859-1"?><w:comments xmlns:w="{W}"></w:comments>'
+        src = self.docx("a.docx", PARAS, {"word/comments.xml": latin}, with_comments=True)
+        self.refused(self.spec(comments=[{"paragraph": "00000004", "text": "註解"}]), src, "ISO-8859-1")
+        src = self.docx("b.docx", PARAS, {"customXml/item1.xml": '<?xml version="1.0" encoding="gb2312"?><a/>'})
+        proc = run(self.spec(comments=[{"paragraph": "00000004", "text": "註解"}]), src, self.dst)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_ambiguous_target_and_bad_date_are_refused(self):
+        self.refused(self.spec(comments=[{"paragraph": "00000004", "find": "小組", "text": "x"}]), self.src, "not both")
+        for date in ("昨天", '2026-01-01T00:00:00Z" w:foo="1'):
+            self.refused(dict(self.spec(comments=[{"paragraph": "00000004", "text": "x"}]), date=date), self.src, "date")
+
 
 if __name__ == "__main__":
     unittest.main()

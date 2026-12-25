@@ -11,7 +11,9 @@ Whole-paragraph comments change no text (for questions left to the author).
 
 Before writing, the result is checked: rejecting the new revisions must give
 back the original, accepting them must give the intended text, and paragraphs
-outside the edit must be byte-identical. Any failure writes nothing. The output
+outside the edit must be byte-identical. An XML parser, which shares no code
+with the writing, checks the text, the comment marks and the nesting once more.
+Any failure writes nothing. The output
 path must not exist.
 
 Revisions already in the document are left as they are. A paragraph that holds
@@ -41,6 +43,7 @@ import re
 import sys
 import tempfile
 import zipfile
+import xml.etree.ElementTree as ElementTree
 import zlib
 from html import unescape
 from xml.dom import minidom
@@ -131,7 +134,7 @@ def well_formed(data, name):
     parser.StartDoctypeDeclHandler = refuse
     try:
         parser.Parse(data, True)
-    except expat.ExpatError as e:
+    except (expat.ExpatError, ValueError) as e:
         raise SpecError(f"{name} is not well-formed XML: {e}") from None
 
 
@@ -141,6 +144,11 @@ def plain(fragment):
     return unescape("".join(re.findall(r"<w:t(?: [^>]*)?>([^<]*)</w:t>", fragment)))
 
 
+def occurrences(text, part):
+    """How many places `part` starts at, overlapping ones included: str.count sees one 哈哈 in 哈哈哈."""
+    return sum(text.startswith(part, i) for i in range(len(text))) if part else 0
+
+
 def has_text_box(p):
     return len([t for t in PARA_TAG.findall(markup_only(p)) if t[1] != "/" and not t.endswith("/>")]) > 1
 
@@ -148,6 +156,8 @@ def has_text_box(p):
 def locate(xml, target):
     """Return the span of the one paragraph a revision or comment targets."""
     spans = paragraphs(xml)
+    if "paragraph" in target and "find" in target:
+        raise SpecError("give either 'paragraph' or 'find', not both")
     if "paragraph" in target:
         mark = re.compile(rf"""\sw14:paraId\s*=\s*(["']){re.escape(str(target["paragraph"]))}\1""")
         hits = [s for s in spans if mark.search(s.tag)]
@@ -187,21 +197,32 @@ def parse_run(run_xml):
 # ---------- writing ----------
 
 class Writer:
-    def __init__(self, author, date, first_id, first_comment_id):
+    def __init__(self, author, date, used):
         self.author, self.date = escape(author, {'"': "&quot;"}), date
-        self.first_rev, self.rev, self.cid = first_id, first_id, first_comment_id
+        self.used, self.new_revisions = used, set()
+        # Word keeps ids in 32 bits: stay clear of very large ones that other tools wrote.
+        highest = max((i for i in used if i < 10**9), default=0)
+        self.rev, self.cid = max(highest, 0) + 1000, max(highest, 0)
         self.insertions = self.deletions = 0
         self.comments = []  # (id, text)
+        self.anchors = {}  # comment id -> the original text it must cover
 
     def next_rev(self):
-        self.rev += 1
+        self.rev = self.unused(self.rev)
+        self.new_revisions.add(self.rev)
         return self.rev
 
+    def unused(self, number):
+        number += 1
+        while number in self.used:
+            number += 1
+        return number
+
     def is_new(self, revision_id):
-        return self.first_rev < int(revision_id) <= self.rev
+        return int(revision_id) in self.new_revisions
 
     def new_comment(self, text):
-        self.cid += 1
+        self.cid = self.unused(self.cid)
         self.comments.append((self.cid, text))
         return self.cid
 
@@ -238,7 +259,7 @@ def diff_ops(text, groups, writer):
         lo = hi = None
         for pair in pairs:
             old, new = pair["old"], pair["new"]
-            count = text.count(old)
+            count = occurrences(text, old)
             if count != 1:
                 raise SpecError(f"{old!r}: {'not found' if not count else f'{count} matches'} in the paragraph")
             base = text.index(old)
@@ -254,16 +275,13 @@ def diff_ops(text, groups, writer):
     # Two insertions at one point follow the order of the text they belong to, not the order of the spec.
     ops.sort(key=lambda o: (o[0], o[1], o[4]))
     whole.sort()
-    apart = all(a[1] <= b[0] for a, b in zip(whole, whole[1:]))
-    for a, b in zip(ops, ops[1:]):
+    for a, b in zip(whole, whole[1:]):
         if a[1] > b[0]:
-            raise SpecError("two changes overlap in the same paragraph")
-        if a[:2] == b[:2] and not apart:
-            raise SpecError("two changes insert at the same place and their 'old' texts overlap; join them into one")
-    # The expected text is worked out from whole old/new pairs, apart from the ops, so that it can catch
-    # a mistake in them. Only pairs that share text (never at one insertion point) need the ops for it.
+            raise SpecError("two changes share some of their 'old' text, so the result would depend on the order; "
+                            "join them into one change")
+    # Worked out from whole old/new pairs, apart from the ops, so that it can catch a mistake in them.
     want, at = [], 0
-    for lo, hi, new in (whole if apart else [o[:3] for o in ops]):
+    for lo, hi, new in whole:
         want += [text[at:lo], new]
         at = hi
     return ops, spans, "".join(want) + text[at:]
@@ -332,19 +350,23 @@ def revise_paragraph(p, groups, writer):
 
 def text_runs(p):
     """Runs that carry text. Comment-reference runs hold none and stay as inter-run content."""
-    return [m for m in RUN.finditer(p) if not REF_RUN.fullmatch(m.group(0))]
+    runs = [m for m in RUN.finditer(p) if not REF_RUN.fullmatch(m.group(0))]
+    if "".join(plain(m.group(0)) for m in runs) != plain(p):
+        raise SpecError("some text of the target paragraph is not in a run this script can read; edit it in Word instead")
+    return runs
 
 
 def comment_anchor(p, anchor, text, writer):
     """Wrap the one occurrence of `anchor` in a comment range; the text is unchanged."""
     refuse_tracked(p)
     full = plain(p)
-    count = full.count(anchor)
+    count = occurrences(full, anchor)
     if not anchor or count != 1:
         raise SpecError(f"anchor {anchor!r}: {'not found' if not count else f'{count} matches'} in the paragraph")
     lo = full.index(anchor)
     hi = lo + len(anchor)
     cid = writer.new_comment(text)
+    writer.anchors[cid] = anchor
     out, last, pos, opened, closed = [], 0, 0, False, False
     for m in text_runs(p):
         out.append(p[last:m.start()])
@@ -370,6 +392,8 @@ def comment_anchor(p, anchor, text, writer):
             if y == hi and not closed:
                 out.append(range_end(cid))
                 closed = True
+    if not (opened and closed):
+        raise SpecError(f"anchor {anchor!r}: its text could not be marked; comment on the whole paragraph instead")
     out.append(p[last:])
     return "".join(out)
 
@@ -421,6 +445,84 @@ def verify(original, revised, expected_by_index, commented, writer):
     for i, (b, a) in enumerate(zip(before, after)):
         if i not in touched and a != b:
             raise SpecError(f"verification failed: paragraph {i} changed outside the edit")
+
+
+def parsed(data, name):
+    well_formed(data, name)  # also refuses a DOCTYPE, so no entity is ever expanded
+    root = ElementTree.fromstring(data)
+    if not root.tag.startswith("{" + W + "}"):
+        raise SpecError(f"{name} does not use the usual WordprocessingML namespace; edit it in Word instead")
+    return root
+
+
+def ids_in(root):
+    """Every w:id in the part, however it is quoted or spaced."""
+    values = (e.get(f"{{{W}}}id") for e in root.iter())
+    return {int(v) for v in values if v and re.fullmatch(r"-?\d+", v.strip())}
+
+
+def check_with_parser(original, revised, comments, writer):
+    """Check the finished parts with an XML parser: the writing above reads tags with regular expressions, and
+    a way of writing a tag that those miss would be missed by a check that uses them too."""
+    q = "{" + W + "}"
+    tracked = {q + n for n in ("ins", "del", "moveFrom", "moveTo")}
+
+    def new(e):
+        value = e.get(q + "id", "")
+        return e.tag in (q + "ins", q + "del") and value.isdigit() and writer.is_new(value)
+
+    def text(root, skip, keep_deleted):
+        out = []
+
+        def walk(e, inside):
+            inside = e if new(e) else inside
+            if inside is not None and inside.tag == q + skip:
+                return
+            if e.tag == q + "t" or (e.tag == q + "delText" and inside is not None and keep_deleted):
+                out.append(e.text or "")
+            for child in e:
+                walk(child, inside)
+            if e.tag == q + "p":
+                out.append("\n")
+        walk(root, None)
+        return "".join(out)
+
+    before, after = parsed(original, "word/document.xml"), parsed(revised, "word/document.xml")
+    if text(after, "ins", True) != text(before, "ins", False):
+        raise SpecError("verification failed: an XML parser reads another text after rejecting the new revisions")
+    for e in after.iter():
+        if e.tag in tracked:
+            inner = [d for d in e.iter() if d is not e and d.tag in tracked]
+            if (new(e) and inner) or any(new(d) for d in inner):
+                raise SpecError("verification failed: a new revision and an earlier one are nested")
+    order = {"commentRangeStart": {}, "commentRangeEnd": {}, "commentReference": {}}
+    for place, e in enumerate(after.iter()):
+        name = e.tag[len(q):] if e.tag.startswith(q) else ""
+        if name in order:
+            order[name].setdefault(e.get(q + "id"), []).append(place)
+    # What each comment covers, in the original text: new insertions do not count, new deletions do.
+    covered, open_ranges = {}, set()
+
+    def cover(e, inserted):
+        inserted = inserted or (new(e) and e.tag == q + "ins")
+        if e.tag == q + "commentRangeStart":
+            open_ranges.add(e.get(q + "id"))
+        elif e.tag == q + "commentRangeEnd":
+            open_ranges.discard(e.get(q + "id"))
+        elif e.tag in (q + "t", q + "delText") and not inserted:
+            for cid in open_ranges:
+                covered[cid] = covered.get(cid, "") + (e.text or "")
+        for child in e:
+            cover(child, inserted)
+    cover(after, False)
+    for cid, anchor in writer.anchors.items():
+        if covered.get(str(cid)) != anchor:
+            raise SpecError(f"verification failed: comment {cid} covers {covered.get(str(cid))!r}, not {anchor!r}")
+    listed = [e.get(q + "id") for e in parsed(comments, "word/comments.xml").iter(q + "comment")]
+    for cid, _ in writer.comments:
+        marks = [order[name].get(str(cid), []) for name in ("commentRangeStart", "commentRangeEnd", "commentReference")]
+        if any(len(m) != 1 for m in marks) or not marks[0] < marks[1] < marks[2] or listed.count(str(cid)) != 1:
+            raise SpecError(f"verification failed: comment {cid} is not marked exactly once")
 
 
 # ---------- package ----------
@@ -482,6 +584,17 @@ KEYS = {"spec": {"author", "initials", "date", "revisions", "comments"},
         "comment": {"paragraph", "find", "anchor", "text"}}
 
 
+DATE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)?")
+
+
+def utf8_only(data, name):
+    """The parts that get new text are written as UTF-8, so they must not say they are anything else."""
+    declared = re.match(rb"""\s*<\?xml[^>]*?\sencoding\s*=\s*["']([^"']+)""", data.removeprefix(b"\xef\xbb\xbf"))
+    if declared and declared.group(1).lower() not in (b"utf-8", b"utf8"):
+        raise SpecError(f"{name} is written in {declared.group(1).decode('ascii', 'replace')}, not UTF-8; "
+                        "save the document in Word first")
+
+
 def check_keys(spec):
     """A misspelled key would otherwise leave part of the spec out and still report ok."""
     entries = [("spec", spec)]
@@ -493,6 +606,8 @@ def check_keys(spec):
         unknown = sorted(set(entry) - KEYS[kind])
         if unknown:
             raise SpecError(f"unknown key {unknown[0]!r} in a {kind}; known keys: {', '.join(sorted(KEYS[kind]))}")
+    if spec.get("date") and not DATE.fullmatch(str(spec["date"])):
+        raise SpecError(f"date {spec['date']!r} is not like 2026-01-01T00:00:00Z")
     if len(entries) == 1:
         raise SpecError("the spec has no 'revisions' and no 'comments'; nothing to write")
 
@@ -500,14 +615,19 @@ def check_keys(spec):
 def build(spec, parts):
     check_keys(spec)
     for name, data in parts.items():
-        if name.endswith((".xml", ".rels")):
+        # customXml/ holds other programs' data, in any encoding; it is copied as it is.
+        if name.endswith((".xml", ".rels")) and not name.startswith("customXml/"):
             well_formed(data, name)
+    for name in ("word/document.xml", "word/comments.xml", "word/_rels/document.xml.rels", "[Content_Types].xml"):
+        if name in parts:
+            utf8_only(parts[name], name)
     xml = parts["word/document.xml"].decode("utf-8")
     existing = parts["word/comments.xml"].decode("utf-8") if "word/comments.xml" in parts else None
-    used = [int(i) for i in re.findall(r'w:id="(-?\d+)"', xml + (existing or ""))] or [0]
+    used = ids_in(parsed(parts["word/document.xml"], "word/document.xml"))
+    if existing is not None:
+        used |= ids_in(parsed(parts["word/comments.xml"], "word/comments.xml"))
     writer = Writer(spec.get("author", "Reviewer"), spec.get("date") or
-                    datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                    max(used) + 1000, max(used))
+                    datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), used)
     original, expected, by_para, commented = xml, {}, {}, []
     for rev in spec.get("revisions", []):
         if not rev.get("comment"):
@@ -543,8 +663,9 @@ def build(spec, parts):
             xml = replace(i, lambda p: comment_paragraph(p, c["text"], writer))
     well_formed(xml.encode("utf-8"), "word/document.xml")
     verify(original, xml, expected, commented, writer)
-    parts["word/document.xml"] = xml.encode("utf-8")
-    parts["word/comments.xml"] = comments_part(existing, writer, spec.get("initials", "")).encode("utf-8")
+    comments_xml = comments_part(existing, writer, spec.get("initials", "")).encode("utf-8")
+    check_with_parser(parts["word/document.xml"], xml.encode("utf-8"), comments_xml, writer)
+    parts["word/document.xml"], parts["word/comments.xml"] = xml.encode("utf-8"), comments_xml
     register_comments(parts)
     for name in ("word/comments.xml", "word/_rels/document.xml.rels", "[Content_Types].xml"):
         well_formed(parts[name], name)
