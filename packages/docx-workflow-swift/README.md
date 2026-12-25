@@ -100,6 +100,19 @@ No first-match-wins. The "replicable pipelines" use case demands deterministic r
 | `libxml2_valid: Bool` | Assert OOXML parts parse cleanly (Foundation `XMLParser` Phase 1) |
 | `byte_preserved_parts: [String]` | Assert post-c14n byte-equality for matched parts |
 
+## Schema check (`DocxSchema`)
+
+A second product, independent of the manifest library:
+
+```swift
+import DocxSchema
+
+let check = SchemaCheck(schemas: try SchemaSet(directory: schemas))
+let report = try check.check(output, original: baseline)
+```
+
+`schemas` is a directory with the Transitional schemas of ECMA-376 **5th edition, Part 4**, which this package does not ship. With `original`, only the parts that differ are checked and only violations the original does not have are reported. A part that follows the schema can still be one Word refuses to open.
+
 ## Status
 
 v0.1.0 — Layer 3 implementation per [openspec change `macdoc-docx-workflow-cli`](https://github.com/PsychQuant/macdoc/tree/main/openspec/changes/macdoc-docx-workflow-cli) (in-progress).

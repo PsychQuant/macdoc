@@ -1,10 +1,11 @@
 // MacDoc+Docx.swift — §7.3 of macdoc-docx-workflow-cli.
 //
-// Manifest-driven `.docx` edit workflows. Four inner subcommands:
+// Manifest-driven `.docx` edit workflows. Inner subcommands:
 //   - apply    — run executor + optional verify chain
 //   - plan     — resolve anchors and print planned Edit sequence (dry-run)
 //   - verify   — run verify chain only against two existing documents
 //   - diff     — print structural diff between two documents
+//   - validate — check against the WordprocessingML schema (MacDoc+Docx+Validate.swift)
 //
 // Business logic lives in `DocxWorkflowLib`; this file is argparse + I/O glue.
 
@@ -18,7 +19,7 @@ extension MacDoc {
         static var configuration = CommandConfiguration(
             commandName: "docx",
             abstract: "Manifest-driven .docx edit workflows.",
-            subcommands: [Apply.self, Plan.self, Verify.self, Diff.self]
+            subcommands: [Apply.self, Plan.self, Verify.self, Diff.self, Validate.self]
         )
     }
 }

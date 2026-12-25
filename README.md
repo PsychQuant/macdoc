@@ -333,6 +333,16 @@ macdoc pdf visual-diff --original blank.pdf --reproduced filled.pdf --overlay ov
 的原表會被拒絕；疊印層的繪圖超出頁緣時也拒絕（離頁緣一頁內逐像素檢查，更遠的從內容串流找），因為被裁掉的部分任何算繪都看不到，帶註解的疊印層同樣拒絕。疊印層有寫在節點外的文字時拒絕（那些字不會印出來；多打的 `;` 也算），疊印層的字型缺字時也拒絕（xelatex 會把那些字略過，要改用有那些字的字型）。寫出的檔案在 stderr 報「已寫入」，
 錯誤訊息為繁體中文。.tex 視為可信任的輸入：TeX 能讀使用者能讀的任何檔案，只填自己寫或看過的疊印層。
 
+### Word 檔的 schema 檢查（`docx validate`）
+
+```bash
+macdoc docx validate out.docx --original in.docx --schemas ~/ecma376/xsd
+```
+
+依 WordprocessingML 的 schema 檢查元素順序、必要屬性與屬性值，回報 part、位置與原因；有問題時以非 0 結束。給 `--original` 時只檢查和原檔不同的 part，原檔本來就有的問題不報。主文件無法檢查（例如 Strict 格式），或原檔可以檢查的 part 變成無法檢查時，也以非 0 結束。Word 自己的延伸內容（`w14` 等）與 `mc:Ignorable` 標示的內容不檢查。符合 schema 不代表 Word 一定打得開。
+
+schema 檔不隨 macdoc 提供：從 [ECMA-376 頁面](https://ecma-international.org/publications-and-standards/standards/ecma-376/)下載**第 5 版的 Part 4**，解開裡面的 `OfficeOpenXML-XMLSchema-Transitional.zip`。沒給 `--schemas` 時讀 `~/.config/macdoc/schemas/docx`。第 1 版的 schema 會把新版 Word 正常寫出的內容判成錯誤，所以拒絕使用。
+
 ### AI 設定（`config`）
 
 ```bash

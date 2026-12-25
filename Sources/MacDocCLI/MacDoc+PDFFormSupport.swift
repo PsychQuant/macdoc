@@ -211,7 +211,8 @@ enum FormCommandSupport {
         case .overlayTextOffPage(let count):
             return "疊印層有 \(count) 處繪圖落在頁外超過 0.9 頁的地方，任何算繪都看不到；請檢查欄位座標"
         case .overlayUnverifiable(let parts):
-            return "疊印層有 \(parts) 處無法定位，無法確認是否畫到頁外（字型沒有字寬資料、讀不完的表單物件、"
+            return "疊印層有 \(parts) 處無法定位，無法確認是否畫到頁外（Type3 字型或字型沒有字寬資料、"
+                + "漸層沒有邊界框、讀不完的表單物件、"
                 + "找不到的資源名稱、讀不到的運算元，或無法解析的內容）；請簡化疊印層"
         case .unstampable(let refusal):
             return "無法把 PDF 的物件複製到成品（\(reason(for: refusal))），這份表單無法照原樣蓋印"

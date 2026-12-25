@@ -94,6 +94,7 @@ let package = Package(
                 .product(name: "BibAPAToMD", package: "BibAPAToMD"),
                 .product(name: "TeXToDOCX", package: "TeXToDOCX"),
                 .product(name: "DocxWorkflowLib", package: "DocxWorkflowLib"),
+                .product(name: "DocxSchema", package: "DocxWorkflowLib"),
                 .product(name: "NoteToHTML", package: "note-to-html-swift"),
                 .product(name: "NoteToPDF", package: "note-to-pdf-swift"),
                 .product(name: "OCRCore", package: "ocr-swift"),
@@ -113,6 +114,7 @@ let package = Package(
                 // (WordReverseCoverageTests → emptyAuthoringDocument).
                 .product(name: "OOXMLSwift", package: "ooxml-swift"),
                 .product(name: "TokenCounter", package: "TokenCounter"),
+                .product(name: "ZIPFoundation", package: "ZIPFoundation"),
             ],
             exclude: ["README.md"]
         ),

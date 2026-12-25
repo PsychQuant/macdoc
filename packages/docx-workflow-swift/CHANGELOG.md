@@ -6,6 +6,7 @@ All notable changes to `docx-workflow-swift` are recorded here.
 
 ### Added
 
+- **`DocxSchema`：依 WordprocessingML 的 schema 檢查 .docx**（macdoc#354）。新的 library product，不依賴 `DocxWorkflowLib`。`SchemaSet(directory:)` 讀 ECMA-376 第 5 版 Part 4（Transitional）的 `.xsd`（不隨套件提供），`SchemaCheck.check(_:original:)` 回報 part、位置、種類與 libxml2 的訊息。給原檔時只檢查有改動的 part，並且只報原檔沒有的問題；比對用元素與問題種類，不用行號或位置。libxml2 在同一層遇到第一個放錯的元素就不再往下檢查，所以逐輪取出放錯的元素再檢查，原有的錯誤不會遮住後面新增的；放錯的元素裡面仍然檢查不到，有改動時列在 `incompleteParts`。
 - **`insert_paragraph` 可沿用錨點的格式**（macdoc#251）：step 加 `"inherit_anchor_format": true`，新段落取錨點的段落與文字格式，規則與 `macdoc word form apply --insert-after`（macdoc#249）相同：錨點自己的 `w:pPr` 去掉清單編號、段前分頁、分節符與修訂紀錄，第一個有文字的 run 的 `w:rPr` 去掉修訂紀錄；插在錨點之後時，錨點的分節符移到新段落，插在之前則不移動。`EditPlanner` 把旗標傳給 ooxml-swift 3.20.0 的 `OOXMLEdit.insertParagraph`／`insertParagraphBefore(…, inheritAnchorFormat:)`，複製在 reducer 套用時做，只改 `word/document.xml`。沒寫這個欄位或寫 `null` 時解出 `nil`、輸出不變，編碼時也不寫回，既有 manifest 的 round-trip 不變；其他不是 JSON boolean 的值解碼失敗。插入經 op-log 寫進樹、由 overlay writer 寫出，不經 typed 重序列化（ooxml-swift#133 不影響這條路徑）。
 - **直接依賴 ooxml-swift `from: "3.20.0"`**：上面的參數 3.20.0 才有，word-builder-swift 只要求 `from: "3.7.0"`，只靠它的話，單獨 build 本套件可能解析到沒有這個參數的版本。
 

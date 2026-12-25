@@ -959,7 +959,7 @@ commands:
         - "General-purpose OCR belongs to bestOCR; page-level OCR inside the PDF → LaTeX pipeline is `macdoc pdf ocr`."
   - path: "macdoc docx"
     abstract: "Manifest-driven .docx edit workflows."
-    subcommands: [apply, plan, verify, diff]
+    subcommands: [apply, plan, verify, diff, validate]
   - path: "macdoc docx apply"
     abstract: "Apply a manifest to a baseline .docx and write the result through the certified transaction."
     arguments:
@@ -1014,6 +1014,22 @@ commands:
       - name: b
         required: true
         help: "Second .docx path."
+  - path: "macdoc docx validate"
+    abstract: "依 WordprocessingML 的 schema 檢查 .docx"
+    discussion: "檢查元素順序、必要屬性與屬性值。給 --original 時只檢查和原檔不同的 part，原檔本來就有的問題不報。\n符合 schema 不代表 Word 一定打得開。\n\nschema 檔不隨 macdoc 提供：從 https://ecma-international.org/publications-and-standards/standards/ecma-376/ 下載第 5 版的 Part 4，解開裡面的 OfficeOpenXML-XMLSchema-Transitional.zip，再用 --schemas 指定那個目錄。"
+    arguments:
+      - name: input
+        required: true
+        help: "要檢查的 .docx"
+    options:
+      - names: ["--schemas"]
+        value_name: schemas
+        required: false
+        help: "放 ECMA-376 第 5 版 Part 4（Transitional）.xsd 檔的目錄（預設：~/.config/macdoc/schemas/docx）"
+      - names: ["--original"]
+        value_name: original
+        required: false
+        help: "改動前的 .docx；只報它沒有的問題"
   - path: "macdoc word"
     abstract: "Word 文件工具（.mdocx 腳本轉換）"
     subcommands: [reverse, render, form]
