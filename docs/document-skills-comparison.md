@@ -20,7 +20,7 @@
 
 | # | 項目 | upstream 的位置 | macdoc 現況 | 判斷 | 去處 |
 |---|---|---|---|---|---|
-| 1 | OOXML 結構驗證器，可用原檔當基準 | `scripts/office/validate.py`、`validators/`、`schemas/` | Layer 1 關卡檢查封裝與位元組保留，沒有 XSD 與 id 檢查；pptx 沒有任何驗證 | 可以補 | #278、#290；docx 另開 issue |
+| 1 | OOXML 結構驗證器，可用原檔當基準 | `scripts/office/validate.py`、`validators/`、`schemas/` | Layer 1 關卡檢查封裝與位元組保留，沒有 XSD 與 id 檢查；pptx 沒有任何驗證 | 可以補 | #278、#290；docx 見 §10 |
 | 2 | docx 的專屬檢查（`xml:space`、`paraId` 上限、樣式 id 重複、註解標記、修訂標記） | `validators/docx.py`、`validators/redlining.py` | 各自散在規格與 issue 裡 | 部分已有，三點可以補 | #336 的 C6、#337、#262 |
 | 3 | pptx 產生時會讓檔案損毀的寫法 | `pptx/SKILL.md`〈Creating with pptxgenjs — gotchas〉 | macdoc 不用 pptxgenjs；格式層的幾條還沒寫成規格 | 格式層的可以補，函式庫層的不適用 | #291、#290 |
 | 4 | 結構化簡報（theme、layout、placeholder、section） | `pptx/SKILL.md`〈Structured decks〉、`scripts/apply_theme.js` | che-pptx-mcp 能讀 theme、master、layout，不能寫 theme | 可以補（設計輸入） | #290、#90 |
@@ -28,7 +28,7 @@
 | 6 | docx 的修訂、註解、run 合併 | `docx/SKILL.md`、`scripts/accept_changes.py`、`comment.py`、`merge_runs.py` | che-word-mcp 有修訂與註解工具；run 不合併 | 兩點可以補，run 合併不適用 | #239、#262 |
 | 7 | 輸出的驗收方式 | 各 `SKILL.md` 的 Verify／QA 段 | 真實 Word 的算繪探針、PDF 逐像素比對 | 不採用；一個小檢查可以補 | #266 |
 | 8 | xlsx 的公式重算與 openpyxl 陷阱 | `xlsx/SKILL.md`、`scripts/recalc.py` | 沒有 Excel 的產品實作（#135、#244 仍是設計） | 設計輸入 | #135、#244 |
-| 9 | PDF 表單：可填欄位與不可填欄位兩條路 | `pdf/FORMS.md`、`pdf/scripts/` | `pdf form-fill` 只做疊印，拒絕帶表單欄位的原表 | 可填欄位是缺口 | 另開 issue |
+| 9 | PDF 表單：可填欄位與不可填欄位兩條路 | `pdf/FORMS.md`、`pdf/scripts/` | `pdf form-fill` 只做疊印，拒絕帶表單欄位的原表 | 可填欄位是缺口 | 見 §10 |
 
 ## 2. 結構驗證器
 
@@ -71,7 +71,7 @@ upstream 自己寫明「通過不代表檔案有效」：有些 PowerPoint 會�
 
 | upstream 的檢查 | 內容 | macdoc 的對應 | 建議 |
 |---|---|---|---|
-| `validate_whitespace_preservation` | `w:t` 有頭尾空白而沒有 `xml:space="preserve"` | DSL 輸出缺這個屬性、字會黏在一起，是 PsychQuant/ooxml-swift#259（#336 的 C6） | 修好之後把這條寫成寫出端的不變量並加測試；讀回時照 Word 的規則去掉頭尾空白（#337 的驗證步驟已這樣寫） |
+| `validate_whitespace_preservation` | `w:t` 有頭尾空白而沒有 `xml:space="preserve"` | DSL 輸出缺這個屬性、字會黏在一起，是 PsychQuant/ooxml-swift#259（#336 的 C6） | DSL 這一層在 PsychQuant/ooxml-swift 的 PR #263 處理；還原既有檔案的路徑要維持原檔寫法，不能自動補；讀回時照 Word 的規則去掉頭尾空白（#337 的驗證步驟已這樣寫） |
 | `validate_id_constraints` | `w14:paraId` 必須小於 `0x80000000`；`durableId` 也有上限 | `ooxml-script-transcode` 規格已要求**自動產生**的 paraId 落在 `0x00000000` 與 `0x80000000` 之間（不含兩端） | **手寫的 paraId 工具不檢查**：`mdocx-author` skill（PR #341）已寫明範圍 `00000001` 到 `7FFFFFFF`；`word render` 遇到超出範圍的手寫 paraId 應該拒絕或警告（#337、#327） |
 | `validate_style_ids` | `styles.xml` 裡同一個 style id 定義兩次時，Word 只用最後一個，不會警告 | 沒有對應的檢查 | 手寫腳本定義樣式（#324、#338 的範圍）時會遇到，列入那兩張的測試 |
 | `validate_comment_markers` | `commentRangeStart`／`End`／`commentReference` 與 `comments.xml` 的條目互相對得上 | `word form apply` 刪除時會留下沒有引用的註解條目，或只剩引用（#262） | #262 決定做法時，「對得上」的定義可以直接用這一條 |
@@ -181,7 +181,7 @@ raw channel 的重播）有沒有可能寫出資料夾條目，**沒有核對**�
 並在填之前驗證每個欄位框的位置、畫一張驗證圖。macdoc 的 `pdf form-fill` 只有後一條路（做得更嚴：原表逐字
 複製、五項逐像素檢查），而且**拒絕帶表單欄位的原表**。所以「原表本身是可填 PDF」目前沒有路可走。PDFKit 能讀寫
 表單欄位的值，符合原生優先原則；要不要做、驗證怎麼定（填欄位值之後頁面外觀由閱讀程式產生，逐像素比對的前提
-不同），值得另開一張 issue 討論。
+不同），另開了一張 issue 討論（§10）。
 
 ## 9. 沒有讀、沒有驗證的部分
 
@@ -190,17 +190,21 @@ raw channel 的重播）有沒有可能寫出資料夾條目，**沒有核對**�
 - 沒有讀 XSD 檔與 `pdf/REFERENCE.md`；`pdf/FORMS.md` 只讀了大綱與開頭。
 - 「libxml2 能做 XML Schema 驗證」與「PDFKit 能讀寫表單欄位的值」來自對系統函式庫的一般認識，沒有寫程式試過。
 
-## 10. 建議的後續（都還沒有做）
+## 10. 後續去處
 
-| 動作 | 對象 |
-|---|---|
-| `mdocx-author` skill 寫明手寫 `paraId` 的範圍（PR #341 已寫） | #337 |
-| `xml:space="preserve"` 寫成寫出端的不變量並加測試 | PsychQuant/ooxml-swift#259（#336 的 C6） |
-| 註解的四個檔案一起處理；「對得上」的定義 | #262 |
-| 段落標記刪除時把段落併起來，並當成 `--revisions final` 的測試 | #239 |
-| §4 的格式層限制寫進版面陷阱與規格 | #291、#290 |
-| `duplicate_slide`、`delete_slide` 的封裝登記與清理對照 §5 核對 | #278、#90 |
-| 以原檔為基準的 XSD 驗證：先做可行性試驗 | #278、#290；docx 另開 issue |
-| zip 資料夾條目的處理 | #266 |
-| 重算在副本上做、區分「有錯誤」與「算不出來」 | #135、#244 |
-| 可填欄位的 PDF 表單 | 另開 issue |
+每一項都已記到對應的 issue，或另開了 issue。寫進去的是 upstream 的說法與要決定的事，除了第一列已完成、第二列有未合併的 PR（PsychQuant/ooxml-swift 的 #263），
+其餘在寫這份紀錄時（2026-12-25）都還沒有實作。
+
+| 動作 | 對象 | 紀錄 |
+|---|---|---|
+| `mdocx-author` skill 寫明手寫 `paraId` 的範圍 | #337 | 已完成，見 PR #341 |
+| DSL 寫出的文字頭尾有空白時帶 `xml:space="preserve"`，並加測試（還原既有檔案的路徑維持原檔寫法） | PsychQuant/ooxml-swift#259（#336 的 C6） | LINK-comment-ooxml-swift-259 |
+| 註解的四個檔案一起處理；「對得上」的定義 | #262 | LINK-comment-macdoc-262 |
+| 段落標記刪除時把段落併起來，並當成 `--revisions final` 的測試 | #239 | LINK-comment-macdoc-239 |
+| §4 的格式層限制寫進版面陷阱與規格 | #291、#290 | LINK-comment-macdoc-291、LINK-comment-macdoc-290 |
+| `duplicate_slide`、`delete_slide` 的封裝登記與清理對照 §5 核對 | #278、#90 | LINK-comment-macdoc-278、LINK-comment-macdoc-90 |
+| 以原檔為基準的 XSD 驗證（pptx） | #278、#290 | LINK-comment-macdoc-278、LINK-comment-macdoc-290 |
+| 以原檔為基準的 XSD 驗證（docx）：先做可行性試驗 | 新 issue | LINK-issue-xsd-validation |
+| zip 資料夾條目的處理 | #266 | LINK-comment-macdoc-266 |
+| 重算在副本上做、區分「有錯誤」與「算不出來」；公式與值分開讀 | #135、#244 | LINK-comment-macdoc-135、LINK-comment-macdoc-244 |
+| 可填欄位的 PDF 表單 | 新 issue | LINK-issue-pdf-form-fields |
