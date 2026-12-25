@@ -141,6 +141,7 @@ swift run macdoc convert --to docx file.md           # Markdown → Word
 swift run macdoc convert --to pdf file.md            # Markdown → PDF（內建分頁排版，A4；不需要外部工具）
 swift run macdoc convert --to md file.html           # HTML → Markdown
 swift run macdoc convert --to md file.html --html-extensions  # HTML → Markdown（保留 <u>/<sup>/<sub>/<mark> 為 raw HTML）
+swift run macdoc convert --to md file.html --article  # HTML 文章 → Markdown（只輸出正文，公式轉成 TeX，#346）
 swift run macdoc convert --to docx file.html         # HTML → Word
 swift run macdoc convert --to pdf file.html          # HTML → PDF（需要 playwright CLI）
 swift run macdoc convert --to html file.srt [--full] [--css dark|light]  # SRT → HTML（支援 speaker 偵測；沒帶 --css 時預設 dark，#216）

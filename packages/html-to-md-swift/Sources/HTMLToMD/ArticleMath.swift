@@ -83,12 +83,18 @@ final class ArticleMath {
     }
 
     /// MathJax 2 排好的公式。`script` 在場的畫面已經移除，剩下的沒有別的來源；class 可能被頁面
-    /// 拿去標一般的段落，所以還要有 MathJax 自己產生的 id 或內容。
+    /// 拿去標一般的段落，所以還要有 MathJax 自己產生的 id，或那種輸出格式自己的內容。
     private static func isMathJax2Copy(_ element: Element) throws -> Bool {
-        guard ["MathJax", "MathJax_CHTML", "MathJax_SVG", "MathJax_PHTML", "MathJax_MathML"].contains(where: element.hasClass) else {
-            return false
+        let marks = [
+            "MathJax": ["nobr"], "MathJax_SVG": ["svg"], "MathJax_CHTML": ["mjx-chtml", "mjx-math"],
+            "MathJax_PHTML": [], "MathJax_MathML": [],
+        ].filter { element.hasClass($0.key) }
+        guard !marks.isEmpty else { return false }
+        if element.id().hasSuffix("-Frame") { return true }
+        // 只看外框與第一層：裡面更深處的 svg 可能是段落裡的圖。
+        return ([element] + element.children().array()).contains { part in
+            marks.values.joined().contains { part.tagName().lowercased() == $0 || part.hasClass($0) }
         }
-        return try element.id().hasSuffix("-Frame") || !element.select("nobr, svg, .mjx-chtml, .mjx-math").isEmpty()
     }
 
     /// 頁面只剩畫面用的公式：MathJax 3、4 的 `mjx-container`、KaTeX 的 `.katex`、

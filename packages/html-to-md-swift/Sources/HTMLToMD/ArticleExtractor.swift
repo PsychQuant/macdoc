@@ -134,24 +134,37 @@ enum ArticleExtractor {
     private static func removeFallbackImages(in document: Document) throws {
         let images = try document.select("img[alt]").array()
         guard !images.isEmpty else { return }
-        var formulas: [String: [Element]] = [:]
+        var formulas: [String: Set<ObjectIdentifier>] = [:]
         for math in try document.getAllElements().array() where MathMLConverter.isMath(math) {
             for text in try MathMLConverter.sourceTexts(of: math) {
-                formulas[collapse(text), default: []].append(math)
+                formulas[collapse(text), default: []].insert(ObjectIdentifier(math))
             }
         }
         for image in images {
             guard let parent = image.parent(),
                   let twins = formulas[collapse(try image.attr("alt"))] else { continue }
             if parent.tagName().lowercased() != "figure",
-               try twins.contains(where: { try isOnlyContent($0, and: image, of: parent) }) { try image.remove() }
+               holdsOnly(image, andOneOf: twins, in: parent) { try image.remove() }
         }
     }
 
-    private static func isOnlyContent(_ math: Element, and image: Element, of parent: Element) throws -> Bool {
-        guard math.parents().array().contains(where: { $0 === parent }) else { return false }
-        return try collapse(parent.text()) == collapse(math.text())
-            && parent.select("img").array().allSatisfy { $0 === image }
+    /// 遇到第一段別的文字或別的圖片就停，不必為每張圖片取出外層的全部文字。
+    private static func holdsOnly(_ image: Element, andOneOf formulas: Set<ObjectIdentifier>, in parent: Element) -> Bool {
+        var foundFormula = false
+        var pending = parent.getChildNodes()
+        while let node = pending.popLast() {
+            if let text = node as? TextNode {
+                guard text.getWholeText().allSatisfy(\.isWhitespace) else { return false }
+            } else if let element = node as? Element, element !== image {
+                if !foundFormula, formulas.contains(ObjectIdentifier(element)) {
+                    foundFormula = true
+                } else {
+                    guard element.tagName().lowercased() != "img" else { return false }
+                    pending += element.getChildNodes()
+                }
+            }
+        }
+        return foundFormula
     }
 
     private static func collapse(_ text: String) -> String {

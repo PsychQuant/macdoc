@@ -170,6 +170,9 @@ final class HTMLArticleTests: XCTestCase {
         )
         // 替代文字剛好和公式一樣的圖片不是備用圖。
         let a = "<math alttext=\"A\"><mi>A</mi></math>"
+        // 公式出現兩次時，圖片不是其中一個的備份。
+        XCTAssertTrue(try markdown("<p>\(a) \(a)<img src=\"f.png\" alt=\"A\"></p>").contains("![A](f.png)"))
+        XCTAssertTrue(try markdown("<p>\(a)<img src=\"f.png\" alt=\"A\"><img src=\"g.png\" alt=\"B\"></p>").contains("![A](f.png)"))
         XCTAssertTrue(try markdown("<div><p>Panel \(a) shows</p><img src=\"f.png\" alt=\"A\"></div>").contains("![A](f.png)"))
         XCTAssertTrue(try markdown("<figure><img src=\"f.png\" alt=\"A\"><figcaption>\(a)</figcaption></figure>").contains("![A](f.png)"))
     }
@@ -215,6 +218,8 @@ final class HTMLArticleTests: XCTestCase {
             XCTAssertEqual(result.unconvertedMath.map(\.reason), ["頁面只有公式的畫面，沒有原始碼"], rendering)
         }
         XCTAssertEqual(try markdown("<div class=\"MathJax\"><p>Let \\(a\\) be.</p></div>"), "Let $a$ be.")
+        // 一般段落裡有 svg 圖時也不是一個公式。
+        XCTAssertEqual(try markdown("<div class=\"MathJax\"><svg></svg><p>Let \\(a\\) be.</p></div>"), "Let $a$ be.")
     }
 
     func testFormulasInsideCodeAreKeptAndReported() throws {

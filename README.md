@@ -219,6 +219,7 @@ Markdown → Word 的數學模式預設為 `literal`，因此未指定 `--math o
 | `--stdout` | 輸出到 stdout |
 | `--frontmatter` | 含 YAML frontmatter（Word → MD） |
 | `--html-extensions` | 保留 `<u>/<sup>/<sub>/<mark>`（→ MD） |
+| `--article` | HTML → MD 只輸出文章正文，公式轉成 `$…$`／`$$…$$`；轉不了的公式保留原始內容並列在 stderr |
 | `--math literal\|omath` | Markdown → DOCX 數學模式（預設 `literal`；`omath` 為原生 Word 數學） |
 | `--full` | 輸出完整 HTML 文件 |
 | `--css dark\|light` | SRT 主題 |
