@@ -261,7 +261,7 @@ public func decodeLaTeX(_ text: String) -> String {
 /// (macdoc#362 for math).
 func decodeLaTeX(_ text: String, literal: LiteralBraces, protectUnknown: Bool) -> String {
     guard text.contains("\\") || text.contains("``") || text.contains("''")
-        || (protectUnknown && text.contains("$")) else { return text }
+        || text.contains("$") else { return text }
     let chars = Array(text)
     var out = ""
     var i = 0
