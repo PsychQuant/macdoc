@@ -88,12 +88,13 @@ extension MacDoc.Word.Form {
                 // from a damaged or crafted file; printing it could inject
                 // terminal sequences or fake columns, so such rows are counted.
                 var skipped = 0
+                // Tables with a paragraph whose cell has no readable position.
                 var unreadableTables: Set<Int> = []
-                // Unreadable tables that got at least one stdout line with tN:?;
+                // Those of them that got at least one stdout line with tN:?;
                 // only those can be pointed to in the note (macdoc#283).
                 var printedUnreadableTables: Set<Int> = []
                 for paragraph in paragraphs {
-                    // Whether a table's grid can be read does not depend on its
+                    // Whether a cell's position can be read does not depend on
                     // paragraph ids, and the table number is an integer, so it is
                     // recorded before the id check: a table whose ids are all
                     // skipped is still named in the note (#277).
@@ -108,13 +109,17 @@ extension MacDoc.Word.Form {
                     if case .unreadableTable(let table)? = paragraph.cell { printedUnreadableTables.insert(table) }
                 }
                 for table in unreadableTables.sorted() {
-                    // When every paragraph of the table that carries a w14:paraId was
-                    // skipped, stdout has no tN:? line and no id can be given to
-                    // apply --table-defaults, so the note says so instead.
+                    // The table can also have cells whose position was read and
+                    // printed (a w:tc outside the grid of a readable table), so
+                    // both forms speak only of the paragraphs at tN:?, not of the
+                    // whole table (macdoc#298). Without a tN:? line on stdout every
+                    // one of those that carries a w14:paraId was skipped for its id.
+                    // apply explains only a grid it cannot read; in a readable
+                    // table it processes the cells on the grid instead.
                     let rest = printedUnreadableTables.contains(table)
-                        ? "，座標印 t\(table):?；apply --table-defaults 會說明原因"
-                        : "；這張表格帶 w14:paraId 的段落全部被略過，沒有 paraId 可以交給 apply --table-defaults"
-                    FileHandle.standardError.write(Data("note: 第 \(table) 張表格的欄列位置無法判讀\(rest)\n".utf8))
+                        ? "，座標印 t\(table):?；如果是格線讀不出，apply --table-defaults 會說明原因"
+                        : "；其中帶 w14:paraId 的段落都因 paraId 不合格而略過，沒有印在輸出裡"
+                    FileHandle.standardError.write(Data("note: 第 \(table) 張表格有段落的欄列位置無法判讀\(rest)\n".utf8))
                 }
                 if skipped > 0 {
                     FileHandle.standardError.write(Data(
