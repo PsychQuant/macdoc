@@ -1,0 +1,55 @@
+## Purpose
+
+Convert the article of an HTML page, without the site around it, to Markdown whose formulas are readable TeX, and say what could not be converted.
+
+## ADDED Requirements
+
+### Requirement: Only the article is converted
+
+Article conversion SHALL output the contents of one element: from the first of `article`, `main` and `[role=main]` that has an element with text, the element with the most text. Before choosing, it SHALL remove `nav`, `footer` and `aside` elements and elements with the role `navigation`, `contentinfo` or `complementary`, except an `aside` or `footer` whose role begins with `doc-` and a `footer` inside a `blockquote`. When no such element has text, it SHALL fail and SHALL NOT output the page.
+
+#### Scenario: Site furniture is left out
+
+- **WHEN** a page with a site header, a menu, an `article` and a site footer is converted
+- **THEN** the output holds the article's headings and paragraphs and none of the other text
+
+#### Scenario: No article
+
+- **WHEN** `macdoc convert --to md --article page.html --output out.md` runs on a page without `article`, `main` or `[role=main]`
+- **THEN** the exit code is not 0, stderr says in Traditional Chinese that no article was found, and out.md does not exist
+
+### Requirement: Math becomes TeX
+
+Article conversion SHALL write each formula as `$…$`, or as `$$…$$` when the page marks it as display math. The source SHALL be, in this order, a TeX annotation, a `math/tex` script or `\(…\)` / `\[…\]` text, and otherwise the MathML elements `mi mn mo mtext mspace mrow mpadded mstyle semantics mfrac msqrt mroot msup msub msubsup munder mover munderover mfenced mtable mtr mtd`. Page-supplied TeX with unbalanced braces or a bare `$` SHALL NOT be used. A rendered copy that KaTeX or MathJax 2 placed next to a formula's source SHALL NOT be output.
+
+#### Scenario: MathML
+
+- **WHEN** an article contains the MathML of a over b
+- **THEN** the output contains the TeX for it
+
+##### Example: conversions
+
+| Source | Output |
+| --- | --- |
+| `<math><mfrac><mi>a</mi><mi>b</mi></mfrac></math>` | `$\frac{a}{b}$` |
+| `<math display="block"><msup><mi>x</mi><mn>2</mn></msup></math>` | `$$x^{2}$$` |
+| `<script type="math/tex">x_1</script>` | `$x_1$` |
+| `<math>` with the annotation `\hat{x}` | `$\hat{x}$` |
+
+### Requirement: Unconverted math is kept and reported
+
+A formula with an element, attribute or character outside the supported list SHALL stay in the output as its source, and SHALL be reported with its number among the article's formulas, the nearest preceding heading and the reason. The CLI SHALL write one stderr line per such formula and still exit with 0.
+
+#### Scenario: Unsupported element
+
+- **WHEN** the second formula of an article, under the heading Methods, contains `menclose`
+- **THEN** the output holds that formula's MathML, and stderr has one line naming formula 2, Methods and `menclose`
+
+### Requirement: Existing output is unchanged
+
+Without `--article`, `macdoc convert --to md` on an HTML file SHALL output the same bytes as before this change. `--article` SHALL be refused on every other route.
+
+#### Scenario: Another route
+
+- **WHEN** `macdoc convert --to md --article file.docx` runs
+- **THEN** the exit code is not 0 and stderr names `--article`

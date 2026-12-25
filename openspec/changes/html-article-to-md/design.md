@@ -1,0 +1,42 @@
+## Context
+
+`HTMLConverter` walks the whole `body` and has no case for `math`. Pages also carry math in several forms at once: MathML, a TeX annotation inside it, a `math/tex` script, `\(…\)` in the text, and a rendered HTML copy that KaTeX and MathJax 2 put next to the source.
+
+## Goals / Non-Goals
+
+**Goals:** output that can be read and searched as the article's text; an error or a report wherever something was not converted.
+
+**Non-Goals:** see the proposal.
+
+## Decisions
+
+### The article is found by generic rules, and not finding it is an error
+
+`article`, then `main`, then `[role=main]`; the first kind with any text decides, and within it the element with the most text wins (the outer one on a tie). `nav`, `footer`, `aside` and the roles `navigation`, `contentinfo`, `complementary` are removed first, so a menu inside `main` does not count as text. Two things that look like page furniture are content and stay: `aside` or `footer` with a `doc-*` role (notes), and a `footer` inside a `blockquote` (its source). Falling back to the whole page was rejected because the caller could not tell the two outcomes apart.
+
+Known limit: when `main` holds the real text and an `article` is only a teaser card, the card is chosen. Telling them apart needs a size threshold or a publisher rule, and both were left out.
+
+### Math is converted in article mode only
+
+#346 asks for unchanged output without the flag, so the formula code is reached only through `convertArticle`.
+
+### Page-supplied TeX first, then a closed element list
+
+A TeX annotation is what the author's toolchain wrote, so it wins over a reconstruction from MathML. It is used only if it survives inside `$…$`: braces balance and no bare `$` is left. Otherwise the MathML is converted. An element, attribute or private-use character outside the list fails the whole formula rather than producing part of it. The formula's source then stays in the Markdown and is reported with its number, the nearest heading and the reason. Byte or line positions are not reported because the HTML parser does not keep them.
+
+### Formulas are single-line
+
+Display math is written as `$$…$$` on one line, so it also works inside list items and table cells. In table cells `|` becomes `\vert`, since a bare one would end the cell.
+
+### Superscripts and subscripts are always kept
+
+Article mode writes `<sup>` and `<sub>` as raw HTML even without `--html-extensions`, because dropping them changes numbers. `<u>` and `<mark>` still need the flag.
+
+### The converter is its own module
+
+`MathMLToTeX` depends only on SwiftSoup, so it can move to its own package if a second consumer appears.
+
+## Risks / Trade-offs
+
+- [Symbols outside the table stay as Unicode characters] → MathJax and KaTeX accept them; pdfLaTeX may not.
+- [`\(` in ordinary text could be read as math] → only with a matching `\)` in the same text node, and never inside `code` or `pre`.
