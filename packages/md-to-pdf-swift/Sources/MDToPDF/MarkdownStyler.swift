@@ -31,6 +31,10 @@ public struct MarkdownStyler {
     public var maximumImagePixels = 134_217_728
     /// Which local images the document may show. A file outside the scope is not opened.
     public var imageScope = ImageScope.anywhere
+    /// The most pixels per inch an image keeps at the size it is shown; one with more is
+    /// scaled down to it, and stored as a JPEG when it has no transparency. Nil keeps the
+    /// pixels of every file. A number below 1 counts as 1.
+    public var maximumImagePPI: Int?
 
     public init(theme: Theme = .default, pageSetup: PageSetup = .a4) {
         self.theme = theme
@@ -49,6 +53,7 @@ public struct MarkdownStyler {
             baseDirectory: baseDirectory,
             maximumImagePixels: maximumImagePixels,
             imageScope: imageScope,
+            maximumImagePPI: maximumImagePPI,
             source: SourceLines(markdown)
         )
         builder.visit(document)
@@ -147,6 +152,7 @@ private struct StyledTextBuilder: MarkupWalker {
     let baseDirectory: URL?
     let maximumImagePixels: Int
     let imageScope: ImageScope
+    let maximumImagePPI: Int?
     let source: SourceLines
 
     private(set) var output = NSMutableAttributedString()
@@ -155,6 +161,15 @@ private struct StyledTextBuilder: MarkupWalker {
     /// The images of this document by file, so that a file is read and decoded once
     /// however often it is referred to.
     private var loadedImages: [URL: Result<ImageLoader.LoadedImage, ImageLoader.LoadFailure>] = [:]
+
+    /// The images scaled down for `maximumImagePPI`, by file and number of pixels.
+    private var scaledImages: [ScaledImageKey: CGImage] = [:]
+
+    private struct ScaledImageKey: Hashable {
+        let file: URL
+        let width: Int
+        let height: Int
+    }
 
     /// Attributes of the text being emitted.
     private var attributes: Attributes
@@ -192,13 +207,14 @@ private struct StyledTextBuilder: MarkupWalker {
 
     init(
         theme: Theme, contentSize: CGSize, baseDirectory: URL?, maximumImagePixels: Int, imageScope: ImageScope,
-        source: SourceLines
+        maximumImagePPI: Int?, source: SourceLines
     ) {
         self.theme = theme
         self.contentSize = contentSize
         self.baseDirectory = baseDirectory
         self.maximumImagePixels = maximumImagePixels
         self.imageScope = imageScope
+        self.maximumImagePPI = maximumImagePPI
         self.source = source
         blockFont = theme.bodyFont()
         attributes = [.font: blockFont, .foregroundColor: Self.textColor]
@@ -697,7 +713,7 @@ private struct StyledTextBuilder: MarkupWalker {
             // is released, what it hands back is a copy resampled for the main display of
             // the machine (twice the point size, 16 bits per channel, on the machine this
             // was measured on), and that copy would be what the PDF stores.
-            let representation = NSBitmapImageRep(cgImage: loaded.image)
+            let representation = NSBitmapImageRep(cgImage: pixels(of: loaded, from: fileURL, shownAt: size))
             representation.size = size
             let picture = NSImage(size: size)
             picture.addRepresentation(representation)
@@ -714,6 +730,25 @@ private struct StyledTextBuilder: MarkupWalker {
             }
             output.append(piece)
         }
+    }
+
+    /// The pixels to store for an image shown at a size: those of the file, or fewer when
+    /// there is a limit and the image has more per inch.
+    private mutating func pixels(of loaded: ImageLoader.LoadedImage, from file: URL, shownAt size: CGSize) -> CGImage {
+        guard let maximumImagePPI else { return loaded.image }
+        // The file stores the image before it is turned.
+        let stored = loaded.orientation.swapsSides ? CGSize(width: size.height, height: size.width) : size
+        func limited(_ pixels: Int, _ points: CGFloat) -> Int {
+            min(pixels, max(1, Int((points / 72 * CGFloat(max(maximumImagePPI, 1))).rounded())))
+        }
+        let key = ScaledImageKey(
+            file: file, width: limited(loaded.image.width, stored.width), height: limited(loaded.image.height, stored.height)
+        )
+        guard key.width < loaded.image.width || key.height < loaded.image.height else { return loaded.image }
+        if let known = scaledImages[key] { return known }
+        let scaled = ImageLoader.scaled(loaded.image, width: key.width, height: key.height) ?? loaded.image
+        scaledImages[key] = scaled
+        return scaled
     }
 
     // MARK: - Fonts and links

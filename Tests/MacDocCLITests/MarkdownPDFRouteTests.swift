@@ -104,6 +104,30 @@ struct MarkdownPDFRouteTests {
         #expect(!workspace.exists("note.pdf"))
     }
 
+    /// spec-example: md-to-pdf-conversion / numbers that are no limit
+    @Test("image-ppi takes a positive whole number, and only on this route")
+    func imagePPI() throws {
+        let workspace = try Workspace(markdown: "內文\n")
+        defer { workspace.remove() }
+        for value in ["0", "-3"] {
+            let result = try CLITestHelper.convert(
+                to: "pdf", input: workspace.input.path, flags: ["--image-ppi=\(value)"]
+            )
+            #expect(result.exitCode != 0)
+            #expect(result.stderr.contains("--image-ppi 必須是正整數：\(value)"), "stderr: \(result.stderr)")
+        }
+        #expect(!workspace.exists("note.pdf"))
+
+        let other = try CLITestHelper.convert(to: "docx", input: workspace.input.path, flags: ["--image-ppi", "150"])
+        #expect(other.exitCode != 0)
+        #expect(other.stderr.contains("--image-ppi 只支援 Markdown 轉 PDF"), "stderr: \(other.stderr)")
+        #expect(!workspace.exists("note.docx"))
+
+        let accepted = try CLITestHelper.convert(to: "pdf", input: workspace.input.path, flags: ["--image-ppi", "150"])
+        #expect(accepted.exitCode == 0, "stderr: \(accepted.stderr)")
+        #expect(workspace.beginsWithPDFHeader("note.pdf"))
+    }
+
     // MARK: Nesting limit
 
     /// spec-example: md-to-pdf-conversion / ten thousand nested quotes

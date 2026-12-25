@@ -31,6 +31,8 @@ public struct MarkdownPDFConverter {
     public var pageSetup: PageSetup
     /// Which local images are embedded (see `MarkdownStyler.imageScope`).
     public var imageScope = ImageScope.anywhere
+    /// The most pixels per inch an image keeps (see `MarkdownStyler.maximumImagePPI`).
+    public var maximumImagePPI: Int?
 
     public init(theme: Theme = .default, pageSetup: PageSetup = .a4) {
         self.theme = theme
@@ -58,6 +60,7 @@ public struct MarkdownPDFConverter {
         }
         var styler = MarkdownStyler(theme: theme, pageSetup: pageSetup)
         styler.imageScope = imageScope
+        styler.maximumImagePPI = maximumImagePPI
         let styled = styler.style(markdown, baseDirectory: baseDirectory)
         let layout = TextKit1PagedLayout(text: styled.text, pageSetup: pageSetup)
         let data = try PDFWriter.data(for: layout)

@@ -138,6 +138,59 @@ enum ImageLoader {
         ))
     }
 
+    /// The quality an image without transparency is encoded with after scaling it down.
+    private static let jpegQuality = 0.85
+
+    /// The image scaled to a number of pixels: a JPEG when every pixel is opaque, which a
+    /// PDF stores as it is, and otherwise a bitmap, which a PDF stores without loss. Nil
+    /// when it cannot be made.
+    static func scaled(_ image: CGImage, width: Int, height: Int) -> CGImage? {
+        let own = image.colorSpace.flatMap { $0.model == .rgb && $0.supportsOutput ? $0 : nil }
+        guard let space = own ?? CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(
+                  data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let result = context.makeImage() else { return nil }
+        // The pixels decide, not the file: a screenshot has an alpha channel and is opaque.
+        guard isOpaque(context), let provider = result.dataProvider,
+              let opaque = CGImage(
+                  width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                  bytesPerRow: result.bytesPerRow, space: space,
+                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                  provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent
+              ) else { return result }
+        return jpeg(of: opaque) ?? result
+    }
+
+    /// Whether the alpha of every pixel of a context of four bytes per pixel, alpha last,
+    /// is full.
+    private static func isOpaque(_ context: CGContext) -> Bool {
+        guard let data = context.data else { return false }
+        let bytes = data.assumingMemoryBound(to: UInt8.self)
+        for row in 0..<context.height {
+            let start = row * context.bytesPerRow
+            for column in 0..<context.width where bytes[start + column * 4 + 3] != 255 {
+                return false
+            }
+        }
+        return true
+    }
+
+    private static func jpeg(of image: CGImage) -> CGImage? {
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil)
+        else { return nil }
+        CGImageDestinationAddImage(
+            destination, image, [kCGImageDestinationLossyCompressionQuality: jpegQuality] as CFDictionary
+        )
+        guard CGImageDestinationFinalize(destination),
+              let source = CGImageSourceCreateWithData(data, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }
+
     /// The bytes of a path that leads, through any symbolic links, to a regular file; nil
     /// for anything else.
     ///

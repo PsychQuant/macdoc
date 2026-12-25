@@ -88,6 +88,9 @@ extension MacDoc {
         @Option(name: .long, help: "Markdown math mode: literal|omath (Markdown to DOCX only; default: literal)")
         private var math: MathOption?
 
+        @Option(name: .customLong("image-ppi"), help: "Scale images with more pixels per inch than this down to it, and store those without transparency as JPEG (Markdown to PDF only; default: keep all pixels)")
+        var imagePPI: Int?
+
         @Argument(help: "Input file")
         var input: String
 
@@ -102,6 +105,11 @@ extension MacDoc {
             let isMarkdownToPDF = ["md", "markdown"].contains(ext) && target == "pdf"
             if isMarkdownToPDF {
                 try validateMarkdownPDFOptions()
+                if let imagePPI, imagePPI < 1 {
+                    throw ValidationError("--image-ppi 必須是正整數：\(imagePPI)")
+                }
+            } else if imagePPI != nil {
+                throw ValidationError("--image-ppi 只支援 Markdown 轉 PDF")
             } else if imagesWithinFolder {
                 throw ValidationError("--images-within-folder 只支援 Markdown 轉 PDF")
             }
@@ -563,6 +571,7 @@ extension MacDoc {
             do {
                 var converter = MarkdownPDFConverter()
                 converter.imageScope = imagesWithinFolder ? .sourceDirectory : .anywhere
+                converter.maximumImagePPI = imagePPI
                 converted = try converter.convert(input: inputURL)
                 try converted.data.write(to: outputURL)
             } catch {

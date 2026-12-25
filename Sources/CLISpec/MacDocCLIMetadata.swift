@@ -214,7 +214,7 @@ public enum MacDocCLIMetadata {
         CLISpecMetadata.Conversion(
             label: "Markdown → PDF", command: convert, from: ["md", "markdown"], to: "pdf",
             converter: "md-to-pdf-swift", output: .file,
-            options: ["--images-within-folder"],
+            options: ["--images-within-folder", "--image-ppi"],
             notes: [
                 "GitHub Flavored Markdown laid out on A4 pages by the built-in paged layout engine; no external tool is needed.",
                 "Local raster images are embedded (SVG and PDF files are not); an image with an http or https destination is not fetched and its alternative text is shown instead, with a warning on stderr.",
