@@ -50,18 +50,31 @@ public struct MarkdownStyler {
 }
 
 /// The Markdown source as lines of UTF-8 bytes, addressed the way swift-markdown
-/// addresses it: lines and columns counted from 1, columns in bytes.
+/// addresses it: lines and columns counted from 1, columns in bytes. A line ends where
+/// cmark ends it: at a line feed, at a carriage return, or at the two together.
 struct SourceLines {
     private let lines: [[UInt8]]
 
     init(_ source: String) {
-        lines = source.utf8
-            .split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
-            .map { line in
-                var bytes = Array(line)
-                if bytes.last == UInt8(ascii: "\r") { bytes.removeLast() }
-                return bytes
+        var lines: [[UInt8]] = []
+        var line: [UInt8] = []
+        var followsCarriageReturn = false
+        for byte in source.utf8 {
+            switch byte {
+            case UInt8(ascii: "\n") where followsCarriageReturn:
+                // The second half of a line end that is counted already.
+                followsCarriageReturn = false
+            case UInt8(ascii: "\n"), UInt8(ascii: "\r"):
+                lines.append(line)
+                line = []
+                followsCarriageReturn = byte == UInt8(ascii: "\r")
+            default:
+                line.append(byte)
+                followsCarriageReturn = false
             }
+        }
+        lines.append(line)
+        self.lines = lines
     }
 
     /// Bytes of one line from `column` up to, not including, `endColumn`; all of the
