@@ -104,6 +104,21 @@ struct MarkdownPDFRouteTests {
         #expect(!workspace.exists("note.pdf"))
     }
 
+    // MARK: Nesting limit
+
+    /// spec-example: md-to-pdf-conversion / ten thousand nested quotes
+    @Test("a file nested too deep ends with a message and writes nothing")
+    func nestingTooDeep() throws {
+        let workspace = try Workspace(markdown: String(repeating: ">", count: 10_000) + " x\n")
+        defer { workspace.remove() }
+        let result = try CLITestHelper.convert(to: "pdf", input: workspace.input.path)
+
+        // A stack overflow would end the process with a signal and no message.
+        #expect(result.exitCode == 1, "stderr: \(result.stderr)")
+        #expect(result.stderr.contains("Markdown 的巢狀超過 256 層，無法轉換"), "stderr: \(result.stderr)")
+        #expect(!workspace.exists("note.pdf"))
+    }
+
     // MARK: Warning on stderr
 
     /// spec-example: md-to-pdf-conversion / network image
