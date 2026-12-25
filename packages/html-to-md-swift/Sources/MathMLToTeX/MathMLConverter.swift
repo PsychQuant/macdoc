@@ -132,7 +132,7 @@ public enum MathMLConverter {
 
     /// 只影響外觀細節、略過也不改變公式意思的屬性，每個元素都可能有。
     private static let harmlessAttributes: Set<String> = [
-        "id", "class", "style", "title", "role", "tabindex", "href", "xref", "dir", "lang", "other", "intent", "arg",
+        "id", "class", "style", "title", "role", "tabindex", "href", "xref", "dir", "lang", "other", "intent", "arg", "is",
         "mathcolor", "mathbackground", "mathsize", "color", "background", "fontsize", "fontfamily",
         "displaystyle", "scriptlevel", "scriptminsize", "scriptsizemultiplier",
     ]

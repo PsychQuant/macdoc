@@ -8,6 +8,7 @@ public enum MathConversionError: Error, Equatable, CustomStringConvertible {
     case unreadableCharacter(UInt32)
     case unusableTeX(String)
     case missingSource
+    case insideCode
 
     public var description: String {
         switch self {
@@ -23,6 +24,8 @@ public enum MathConversionError: Error, Equatable, CustomStringConvertible {
             return "含有無法對應的字元 U+\(String(value, radix: 16, uppercase: true))"
         case .missingSource:
             return "頁面只有公式的畫面，沒有原始碼"
+        case .insideCode:
+            return "公式在程式碼裡，Markdown 的程式碼不能放公式"
         case .unusableTeX(let reason):
             return "頁面附的 TeX 不能直接使用：\(reason)"
         }
@@ -63,6 +66,19 @@ public enum TeXSource {
         guard !tex.isEmpty else { throw MathConversionError.unusableTeX("內容是空的") }
         try validate(tex)
         return tex
+    }
+
+    /// 把不成對的 `[`、`]`（例如 `[0,1)`）換成 `\lbrack`、`\rbrack`，供 Markdown 連結標籤使用。
+    /// 成對的不動：`\sqrt[3]{x}` 與 `\\[2pt]` 的方括號不能換。
+    public static func replacingUnmatchedBrackets(in tex: String) -> String {
+        var characters = tex.map(String.init)
+        var open: [Int] = []
+        for (index, character) in characters.enumerated() {
+            if character == "[" { open.append(index) }
+            if character == "]", open.popLast() == nil { characters[index] = "\\rbrack " }
+        }
+        for index in open { characters[index] = "\\lbrack " }
+        return characters.joined()
     }
 
     /// 把 `|` 與 `\|` 換成 `\vert` 與 `\Vert`，供 Markdown 表格使用。

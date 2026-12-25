@@ -9,6 +9,10 @@ final class ArticleMath {
     /// 表格儲存格裡的 `|` 會被當成欄界，要改用 `\vert`。
     var isInTableCell = false
 
+    /// 連結標籤裡不成對的方括號會提早結束連結，要改用 `\lbrack`、`\rbrack`。
+    private var isInLink = false
+    private var isInCode = false
+
     private let article: Element
     private var count = 0
     private var inlineOnlyDepth = 0
@@ -24,6 +28,23 @@ final class ArticleMath {
         return try body()
     }
 
+    func inLink<T>(_ body: () throws -> T) rethrows -> T {
+        let outer = isInLink
+        isInLink = true
+        defer { isInLink = outer }
+        return try body()
+    }
+
+    /// 程式碼裡的公式：Markdown 的程式碼放不下公式，所以留下文字並回報。不是公式時傳回 nil。
+    func renderInCode(_ element: Element) throws -> String? {
+        isInCode = true
+        defer { isInCode = false }
+        let reported = unconverted.count
+        guard let formula = try inlineOnly({ try render(element) }) else { return nil }
+        if unconverted.count == reported, !formula.isEmpty { try report(.insideCode, at: element) }
+        return formula
+    }
+
     /// `element` 不是公式時傳回 nil，由呼叫端照一般元素處理。
     func render(_ element: Element) throws -> String? {
         if MathMLConverter.isMath(element) {
@@ -34,7 +55,8 @@ final class ArticleMath {
         let isKaTeXCopyOnly = try element.hasClass("katex")
             && element.children().array().contains { $0.hasClass("katex-html") }
             && !element.getAllElements().array().contains(where: MathMLConverter.isMath)
-        if tag == "mjx-container" || isKaTeXCopyOnly || element.hasAttr("data-mathml") {
+        let isMathJax2Copy = try Self.isMathJax2Copy(element)
+        if tag == "mjx-container" || isKaTeXCopyOnly || isMathJax2Copy || element.hasAttr("data-mathml") {
             return try renderDisplayedCopy(element)
         }
         guard tag == "script" else { return nil }
@@ -51,13 +73,22 @@ final class ArticleMath {
                 return try wrap(try TeXSource.normalize(source), display: type.contains("mode=display"))
             } catch let error as MathConversionError {
                 try report(error, at: element)
-                return MarkdownInline.code(collapse(source))
+                return code(source)
             }
         }
         if type.hasPrefix("math/") {
             return try keepSource(element.data(), because: .unsupportedElement("script type=\"\(type)\""), at: element)
         }
         return nil
+    }
+
+    /// MathJax 2 排好的公式。`script` 在場的畫面已經移除，剩下的沒有別的來源；class 可能被頁面
+    /// 拿去標一般的段落，所以還要有 MathJax 自己產生的 id 或內容。
+    private static func isMathJax2Copy(_ element: Element) throws -> Bool {
+        guard ["MathJax", "MathJax_CHTML", "MathJax_SVG", "MathJax_PHTML", "MathJax_MathML"].contains(where: element.hasClass) else {
+            return false
+        }
+        return try element.id().hasSuffix("-Frame") || !element.select("nobr, svg, .mjx-chtml, .mjx-math").isEmpty()
     }
 
     /// 頁面只剩畫面用的公式：MathJax 3、4 的 `mjx-container`、KaTeX 的 `.katex`、
@@ -82,7 +113,7 @@ final class ArticleMath {
                 return try wrap(tex, display: isDisplay)
             } catch let error as MathConversionError {
                 try report(error, at: element)
-                return MarkdownInline.code(collapse(tex))
+                return code(tex)
             }
         }
         let text = collapse(try element.text())
@@ -92,7 +123,7 @@ final class ArticleMath {
     private func keepSource(_ source: String, because error: MathConversionError, at node: Node) throws -> String {
         count += 1
         try report(error, at: node)
-        return MarkdownInline.code(collapse(source))
+        return code(source)
     }
 
     private static func parseMath(_ source: String) throws -> Element? {
@@ -185,6 +216,7 @@ final class ArticleMath {
         guard !tex.isEmpty else { return "" }
         if display, inlineOnlyDepth == 0 { return "\n\n$$\(tex)$$\n\n" }
         guard !TeXSource.hasTag(tex) else { throw MathConversionError.unusableTeX("\\tag 只能用在獨立成行的公式") }
+        let tex = isInLink ? TeXSource.replacingUnmatchedBrackets(in: tex) : tex
         return "$\(isInTableCell ? TeXSource.replacingVerticalBars(in: tex) : tex)$"
     }
 
@@ -209,20 +241,31 @@ final class ArticleMath {
         ))
     }
 
-    /// 依文件順序走到公式為止，最後遇到的標題就是最近的。
-    private func nearestHeading(before node: Node) throws -> String? {
+    /// 每個節點前面最近的標題，第一次回報時依文件順序走一遍記下來。
+    private lazy var headings: [ObjectIdentifier: Element] = {
+        var headings: [ObjectIdentifier: Element] = [:]
         var heading: Element?
         var pending: [Node] = [article]
-        while let current = pending.popLast(), current !== node {
+        while let current = pending.popLast() {
+            headings[ObjectIdentifier(current)] = heading
             guard let element = current as? Element else { continue }
             if Self.isHeading(element) { heading = element }
             pending += element.getChildNodes().reversed()
         }
-        return try heading?.text()
+        return headings
+    }()
+
+    private func nearestHeading(before node: Node) throws -> String? {
+        try headings[ObjectIdentifier(node)]?.text()
     }
 
     private static func isHeading(_ element: Element) -> Bool {
         ["h1", "h2", "h3", "h4", "h5", "h6"].contains(element.tagName().lowercased())
+    }
+
+    /// 轉不了的公式留下的原始碼。已經在程式碼裡時不再加反引號。
+    private func code(_ source: String) -> String {
+        isInCode ? source : MarkdownInline.code(collapse(source))
     }
 
     private func collapse(_ text: String) -> String {

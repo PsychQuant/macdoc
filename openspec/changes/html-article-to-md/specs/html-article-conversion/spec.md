@@ -20,7 +20,7 @@ Article conversion SHALL output the contents of one element: from the first of `
 
 ### Requirement: Math becomes TeX
 
-Article conversion SHALL write each formula as `$…$`, or as `$$…$$` in a paragraph of its own when the page marks it as display math. Display math in a heading, list item, table cell or inline markup SHALL be written as `$…$`. The source SHALL be, in this order, a TeX annotation, a `math/tex` script or `\(…\)`, `\[…\]` `$$…$$` or `\begin{equation}`-like text, and otherwise the MathML elements `mi mn mo mtext mspace mrow mpadded mstyle semantics mfrac msqrt mroot msup msub msubsup munder mover munderover mfenced mtable mtr mtd`. MathML that MathJax 2 moved into a `math/mml` script SHALL be read from there. Page-supplied TeX with unbalanced braces, a bare `$` or further formula delimiters SHALL NOT be used, and an `equation`, `align` or `gather` environment around it SHALL be replaced by a form that is valid inside `$$`. A `$` in ordinary text SHALL be escaped. A rendered copy that KaTeX or MathJax 2 placed next to a formula's source, and an image whose alternative text is that source, SHALL NOT be output.
+Article conversion SHALL write each formula as `$…$`, or as `$$…$$` in a paragraph of its own when the page marks it as display math. Display math in a heading, list item, table cell or inline markup SHALL be written as `$…$`. The source SHALL be, in this order, a TeX annotation, a `math/tex` script, `data-latex` or `\(…\)`, `\[…\]`, `$$…$$` or `\begin{equation}`-like text, and otherwise the MathML elements `mi mn mo mtext mspace mrow mpadded mstyle semantics mfrac msqrt mroot msup msub msubsup munder mover munderover mfenced mtable mtr mtd`. MathML that MathJax 2 moved into a `math/mml` script SHALL be read from there, and MathML in `data-mathml` from that attribute. Page-supplied TeX with unbalanced braces, a bare `$` or further formula delimiters SHALL NOT be used, and an `equation`, `align` or `gather` environment around it SHALL be replaced by a form that is valid inside `$$`. A `$` in ordinary text SHALL be escaped. A rendered copy that KaTeX or MathJax 2 placed next to a formula's source, and an image whose alternative text is that source and which shares its container with nothing but the formula, SHALL NOT be output.
 
 #### Scenario: MathML
 
@@ -38,7 +38,7 @@ Article conversion SHALL write each formula as `$…$`, or as `$$…$$` in a par
 
 ### Requirement: Unconverted math is kept and reported
 
-A formula with an element, attribute or character outside the supported list, or with only a rendered copy in the page, SHALL stay in the output as its source, and SHALL be reported with its number among the article's formulas, the nearest preceding heading and the reason. The CLI SHALL write one stderr line per such formula and still exit with 0.
+A formula with an element, attribute or character outside the supported list, with only a rendered copy in the page, or inside `code`, SHALL stay in the output as its source, and SHALL be reported with its number among the article's formulas, the nearest preceding heading and the reason. The CLI SHALL write one stderr line per such formula and still exit with 0.
 
 #### Scenario: Unsupported element
 

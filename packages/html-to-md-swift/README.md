@@ -57,7 +57,8 @@ result.unconvertedMath  // formulas kept as source, with index, heading and reas
   the whole page.
 - Formulas come from a TeX annotation, `script[type^="math/tex"]`, `\(…\)` / `\[…\]` / `$$…$$` /
   `\begin{equation}`-like text, a `math/mml` script, `data-latex` or `data-mathml`, or the closed
-  list of MathML elements in `MathMLConverter`. Anything else keeps its source and is reported.
+  list of MathML elements in `MathMLConverter`. Anything else keeps its source and is reported,
+  as is a formula inside `code`.
 - Display math becomes its own paragraph; in headings, lists, tables and emphasis it is `$…$`.
 - `<sup>` / `<sub>` are kept as raw HTML, so `10<sup>-3</sup>` does not become `10-3`.
 - `convert(input:output:options:)` is unchanged.

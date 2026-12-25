@@ -281,7 +281,7 @@ public struct HTMLConverter: DocumentConverter {
     ) throws {
         let codeElement = pre.children().array().first { $0.tagName().lowercased() == "code" }
         let sourceElement = codeElement ?? pre
-        let code = trimTrailingNewlines(rawText(sourceElement, preserveWhitespace: true))
+        let code = trimTrailingNewlines(try rawText(sourceElement, preserveWhitespace: true))
         guard !code.isEmpty else { return }
         let language = codeElement.flatMap { detectCodeLanguage(from: $0) } ?? detectCodeLanguage(from: pre)
         if let language, !language.isEmpty {
@@ -385,12 +385,13 @@ public struct HTMLConverter: DocumentConverter {
 
         case "code":
             if let parent = element.parent(), parent.tagName().lowercased() == "pre" {
-                return rawText(element, preserveWhitespace: true)
+                return try rawText(element, preserveWhitespace: true)
             }
-            return MarkdownInline.code(trimMarkdownText(rawText(element, preserveWhitespace: true)))
+            return MarkdownInline.code(trimMarkdownText(try rawText(element, preserveWhitespace: true)))
 
         case "a":
-            let text = try renderWrapped(element, options: options, preserveWhitespace: preserveWhitespace)
+            let label = { try renderWrapped(element, options: options, preserveWhitespace: preserveWhitespace) }
+            let text = try math?.inLink(label) ?? label()
             let href = try element.attr("href")
             guard !href.isEmpty else { return text }
             if math != nil, !text.isEmpty {
@@ -454,12 +455,13 @@ public struct HTMLConverter: DocumentConverter {
         math == nil ? pieces.joined() : ArticleMath.join(pieces)
     }
 
-    private func rawText(_ node: Node, preserveWhitespace: Bool) -> String {
+    private func rawText(_ node: Node, preserveWhitespace: Bool) throws -> String {
         if let textNode = node as? TextNode {
             return preserveWhitespace ? textNode.getWholeText() : normalizeInlineWhitespace(textNode.getWholeText())
         }
         guard let element = node as? Element else { return "" }
-        return element.getChildNodes().map { rawText($0, preserveWhitespace: preserveWhitespace) }.joined()
+        if let formula = try math?.renderInCode(element) { return formula }
+        return try element.getChildNodes().map { try rawText($0, preserveWhitespace: preserveWhitespace) }.joined()
     }
 
     private func detectCodeLanguage(from element: Element) -> String? {

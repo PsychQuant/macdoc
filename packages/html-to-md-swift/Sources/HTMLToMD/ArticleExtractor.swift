@@ -46,7 +46,9 @@ enum ArticleExtractor {
             if notes.isEmpty {
                 try element.remove()
             } else {
-                // 註腳、致謝放在一般的 footer 或 aside 裡：只留這些。
+                // 註腳、致謝放在一般的 footer 或 aside 裡：只留這些。先逐一移出再清空：
+                // SwiftSoup 2.13 的 empty() 不清子元素的 parent，直接 appendChild 會越界當機。
+                for note in notes { try note.remove() }
                 _ = element.empty()
                 for note in notes { try element.appendChild(note) }
             }
@@ -98,8 +100,12 @@ enum ArticleExtractor {
                 try rendered.remove()
             }
         }
+        // 先收好全部的外框：移除元素之後再逐一用 id 找，每次都要重走整份文件。
+        let frames = Dictionary(
+            try document.select("[id$=-Frame]").array().map { ($0.id(), $0) }, uniquingKeysWith: { first, _ in first }
+        )
         for script in try document.select("script[type^=math/]").array() {
-            if !script.id().isEmpty, let frame = try document.getElementById(script.id() + "-Frame") {
+            if !script.id().isEmpty, let frame = frames[script.id() + "-Frame"], frame.parent() != nil {
                 try frame.remove()
             }
             // 順序是預覽、畫面、script，所以只往前拿到這個公式自己的預覽為止。
@@ -107,6 +113,12 @@ enum ArticleExtractor {
                 let isPreview = previous.hasClass("MathJax_Preview")
                 try previous.remove()
                 if isPreview { break }
+            }
+        }
+        // 沒有 script 的畫面旁邊也可能有預覽，兩份都輸出會重複。
+        for preview in try document.select(".MathJax_Preview").array() {
+            if let next = try preview.nextElementSibling(), isMathJaxRendering(next), !next.hasClass("MathJax_Preview") {
+                try preview.remove()
             }
         }
         try removeFallbackImages(in: document)
@@ -118,6 +130,7 @@ enum ArticleExtractor {
     }
 
     /// 有些頁面在 `math` 旁邊放同一個公式的圖片，替代文字就是公式的 TeX。
+    /// 只在外層除了這兩份以外沒有別的內容時才移除：圖片的替代文字也可能剛好是 `A`。
     private static func removeFallbackImages(in document: Document) throws {
         let images = try document.select("img[alt]").array()
         guard !images.isEmpty else { return }
@@ -130,8 +143,15 @@ enum ArticleExtractor {
         for image in images {
             guard let parent = image.parent(),
                   let twins = formulas[collapse(try image.attr("alt"))] else { continue }
-            if twins.contains(where: { $0.parents().array().contains { $0 === parent } }) { try image.remove() }
+            if parent.tagName().lowercased() != "figure",
+               try twins.contains(where: { try isOnlyContent($0, and: image, of: parent) }) { try image.remove() }
         }
+    }
+
+    private static func isOnlyContent(_ math: Element, and image: Element, of parent: Element) throws -> Bool {
+        guard math.parents().array().contains(where: { $0 === parent }) else { return false }
+        return try collapse(parent.text()) == collapse(math.text())
+            && parent.select("img").array().allSatisfy { $0 === image }
     }
 
     private static func collapse(_ text: String) -> String {

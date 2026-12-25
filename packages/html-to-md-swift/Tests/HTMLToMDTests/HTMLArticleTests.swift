@@ -168,6 +168,10 @@ final class HTMLArticleTests: XCTestCase {
             try markdown("<p>A <span><span>\(formula)</span><img src=\"m.svg\" alt=\"{\\displaystyle x}\"></span> <img src=\"f.png\" alt=\"Figure\"></p>"),
             "A ${\\displaystyle x}$ ![Figure](f.png)"
         )
+        // 替代文字剛好和公式一樣的圖片不是備用圖。
+        let a = "<math alttext=\"A\"><mi>A</mi></math>"
+        XCTAssertTrue(try markdown("<div><p>Panel \(a) shows</p><img src=\"f.png\" alt=\"A\"></div>").contains("![A](f.png)"))
+        XCTAssertTrue(try markdown("<figure><img src=\"f.png\" alt=\"A\"><figcaption>\(a)</figcaption></figure>").contains("![A](f.png)"))
     }
 
     func testUnknownMathScriptsKeepTheirSourceAndAreReported() throws {
@@ -195,6 +199,43 @@ final class HTMLArticleTests: XCTestCase {
         """)
         XCTAssertEqual(result.markdown, "A `[math]` `ba`\n\n")
         XCTAssertEqual(result.unconvertedMath.map(\.reason), Array(repeating: "頁面只有公式的畫面，沒有原始碼", count: 2))
+    }
+
+    func testMathJax2RenderingWithoutSourceIsReported() throws {
+        let frame = "<span class=\"MathJax\" id=\"MathJax-Element-1-Frame\"><nobr><span class=\"math\">x<span>2</span></span></nobr></span>"
+        for rendering in [
+            frame,
+            "<span class=\"MathJax_Preview\">x2</span>\(frame)",
+            "<div class=\"MathJax_Display\">\(frame)</div>",
+            "<span class=\"MathJax_CHTML\"><span class=\"mjx-chtml\">x2</span></span>",
+            "<span class=\"MathJax_SVG\"><svg><text>x2</text></svg></span>",
+        ] {
+            let result = try article("<article><p>A \(rendering) b</p></article>")
+            XCTAssertEqual(result.markdown.split(whereSeparator: \.isWhitespace), ["A", "`x2`", "b"], rendering)
+            XCTAssertEqual(result.unconvertedMath.map(\.reason), ["頁面只有公式的畫面，沒有原始碼"], rendering)
+        }
+        XCTAssertEqual(try markdown("<div class=\"MathJax\"><p>Let \\(a\\) be.</p></div>"), "Let $a$ be.")
+    }
+
+    func testFormulasInsideCodeAreKeptAndReported() throws {
+        let result = try article("""
+        <article><h2>Code</h2><p>Use <code>f(<script type="math/tex">x^2</script>)</code> and \
+        <code><math><mfrac><mi>a</mi><mi>b</mi></mfrac></math></code></p>\
+        <pre><code>y = <math><menclose><mi>z</mi></menclose></math></code></pre></article>
+        """)
+        XCTAssertTrue(result.markdown.contains("`f($x^2$)` and `$\\frac{a}{b}$`"), result.markdown)
+        XCTAssertTrue(result.markdown.contains("```\ny = <math>"), result.markdown)
+        XCTAssertEqual(result.unconvertedMath.map(\.index), [1, 2, 3])
+        XCTAssertEqual(result.unconvertedMath.map(\.heading), ["Code", "Code", "Code"])
+        XCTAssertEqual(result.unconvertedMath[0].reason, "公式在程式碼裡，Markdown 的程式碼不能放公式")
+        XCTAssertEqual(result.unconvertedMath[2].reason, "不支援 MathML 元素 <menclose>")
+    }
+
+    func testUnmatchedBracketsInLinkLabels() throws {
+        XCTAssertEqual(
+            try markdown("<p><a href=\"#e\">on \\([0,1)\\) and \\(\\sqrt[3]{x}\\)</a> \\([0,1)\\)</p>"),
+            "[on $\\lbrack 0,1)$ and $\\sqrt[3]{x}$](#e) $[0,1)$"
+        )
     }
 
     func testRenderedCopyBesideItsMathIsNotOutput() throws {
