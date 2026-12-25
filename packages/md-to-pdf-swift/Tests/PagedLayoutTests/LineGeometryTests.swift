@@ -187,6 +187,38 @@ struct LineGeometryTests {
         }
     }
 
+    /// spec-example: paged-layout / background of a range
+    @Test("the background color covers the rectangles of its characters, and nothing else", arguments: [
+        ("ab cdef gh", NSRange(location: 3, length: 4), NSTextAlignment.natural),
+        ("ab שלום עולם cd", NSRange(location: 0, length: 7), .natural),
+        ("aaaa\tcdef", NSRange(location: 5, length: 4), .right),
+        (Array(repeating: "layout", count: 30).joined(separator: " "), NSRange(location: 70, length: 12), .justified),
+    ])
+    func background(string: String, range: NSRange, alignment: NSTextAlignment) throws {
+        let style = NSMutableParagraphStyle()
+        style.alignment = alignment
+        style.minimumLineHeight = 22
+        let text = NSMutableAttributedString(string: string, attributes: [
+            .font: NSFont.systemFont(ofSize: 14), .paragraphStyle: style, .foregroundColor: NSColor.clear,
+        ])
+        text.addAttribute(.backgroundColor, value: NSColor(srgbRed: 1, green: 1, blue: 0, alpha: 1), range: range)
+        let layout = TextKit1PagedLayout(text: text, pageSetup: .a4)
+        let bitmap = PageBitmap(drawing: 0, of: layout)
+
+        let painted = Set((0..<bitmap.width).filter(bitmap.hasInk(inColumn:)))
+        for index in 0..<text.length {
+            let box = rect(index, layout)
+            let columns = Int((box.minX * 2).rounded(.up)) + 1..<max(Int((box.maxX * 2).rounded(.down)) - 1, Int((box.minX * 2).rounded(.up)) + 1)
+            // Lines above and below share columns in the wrapped paragraph.
+            guard alignment != .justified || NSLocationInRange(index, range) else { continue }
+            #expect(columns.allSatisfy { painted.contains($0) == NSLocationInRange(index, range) }, "character \(index) at \(box)")
+        }
+        let first = rect(range.location, layout), last = rect(NSMaxRange(range) - 1, layout)
+        let rows = try #require(bitmap.inkRangeY(scale: 2))
+        #expect(isNear(rows.lowerBound, first.minY, tolerance: 0.6), "from \(rows.lowerBound), the line from \(first.minY)")
+        #expect(isNear(rows.upperBound, last.maxY, tolerance: 0.6), "to \(rows.upperBound), the line to \(last.maxY)")
+    }
+
     private func laidOut(_ text: NSAttributedString) -> TextKit1PagedLayout {
         TextKit1PagedLayout(text: text, pageSetup: .a4)
     }
@@ -296,7 +328,7 @@ struct LineGeometryTests {
             }
             for page in 0..<layout.pageCount {
                 guard let ink = PageBitmap(drawing: page, of: layout).inkRangeX(scale: 2) else { continue }
-                #expect(ink.lowerBound >= 30 - 1 && ink.upperBound <= 270 + 1, "ink \(ink) of \(context)")
+                #expect(ink.lowerBound >= 30 - 0.5 && ink.upperBound <= 270 + 0.5, "ink \(ink) of \(context)")
             }
         }
     }

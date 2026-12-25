@@ -67,6 +67,22 @@ struct ImagePlacementTests {
         #expect(image.height > 650, "\(image)")
     }
 
+    /// spec-example: md-to-pdf-conversion / tall image with text on its line
+    @Test("a tall image leaves room for what hangs below the text on its line", arguments: [
+        "![圖](tall.png) gypq\n", "- 前 ![圖](tall.png)\n", "> ![圖](tall.png) `gypq`\n", "[![圖](tall.png) gypq](https://example.com)\n",
+    ])
+    func tallImageBesideText(source: String) throws {
+        let directory = try TemporaryDirectory()
+        try directory.writePNG(named: "tall.png", width: 100, height: 2000, color: red)
+        let styled = styler.style(source, baseDirectory: directory.url)
+        let layout = TextKit1PagedLayout(text: styled.text, pageSetup: .a4)
+        #expect(layout.pageCount == 1 && layout.overflowPages.isEmpty)
+        let ink = try #require(extent(ofPage: 0, of: layout) { $0 != 255 || $1 != 255 || $2 != 255 })
+        #expect(ink.minY >= content.minY - 0.5 && ink.maxY <= content.maxY + 0.5, "ink \(ink) of \(source)")
+        let image = try #require(imageExtent(0, layout))
+        #expect(image.height > 680, "\(image)")
+    }
+
     private nonisolated static let text = String(repeating: "這一格先有文字。", count: 10)
 
     /// spec-example: md-to-pdf-conversion / tall image after text in one cell

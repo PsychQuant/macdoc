@@ -98,6 +98,15 @@ struct SourceLines {
     }
 }
 
+private extension Markup {
+    /// Whether nothing else is in the paragraph this element is in, not counting the link
+    /// or the emphasis around it.
+    var isAloneInItsBlock: Bool {
+        guard let parent, parent.childCount == 1 else { return false }
+        return parent is Paragraph || (parent is InlineMarkup && parent.isAloneInItsBlock)
+    }
+}
+
 /// Walks the swift-markdown tree and appends styled text.
 private struct StyledTextBuilder: MarkupWalker {
     typealias Attributes = [NSAttributedString.Key: Any]
@@ -461,12 +470,11 @@ private struct StyledTextBuilder: MarkupWalker {
                 // Columns share the content width equally; a cell loses its padding and
                 // its borders on every side, the last row the margin below the table too.
                 // The layout moves a row that does not fit below the rows above it to the
-                // next page, so the height is that of a page. An image stands on the
-                // baseline: what hangs below it is part of the line.
+                // next page, so the height is that of a page.
                 let frame = 2 * (Self.cellPadding + Self.cellBorder)
                 cellSize = CGSize(
                     width: contentSize.width / CGFloat(columns) - frame,
-                    height: contentSize.height - frame - marginBelow - blockFont.leading - max(-blockFont.descender, 0)
+                    height: contentSize.height - frame - marginBelow
                 )
                 with([.font: blockFont, .paragraphStyle: style, PagedLayoutAttribute.paragraphDecoration: undecorated]) { builder in
                     if column < cells.count {
@@ -583,7 +591,11 @@ private struct StyledTextBuilder: MarkupWalker {
             // Scaled down, never up, until it fits both ways into what is left for its
             // line: the content area less the indent of a list item or a block quote, or
             // the inside of a table cell.
-            let room = cellSize ?? CGSize(width: contentSize.width - indent, height: contentSize.height)
+            var room = cellSize ?? CGSize(width: contentSize.width - indent, height: contentSize.height)
+            if !(image.isAloneInItsBlock && cellSize == nil) {
+                // An image stands on the baseline: what hangs below it is part of the line.
+                room.height -= currentFont.leading + max(-currentFont.descender, 0)
+            }
             let scale = min(1, max(room.width, 1) / loaded.size.width, max(room.height, 1) / loaded.size.height)
             let size = CGSize(width: loaded.size.width * scale, height: loaded.size.height * scale)
             // The image goes in as a bitmap representation, which keeps the decoded image

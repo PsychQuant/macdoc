@@ -33,7 +33,7 @@ final class LaidOutLine {
 
     private let string: NSString
     /// The rectangle of the fragment TextKit uses, which says how far tabs at its ends reach.
-    private let usedRect: CGRect
+    let usedRect: CGRect
 
     init(
         characterRange: NSRange, drawnRange: NSRange, fragmentRect: CGRect, usedRect: CGRect,
@@ -60,7 +60,7 @@ final class LaidOutLine {
     }
 
     /// One entry per character of `drawnRange`. Computed on the first query: a page that
-    /// is only drawn, and has no link, strikethrough or attachment, never needs it.
+    /// is only drawn, and has no link, background, strikethrough or attachment, never needs it.
     private lazy var edges: [Edges] = computeEdges()
 
     /// The horizontal extent of a range of characters of the line, from the leftmost to

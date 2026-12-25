@@ -45,10 +45,12 @@ public final class TextKit1PagedLayout: PagedLayout {
         layOut()
     }
 
-    /// The attributes the engine honors. Every other attribute is dropped before layout,
-    /// so it can affect neither TextKit's line breaking nor CoreText's drawing.
-    static let supportedAttributes: Set<NSAttributedString.Key> = [
-        .font, .foregroundColor, .backgroundColor, .underlineStyle, .strikethroughStyle,
+    /// The attributes TextKit and CoreText get to see. Every other attribute is dropped
+    /// before layout, so it can affect neither the line breaking nor the drawing of the
+    /// glyphs. The background color is honored too, but painted from `text`
+    /// (see `drawBackgrounds`).
+    private static let storedAttributes: Set<NSAttributedString.Key> = [
+        .font, .foregroundColor, .underlineStyle, .strikethroughStyle,
         .link, .paragraphStyle, .attachment,
         PagedLayoutAttribute.keepWithNext, PagedLayoutAttribute.paragraphDecoration,
     ]
@@ -56,7 +58,7 @@ public final class TextKit1PagedLayout: PagedLayout {
     private static func keepingSupportedAttributes(of text: NSAttributedString) -> NSAttributedString {
         let result = NSMutableAttributedString(string: text.string)
         text.enumerateAttributes(in: NSRange(location: 0, length: text.length)) { attributes, range, _ in
-            result.setAttributes(attributes.filter { supportedAttributes.contains($0.key) }, range: range)
+            result.setAttributes(attributes.filter { storedAttributes.contains($0.key) }, range: range)
         }
         return result
     }

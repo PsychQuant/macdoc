@@ -9,8 +9,9 @@ import CoreText
 //
 // Who draws what:
 // - glyphs, foreground color and underline: the `CTLine`;
-// - background color, text-block backgrounds and borders: the layout manager;
-// - paragraph decorations, strikethrough and attachment images: this file.
+// - text-block backgrounds and borders: the layout manager;
+// - paragraph decorations, background color, strikethrough and attachment images: this
+//   file.
 extension TextKit1PagedLayout {
 
     public func draw(page: Int, in context: CGContext) {
@@ -35,6 +36,7 @@ extension TextKit1PagedLayout {
         NSGraphicsContext.restoreGraphicsState()
 
         for line in lines(onPage: page) {
+            drawBackgrounds(of: line, in: context)
             for segment in line.segments {
                 context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
                 context.textPosition = CGPoint(x: segment.x, y: line.baseline)
@@ -114,6 +116,26 @@ extension TextKit1PagedLayout {
     /// Whether a UTF-16 unit ends a paragraph (a line separator, U+2028, does not).
     private static func isParagraphEnding(_ unit: unichar) -> Bool {
         unit == 0x0A || unit == 0x0D || unit == 0x2029
+    }
+
+    /// The background color of a range, under the pieces of the line its characters take,
+    /// over the height of the line without the space between paragraphs. The color is read
+    /// from `text`: it is not in `storage`, where the layout manager would paint it from
+    /// its own positions, and CoreText once more, upside down in the flipped context.
+    private func drawBackgrounds(of line: LaidOutLine, in context: CGContext) {
+        guard line.drawnRange.length > 0 else { return }
+        text.enumerateAttribute(.backgroundColor, in: line.drawnRange) { value, range, _ in
+            guard let color = value as? NSColor else { return }
+            context.saveGState()
+            context.setFillColor(color.cgColor)
+            for piece in line.pieces(of: range) {
+                context.fill(CGRect(
+                    x: piece.lowerBound, y: line.usedRect.minY,
+                    width: piece.upperBound - piece.lowerBound, height: line.usedRect.height
+                ))
+            }
+            context.restoreGState()
+        }
     }
 
     /// The underline of the tabs CoreText does not draw (`LaidOutLine.tabsOutsideSegments`),

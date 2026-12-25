@@ -189,6 +189,17 @@ struct PageBitmap: Equatable {
         return greatest < 0 ? nil : (CGFloat(least) / scale)...(CGFloat(greatest + 1) / scale)
     }
 
+    /// The first and last row that is not all white, as points from the top of the page.
+    func inkRangeY(scale: CGFloat) -> ClosedRange<CGFloat>? {
+        bytes.withUnsafeBytes { buffer in
+            let pixels = buffer.bindMemory(to: UInt32.self)
+            let count = width * height
+            guard let first = pixels[..<count].firstIndex(where: { $0 != .max }),
+                  let last = pixels[..<count].lastIndex(where: { $0 != .max }) else { return nil }
+            return (CGFloat(first / width) / scale)...(CGFloat(last / width + 1) / scale)
+        }
+    }
+
     /// The bytes of one column of pixels.
     func column(_ x: Int) -> [UInt8] {
         (0..<height).flatMap { y in bytes[(y * width + x) * 4..<(y * width + x) * 4 + 4] }
