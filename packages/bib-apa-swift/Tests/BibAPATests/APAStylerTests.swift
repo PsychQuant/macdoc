@@ -354,6 +354,25 @@ final class APAStylerTests: XCTestCase {
         XCTAssertEqual(a.title, "Main: GitHub basics for all")
     }
 
+    // MARK: - Math keeps its letter case (macdoc#362)
+
+    func testSentenceCaseLeavesMathAlone() {
+        for (title, expected) in [
+            ("On the $F(x)$ Test", "On the $F(x)$ test"),
+            ("$$ f''(x) $$ and Bounds", "$$ f''(x) $$ and bounds"),
+            ("$2$ Groups Of $N$ People", "$2$ Groups of $N$ people"),
+            ("Bounds For $P(A | B)$: The $Q$-Test", "Bounds for $P(A | B)$: The $Q$-test"),
+            ("The $\\Sigma X_{AB}$ Of {SEM} Models", "The $\\Sigma X_{AB}$ of SEM models"),
+            ("Prove $\\mathrm{Var}(X)$ And $\\{A, B\\}$ Rules", "Prove $\\mathrm{Var}(X)$ and ${A, B}$ rules"),
+            ("{On $F$ Tests} And More", "On $F$ Tests and more"),
+            ("A \\$5 Question And A \\$6 Answer", "A $5 question and a $6 answer"),
+            ("A $5 Question", "A $5 question"),
+        ] {
+            XCTAssertEqual(sentenceCaseText(title), expected)
+        }
+        XCTAssertEqual(plainText("Journal of $X_{AB}$ {SEM}"), "Journal of $X_{AB}$ SEM", "math keeps its braces")
+    }
+
     // MARK: - " and " inside braces does not split names (macdoc#202)
 
     func testCorporateNameContainingAndIsOneAuthor() {
