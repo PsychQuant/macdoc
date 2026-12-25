@@ -105,6 +105,57 @@ final class MarkdownOMathConversionTests: XCTestCase {
         XCTAssertEqual(try paragraph.nodes(forXPath: ".//w:hyperlink//m:oMath").count, 1)
     }
 
+    /// macdoc#350: a formula inside `<sup>`/`<sub>` was written at normal size.
+    func testFormulaInsideSupOrSubIsRaisedOrLowered() throws {
+        XCTAssertEqual(try pieces("x<sup>$n+1$</sup>"), ["x", "sSup(n+1)"])
+        XCTAssertEqual(try pieces("a<sub>$i$</sub> b"), ["a", "sSub(i)", " b"])
+        XCTAssertEqual(
+            try pieces("x<sup>a$n$b</sup>$m$"),
+            ["x", "superscript(a)", "sSup(n)", "superscript(b)", "oMath(m)"]
+        )
+        XCTAssertEqual(try pieces("x<sup>$n$</sup>, [y<sub>$i$</sub>](#z)"), ["x", "sSup(n)", ", ", "y", "sSub(i)"])
+        XCTAssertEqual(try pieces("x<sup>[$n$](https://example.com)</sup>"), ["x", "sSup(n)"])
+    }
+
+    func testFormulaOutsideSupAndSubIsUnchanged() throws {
+        let xml = try documentXML(markdown: "$n$", converter: MarkdownToWordConverter(mathMode: .omath))
+        XCTAssertTrue(xml.contains("<m:oMath><m:r><m:t>n</m:t></m:r></m:oMath>"), "Got: \(xml)")
+    }
+
+    func testLiteralFormulaInsideSupIsASuperscriptRun() throws {
+        XCTAssertEqual(
+            try pieces("x<sup>$n+1$</sup>", converter: MarkdownToWordConverter()),
+            ["x", "superscript($n+1$)"]
+        )
+    }
+
+    /// The text runs and formulas of the document in order. A raised or
+    /// lowered item is written as `kind(text)`.
+    private func pieces(
+        _ markdown: String,
+        converter: MarkdownToWordConverter = MarkdownToWordConverter(mathMode: .omath)
+    ) throws -> [String] {
+        let xml = try documentXML(markdown: markdown, converter: converter)
+        let document = try XMLDocument(data: Data(xml.utf8), options: [.nodePreserveAll])
+        func child(_ node: XMLNode, _ name: String) -> XMLNode? {
+            node.children?.first { $0.name == name }
+        }
+        return try document.nodes(forXPath: "//w:r | //m:oMath").map { node in
+            if node.name == "w:r" {
+                let text = child(node, "w:t")?.stringValue ?? ""
+                let alignment = child(node, "w:rPr").flatMap { child($0, "w:vertAlign") } as? XMLElement
+                return alignment?.attribute(forName: "w:val")?.stringValue.map { "\($0)(\(text))" } ?? text
+            }
+            for (script, argument) in [("m:sSup", "m:sup"), ("m:sSub", "m:sub")] {
+                guard let element = child(node, script) else { continue }
+                XCTAssertNotNil(child(element, "m:e"), "a script needs a base. Got: \(xml)")
+                XCTAssertEqual(node.childCount, 1, "Got: \(xml)")
+                return "\(script.dropFirst(2))(\(child(element, argument)?.stringValue ?? ""))"
+            }
+            return "oMath(\(node.stringValue ?? ""))"
+        }
+    }
+
     func testInlineMathInImageAltTextDoesNotLeakPlaceholder() throws {
         let xml = try documentXML(
             markdown: "![Plot $x$](missing.png)",

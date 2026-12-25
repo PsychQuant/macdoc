@@ -1038,7 +1038,7 @@ private struct MarkdownWordBuilder {
                 xml += hyperlinkTextRunXML(
                     String(text[cursor..<match.range.lowerBound]), verticalAlign: segment.verticalAlign)
             }
-            xml += "<m:oMath>\(match.token.omml)</m:oMath>"
+            xml += inlineMathXML(match.token, verticalAlign: segment.verticalAlign)
             markMathTokenConsumed(match.token)
             cursor = match.range.upperBound
         }
@@ -1092,9 +1092,28 @@ private struct MarkdownWordBuilder {
                     )
                 )
             }
-            runs.append(makeRawRun("<m:oMath>\(match.token.omml)</m:oMath>"))
+            runs.append(makeRawRun(inlineMathXML(match.token, verticalAlign: properties.verticalAlign)))
             markMathTokenConsumed(match.token)
             cursor = match.range.upperBound
+        }
+    }
+
+    /// The base a raised or lowered formula hangs on; Word math has no
+    /// superscript without one. A plain space, because LibreOffice draws an
+    /// empty base, or a zero-width space, as a box.
+    private static let scriptBaseXML = "<m:e><m:r><m:t xml:space=\"preserve\"> </m:t></m:r></m:e>"
+
+    /// An inline formula, raised or lowered when it sits in `<sup>`/`<sub>`.
+    /// Run formatting (`w:vertAlign`) does not move a formula, so it becomes
+    /// the script of an otherwise blank base (macdoc#350).
+    private func inlineMathXML(_ token: RenderedMarkdownMathToken, verticalAlign: VerticalAlign?) -> String {
+        switch verticalAlign {
+        case .superscript:
+            return "<m:oMath><m:sSup>\(Self.scriptBaseXML)<m:sup>\(token.omml)</m:sup></m:sSup></m:oMath>"
+        case .subscript:
+            return "<m:oMath><m:sSub>\(Self.scriptBaseXML)<m:sub>\(token.omml)</m:sub></m:sSub></m:oMath>"
+        default:
+            return "<m:oMath>\(token.omml)</m:oMath>"
         }
     }
 
