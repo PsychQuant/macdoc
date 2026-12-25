@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- README、CLAUDE.md 與 `che-word-mcp` skill 對照 binary 4.10.0 更正：工具數 248；帶 `source_path` 的 38 個工具分三類，Direct Mode 不再稱唯讀（`export_markdown` 會寫檔）；呼叫範例改成 `tools/list` 的參數，以前有 18 處照抄會失敗（PsychQuant/macdoc#292、#301）。
 - shell 4.10.0 → 4.10.1，`binary_version` 維持 4.10.0。macdoc plugin 的 `swiftify` skill〈相關〉段加上指向 `track-changes-edit` 的說明。
 
 ## [4.10.0] - 2026-11-11

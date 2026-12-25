@@ -20,7 +20,7 @@ description: |
 | `convert` | 格式轉換 | SRT→HTML、MD→HTML、DOCX→MD |
 | `ocr` | （已移除 #145）| 文字辨識改用 bestocr |
 | `config` | 設定管理 | AI CLI 工具、OCR host/model 預設值、文件格式 profile |
-| `pdf` | PDF→LaTeX | 學術 PDF 處理（較少用） |
+| `pdf` | PDF→LaTeX；空白表單疊印與逐像素比對（`pdf form-skeleton`／`form-fill`／`visual-diff`，CLI 0.17.0+） | 學術 PDF 處理（較少用）；在只有 PDF 的空白表單上打字並證明原表沒被動到 |
 | `bib` | BibLaTeX→APA | 參考文獻格式轉換 |
 | `word` | docx ⇄ `.mdocx.swift` 腳本；表單整理（`word form`，CLI 0.17.0+） | 把文件變成可重播的重建腳本、再放回 docx；填好的官方表單統一字級、置中與方框 |
 
@@ -186,7 +186,50 @@ macdoc word form apply filled.docx --to-docx final.docx \
 | `--remove-table <paraId>` | 刪除段落所在的整張表格（同一張表被點名幾次都只刪一次）；表格裡另一半留下的書籤等範圍標記留在表格原本的位置；表格裡有自帶分節符的段落時拒絕，否則不改任何分節設定，表格後面帶分節符的段落照留 | 段落不在表格裡；段落在文字方塊裡（文字方塊外面的表格不算它的表格）；段落最近的表格巢狀在儲存格或文字方塊裡；表格裡有自帶分節符的段落；表格裡的段落被其他選項點名；表格在 `--truncate-from` 會截掉的範圍內；會把欄位拆開、讓註解失去引用，或要保留的標記受 Markup Compatibility 標記影響（同 `--remove`） |
 | `--truncate-from <paraId>` | 從本文這一段刪到結尾，被刪範圍裡第一個有效的分節設定（不含修訂歷史裡的舊設定）成為本文最後的分節設定；保留內容的最後一個區塊是自己帶分節符的段落時（從某一節的第一段截斷），改用那個分節設定，不留下空白的最後一節；最後一個區塊是表格、`w:altChunk` 等其他內容時不搬（書籤、註解範圍這類標記不算區塊）；被刪範圍裡的範圍標記，另一半在保留內容裡（或沒有另一半）的移到保留內容的結尾、最後的分節設定之前 | 不是 `w:body` 的直屬段落；是本文第一個元素；之前的內容全部列在 `--remove` 裡；會把一個欄位拆開；會刪掉註解的引用而註解範圍留在保留內容裡；要移到結尾的標記本身或外層被刪的元素帶 Markup Compatibility 標記；違反下方的本文層結構規則（保留內容會以表格結尾時改成補一個空段落） |
 
-**全有全無**：所有 paraId 先對照原檔驗過（恰好一個 `w:p` 帶它）；被 `--remove` 的段落又被其他選項點名、被點名的段落位在要刪的段落裡（例如文字方塊）、或落在 `--truncate-from` 會截掉的範圍內，都整次拒絕。輸出已存在時預設拒絕；不支援排他 rename 的磁碟（exFAT、FAT）改用「存在檢查 + rename」，指向不存在目標的 symlink 也算已存在；暫存檔寫在輸出目錄旁權限 0700 的暫存資料夾裡（程序被強制終止時這個隱藏資料夾會留下，可自行刪除），輸出檔沿用輸入檔的權限；`--force` 遇到 symlink 時取代的是 link 本身，不寫入它指向的檔案。之後依固定順序執行 field（含 `--table-defaults` 選到的段落）→ tick-list → insert → checkbox-font → remove（段落與表格）→ truncate；任何一步失敗（包括前一步讓後一步的條件不再成立）都整次不寫檔，輸出路徑維持原狀。**本文層的結構**（`--remove`、`--remove-table`、`--truncate-from` 合起來判斷，原檔本來就是這樣的不擋，PsychQuant/macdoc#250）：原本被表格以外的區塊隔開的兩張表，刪完後會緊鄰（Word 會把它們併成一張）時拒絕，原本就緊鄰的表格之間可以刪；本文刪到沒有內容時拒絕；本文原本以段落結尾、刪完會以表格（或 `w:altChunk` 等其他區塊）結尾時，在最後、緊接最後的分節設定之前補一個空段落並在 stderr 註明；沒有截斷時，保留的最後一段帶分節符、本文另有最後的分節設定，而那一段之後的區塊都被刪掉時（最後一節會沒有內容）拒絕。`word reverse --slot` 在 full-fidelity 模式下會為 `table-field`、`checkbox-line`、`list-checkbox` 的 slot 各印一行 note，指出對應的選項。讀取上限（兩個命令都適用）：封裝最多 10,000 個 entry、解壓後 512 MB（`classify` 只解壓並計算 `word/document.xml` 與 `word/numbering.xml`）；entry 名稱以 `/`、`\` 或磁碟機代號（英文字母加 `:`）開頭，或任一段是 `..` 時整次拒絕（名稱逐個 Unicode scalar 判讀）；XML part 最多 257 層巢狀、5,000,000 個 tag；字元參照只接受純數字（十進位，或小寫 `x` 後的十六進位）且落在 XML 1.0 允許的字元範圍，其餘照原文保留（PsychQuant/macdoc#252）。MCP（che-word-mcp）目前沒有這些操作（PsychQuant/che-word-mcp#300）。已知限制：只認 □ ■ ☐ ☑ ☒ 五個方框字元，符號字型（如 Wingdings）私用區的方框不算；沒有 `w14:paraId` 的段落無法點名；`--table-defaults` 的欄號是格線欄，不規則的表單上不一定等於在 Word 裡數到的欄，先用 `classify --grid` 查看；工具不從內容判斷哪一格是填寫欄（PsychQuant/macdoc#250）；`--remove-table` 只刪本文層的表格，儲存格裡的巢狀表格變得緊鄰不檢查；表格是本文層內容控制項裡唯一的內容時，刪掉後留下空的內容控制項；空段落判定只看段落自己的 `w:numPr`，樣式繼承來的編號看不到（PsychQuant/macdoc#260）；行內的內容控制項也會讓整格不清空段落（PsychQuant/macdoc#261）；整個落在被刪範圍裡的註解連同引用一起刪掉，`word/comments.xml` 裡的條目留著不改。
+**全有全無**：所有 paraId 先對照原檔驗過（恰好一個 `w:p` 帶它）；被 `--remove` 的段落又被其他選項點名、被點名的段落位在要刪的段落裡（例如文字方塊）、或落在 `--truncate-from` 會截掉的範圍內，都整次拒絕。輸出已存在時預設拒絕；不支援排他 rename 的磁碟（exFAT、FAT）改用「存在檢查 + rename」，指向不存在目標的 symlink 也算已存在；暫存檔寫在輸出目錄旁權限 0700 的暫存資料夾裡（程序被強制終止時這個隱藏資料夾會留下，可自行刪除），輸出檔沿用輸入檔的權限；`--force` 遇到 symlink 時取代的是 link 本身，不寫入它指向的檔案。之後依固定順序執行 field（含 `--table-defaults` 選到的段落）→ tick-list → insert → checkbox-font → remove（段落與表格）→ truncate；任何一步失敗（包括前一步讓後一步的條件不再成立）都整次不寫檔，輸出路徑維持原狀。**本文層的結構**（`--remove`、`--remove-table`、`--truncate-from` 合起來判斷，原檔本來就是這樣的不擋，PsychQuant/macdoc#250）：原本被表格以外的區塊隔開的兩張表，刪完後會緊鄰（Word 會把它們併成一張）時拒絕，原本就緊鄰的表格之間可以刪；本文刪到沒有內容時拒絕；本文原本以段落結尾、刪完會以表格（或 `w:altChunk` 等其他區塊）結尾時，在最後、緊接最後的分節設定之前補一個空段落並在 stderr 註明；沒有截斷時，保留的最後一段帶分節符、本文另有最後的分節設定，而那一段之後的區塊都被刪掉時（最後一節會沒有內容）拒絕。`word reverse --slot` 在 full-fidelity 模式下會為 `table-field`、`checkbox-line`、`list-checkbox` 的 slot 各印一行 note，指出對應的選項（下一版 CLI 起只在腳本寫出之後印，同一類超過 5 個時合併成一行，PsychQuant/macdoc#332）。讀取上限（兩個命令都適用）：封裝最多 10,000 個 entry、解壓後 512 MB（`classify` 只解壓並計算 `word/document.xml` 與 `word/numbering.xml`）；entry 名稱以 `/`、`\` 或磁碟機代號（英文字母加 `:`）開頭，或任一段是 `..` 時整次拒絕（名稱逐個 Unicode scalar 判讀）；XML part 最多 257 層巢狀、5,000,000 個 tag；字元參照只接受純數字（十進位，或小寫 `x` 後的十六進位）且落在 XML 1.0 允許的字元範圍，其餘照原文保留（PsychQuant/macdoc#252）。MCP 那一面從 che-word-mcp 4.10.0 起有對應的 `classify_form` 與 `apply_form`（PsychQuant/che-word-mcp#300）。已知限制：只認 □ ■ ☐ ☑ ☒ 五個方框字元，符號字型（如 Wingdings）私用區的方框不算；沒有 `w14:paraId` 的段落無法點名；`--table-defaults` 的欄號是格線欄，不規則的表單上不一定等於在 Word 裡數到的欄，先用 `classify --grid` 查看；工具不從內容判斷哪一格是填寫欄（PsychQuant/macdoc#250）；`--remove-table` 只刪本文層的表格，儲存格裡的巢狀表格變得緊鄰不檢查；表格是本文層內容控制項裡唯一的內容時，刪掉後留下空的內容控制項；空段落判定只看段落自己的 `w:numPr`，樣式繼承來的編號看不到（PsychQuant/macdoc#260）；行內的內容控制項也會讓整格不清空段落（PsychQuant/macdoc#261）；整個落在被刪範圍裡的註解連同引用一起刪掉，`word/comments.xml` 裡的條目留著不改。
+
+---
+
+## pdf — 表單疊印與逐像素比對（CLI 0.17.0+）
+
+在只有 PDF 的空白表單上疊印文字。原表不經過 TeX：打的字編成一張疊印層，1:1 蓋到原表的副本上，再逐像素檢查原表沒被動到。需要 `xelatex`。Word 表單（.docx）不走這條路，用上面的 `word`／`word form`。
+
+```bash
+# 1. 從空白表單產生 .tex 疊印骨架（單位 bp、原點在頁面左上；每個印刷標籤一個欄位巨集與一行以 % 開頭、尚未啟用的 \at）
+macdoc pdf form-skeleton --pdf blank.pdf --output filled.tex
+
+# 2. 編輯 filled.tex：在 settings 區填欄位巨集（\FieldA、\FieldB…），
+#    再把對應的 \at 那一行開頭的 % 拿掉，並把座標移到填寫處
+
+# 3. 編疊印層 → 蓋到原表副本 → 五項逐像素檢查（預設寫出 .tex 同名的 .pdf，精確 A4）
+macdoc pdf form-fill filled.tex --diff-dir diff/
+
+# 任意兩份 PDF 第一頁的逐像素比對（有號 RGB 差值，不設門檻）
+macdoc pdf visual-diff --original blank.pdf --reproduced filled.pdf --overlay overlay.pdf
+```
+
+| 命令與選項 | 作用 |
+|---|---|
+| `form-skeleton --pdf <表單> [--output <tex>]` | 用 PDFKit 讀印刷標籤，寫出骨架；不給 `--output` 時寫到 stdout，給了而檔案已存在時不覆寫。接近 A4 的表單用 `a4paper`，其他用原表尺寸。同一條基線上沒有空白分隔的標籤，位置只是參考 |
+| `form-fill <tex> [--output <pdf>]` | xelatex 編疊印層兩次，再把它蓋到原表副本上（原表內容逐字複製，不重畫）；`--output` 必須是檔案，不能是資料夾、符號連結、原表或 .tex 本身 |
+| `form-fill --page a4\|original` | `a4`（預設）把接近 A4 的原表對齊左上、校正成精確 A4，不縮放；被裁掉的邊條上有墨就拒絕。`original` 保留原表尺寸 |
+| `form-fill --diff-dir <資料夾>`、`visual-diff --diff-dir <資料夾>` | 寫出 `diff_signed.png`、`diff_abs.png`、`diff.bin`、`report.json` |
+| `visual-diff --overlay <pdf>` | 給了才跑五項疊印檢查；疊印層是只含打字內容的 PDF，在 .tex 所在資料夾執行兩次 `xelatex -jobname=overlay filled.tex` 編出（不加 `-jobname` 會寫成 `filled.pdf`，蓋掉成品） |
+| `visual-diff --preserve x0,y0,x1,y1` | 必須完全不變的區域（bp，原點左上），可重複；區域超出頁面就算不通過 |
+| `--dpi <數值>`、`form-fill --engine <名稱或路徑>` | 驗證用的算繪解析度（預設 144）；TeX 引擎（預設 `xelatex`） |
+
+**五項檢查**全部為 0 才以 0 結束：疊印以外的差異、原表變亮、疊印壓到原表、裁掉的邊條有墨、打的字沒進成品。檢查沒過時成品仍會寫出，供檢視。`visual-diff` 沒給 `--overlay` 也沒給 `--preserve` 時，檢查兩頁尺寸相同而且內容完全相同。
+
+**會被拒絕的情況**：多頁、旋轉、帶註解（連結、表單欄位）的原表；疊印層與成品尺寸不同、繪圖超出頁緣、帶註解；疊印層有寫在節點外的文字（不會印出；多打的 `;` 也算）；疊印層的字型缺字（xelatex 會把那些字略過，要換成有那些字的字型，例如 `\setCJKmainfont`）；路徑含 TeX 會誤讀的字元（`\ { } % # ^`、控制字元）。
+
+**填寫時要注意**：
+
+- 骨架裡每個標籤的 `\at` 行開頭都有 `%`，還沒啟用。只填 settings 區的 `\FieldX`、沒有拿掉那一行開頭的 `%`，什麼都不會印出來，而檢查照樣通過（檢查比對的是疊印層本身）；填完打開成品看一次（PsychQuant/macdoc#245）。
+- 值會經過 TeX：`~` 變成空格、`--` 變成 en dash、連續空白併成一個、xeCJK 會去掉中文字之間的空格，都沒有警告。要印出這些字元請用 TeX 的寫法（例如 `\textasciitilde`）或全形字元。
+- 多行欄位用 `\atbox{x}{y}{寬}{字級}{文字}`，在寬度內自動換行。
+- .tex 視為可信任的輸入：TeX 能讀使用者能讀的任何檔案，只編自己寫的或看過的疊印層。
+
+`macdoc pdf compare --original a.pdf --reproduced b.pdf`（PDF→LaTeX 的比對）另外列出頁面幾何：各頁尺寸、是否為精確 A4、尺寸不同的頁。
 
 ---
 
