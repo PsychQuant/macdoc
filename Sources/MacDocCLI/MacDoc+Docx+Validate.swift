@@ -37,7 +37,7 @@ extension MacDoc.Docx {
             }
             for violation in report.violations { print(Self.text(violation)) }
             print(Self.summary(report, hasOriginal: original != nil))
-            guard report.violations.isEmpty, report.incompleteParts.isEmpty, original != nil || !report.checkedParts.isEmpty else {
+            guard report.violations.isEmpty, report.incompleteParts.isEmpty, report.missedParts.isEmpty, original != nil || !report.checkedParts.isEmpty else {
                 throw ExitCode.failure
             }
         }
@@ -61,7 +61,7 @@ extension MacDoc.Docx {
             let new = hasOriginal ? "新增的問題" : "問題"
             if !report.violations.isEmpty {
                 lines.append("不符合 schema：\(report.violations.count) 個\(new)。")
-            } else if !report.incompleteParts.isEmpty {
+            } else if !report.incompleteParts.isEmpty || !report.missedParts.isEmpty {
                 lines.append("沒有檢查完，不能說符合 schema。")
             } else if !report.checkedParts.isEmpty {
                 lines.append(hasOriginal ? "沒有新增不符合 schema 的地方。" : "檢查過的 part 都符合 schema。這不代表 Word 一定打得開。")
@@ -74,6 +74,12 @@ extension MacDoc.Docx {
             if !report.checkedParts.isEmpty { lines.append("已檢查：\(report.checkedParts.joined(separator: "、"))") }
             if !report.incompleteParts.isEmpty {
                 lines.append("沒有檢查完：\(report.incompleteParts.joined(separator: "、"))。放錯位置的元素裡面無法檢查，或放錯位置的元素太多。")
+            }
+            if !report.missedParts.isEmpty {
+                lines.append("應該檢查但無法檢查：\(report.missedParts.joined(separator: "、"))。主文件或原檔中可以檢查的 part 必須是 Transitional WordprocessingML。")
+            }
+            if !report.partsWithSkippedChoices.isEmpty {
+                lines.append("只檢查了給舊版 Word 的替代內容（新版的文字方塊等不在 schema 裡）：\(report.partsWithSkippedChoices.joined(separator: "、"))")
             }
             if !report.uncheckedParts.isEmpty {
                 lines.append("沒有檢查（不是 Transitional WordprocessingML）：\(report.uncheckedParts.joined(separator: "、"))")

@@ -7,17 +7,21 @@ struct PartValidator {
         let violation: SchemaViolation
         /// What makes two findings the same one in two versions of a part.
         let identity: String
-        /// The XML around it, to tell which of several same ones is the old one.
-        let context: String
-        /// The element itself when it has children, which are not checked because
-        /// their parent does not belong where it is.
-        let unchecked: String?
+        /// A hash of the XML around it, to tell which of several same ones is the old one.
+        let context: Int
+        /// A hash of the element itself when what it holds is not checked, because it
+        /// does not belong where it is.
+        var unchecked: Int?
+        /// Whether something was taken out of the element before it was found to
+        /// lack a child, which may be the one it lacks.
+        var mayFollowFromRemoval = false
     }
 
     struct Result {
         var findings: [Finding] = []
         /// Whether the search was given up before the end.
         var isIncomplete = false
+        var hasSkippedChoice = false
     }
 
     /// Rounds of taking out what does not belong; see `findings(in:part:)`.
@@ -31,17 +35,26 @@ struct PartValidator {
     func findings(in document: PartDocument, part: String) -> Result {
         document.notePositions()
         document.resolveCompatibility(known: schemas.namespaces)
-        var result = Result()
+        var result = Result(hasSkippedChoice: document.hasSkippedChoice)
         var emptied: Set<Node> = []
         for round in 1... {
-            let errors = Self.withoutRepeats(validate(document))
+            guard let found = validate(document) else {
+                result.isIncomplete = true
+                return result
+            }
+            let errors = Self.withoutRepeats(found)
+            // The tree stays as it is within a round, and many findings can share a parent.
+            var contexts: [Node: Int] = [:]
+            func finding(_ error: RawError) -> Finding { self.finding(error, part: part, contexts: &contexts) }
             let misplaced = errors.filter { $0.kind == .unexpectedElement && $0.node != document.root }.flatMap(Self.withRepeats)
-            result.findings += misplaced.map { finding($0, part: part) }
+            result.findings += misplaced.map(finding)
             if misplaced.isEmpty || round == Self.maximumRounds {
                 result.isIncomplete = !misplaced.isEmpty
-                // What has been taken out may be just what is missing now.
-                result.findings += errors.filter { $0.kind != .unexpectedElement || $0.node == document.root }
-                    .filter { !($0.kind == .missingElement && emptied.contains($0.node)) }.map { finding($0, part: part) }
+                result.findings += errors.filter { $0.kind != .unexpectedElement || $0.node == document.root }.map { error in
+                    var found = finding(error)
+                    found.mayFollowFromRemoval = error.kind == .missingElement && emptied.contains(error.node)
+                    return found
+                }
                 return result
             }
             for error in misplaced {
@@ -73,21 +86,25 @@ struct PartValidator {
 
     private final class ErrorLog {
         var errors: [RawError] = []
+        let root: Node
+
+        init(root: Node) { self.root = root }
     }
 
-    private func validate(_ document: PartDocument) -> [RawError] {
-        let log = ErrorLog()
+    /// Nil when libxml2 could not check the document.
+    private func validate(_ document: PartDocument) -> [RawError]? {
+        let log = ErrorLog(root: document.root)
         let context = xmlSchemaNewValidCtxt(schemas.schema)
         defer { xmlSchemaFreeValidCtxt(context) }
-        xmlSchemaSetValidStructuredErrors(context, { log, error in
-            guard let log, let error = error?.pointee, var node = error.node?.assumingMemoryBound(to: xmlNode.self) else { return }
+        xmlSchemaSetValidStructuredErrors(context, { pointer, error in
+            guard let pointer, let error = error?.pointee else { return }
+            let log = Unmanaged<ErrorLog>.fromOpaque(pointer).takeUnretainedValue()
+            var node = error.node?.assumingMemoryBound(to: xmlNode.self) ?? log.root
             if node.pointee.type == XML_ATTRIBUTE_NODE, let owner = node.pointee.parent { node = owner }
             let message = error.message.map { String(cString: $0) } ?? "", code = UInt32(bitPattern: error.code)
-            Unmanaged<ErrorLog>.fromOpaque(log).takeUnretainedValue().errors.append(
-                RawError(node: node, kind: PartValidator.kind(code, message), code: code, message: message))
+            log.errors.append(RawError(node: node, kind: PartValidator.kind(code, message), code: code, message: message))
         }, Unmanaged.passUnretained(log).toOpaque())
-        xmlSchemaValidateDoc(context, document.document)
-        return log.errors
+        return xmlSchemaValidateDoc(context, document.document) < 0 ? nil : log.errors
     }
 
     private static func kind(_ code: UInt32, _ message: String) -> SchemaViolation.Kind {
@@ -127,14 +144,16 @@ struct PartValidator {
         "http://www.w3.org/XML/1998/namespace": "xml",
     ]
 
-    private func finding(_ error: RawError, part: String) -> Finding {
+    private func finding(_ error: RawError, part: String, contexts: inout [Node: Int]) -> Finding {
         var message = error.message.trimmingCharacters(in: .whitespacesAndNewlines)
         for (namespace, prefix) in Self.prefixes { message = message.replacingOccurrences(of: "{\(namespace)}", with: "\(prefix):") }
         // What could have come instead depends on the elements before it.
         let detail = [.unexpectedElement, .missingElement].contains(error.kind) ? "" : message
         let around = error.node.pointee.parent.flatMap { $0.pointee.type == XML_ELEMENT_NODE ? $0 : nil } ?? error.node
+        let context = contexts[around] ?? around.serialized.hashValue
+        contexts[around] = context
         return Finding(violation: SchemaViolation(part: part, path: error.node.path, kind: error.kind, message: message),
-                       identity: "\(error.kind) \(error.node.pathWithoutPositions) \(detail)", context: around.serialized,
-                       unchecked: error.kind == .unexpectedElement && !error.node.childElements.isEmpty ? error.node.serialized : nil)
+                       identity: "\(error.kind) \(error.node.pathWithoutPositions) \(detail)", context: context,
+                       unchecked: [.unexpectedElement, .other].contains(error.kind) ? error.node.serialized.hashValue : nil)
     }
 }

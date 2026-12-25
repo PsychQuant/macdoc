@@ -28,7 +28,10 @@ final class SchemaCheckTests: XCTestCase {
             <xsd:element name="pStyle" type="Value" minOccurs="0"/><xsd:element name="jc" type="Jc" minOccurs="0"/>
           </xsd:sequence></xsd:complexType>
           <xsd:complexType name="Text"><xsd:simpleContent><xsd:extension base="xsd:string"><xsd:attribute ref="xml:space"/></xsd:extension></xsd:simpleContent></xsd:complexType>
-          <xsd:complexType name="Run"><xsd:choice maxOccurs="unbounded"><xsd:element name="t" type="Text"/><xsd:element name="pict" type="Value"/></xsd:choice></xsd:complexType>
+          <xsd:complexType name="Run"><xsd:choice maxOccurs="unbounded"><xsd:element name="t" type="Text"/><xsd:element name="pict" type="Value"/><xsd:element name="f" type="Fraction"/></xsd:choice></xsd:complexType>
+          <xsd:complexType name="Fraction"><xsd:sequence>
+            <xsd:element name="fPr" type="Text" minOccurs="0"/><xsd:element name="num" type="Text"/><xsd:element name="den" type="Text"/>
+          </xsd:sequence></xsd:complexType>
           <xsd:complexType name="Paragraph"><xsd:sequence>
             <xsd:element name="pPr" type="Properties" minOccurs="0"/><xsd:element name="r" type="Run" minOccurs="0" maxOccurs="unbounded"/>
           </xsd:sequence></xsd:complexType>
@@ -123,8 +126,12 @@ final class SchemaCheckTests: XCTestCase {
         }
         let attributes = "xmlns:mc=\"\(PartDocument.compatibility)\""
         let picture = "<w:pict w:val=\"1\"/>"
-        XCTAssertEqual(try report(docx(run("<n:new/>", "n", picture), attributes: attributes)).violations, [])
-        XCTAssertEqual(try report(docx(run(picture, "w", "<w:x/>"), attributes: attributes)).violations, [])
+        let old = try report(docx(run("<n:new/>", "n", picture), attributes: attributes))
+        XCTAssertEqual(old.violations, [])
+        XCTAssertEqual(old.partsWithSkippedChoices, ["word/document.xml"])
+        let current = try report(docx(run(picture, "w", "<w:x/>"), attributes: attributes))
+        XCTAssertEqual(current.violations, [])
+        XCTAssertEqual(current.partsWithSkippedChoices, [])
         XCTAssertEqual(try paths(report(docx(run("<n:new/>", "n", "<w:x/>"), attributes: attributes))),
                        ["/w:document/w:body/w:p/w:r/w:x"])
     }
@@ -143,6 +150,7 @@ final class SchemaCheckTests: XCTestCase {
         let report = try report(docx("", others: ["word/document.xml": strict]))
         XCTAssertEqual(report.checkedParts, [])
         XCTAssertEqual(report.uncheckedParts, ["word/document.xml"])
+        XCTAssertEqual(report.missedParts, ["word/document.xml"])
     }
 
     func testBrokenXMLAndDocumentTypes() throws {
@@ -165,6 +173,52 @@ final class SchemaCheckTests: XCTestCase {
         XCTAssertEqual(elsewhere.knownViolations, 1)
         XCTAssertEqual(elsewhere.incompleteParts, [])
         XCTAssertEqual(try report(docx("<w:x><w:r><w:t/></w:r></w:x>" + Self.inOrder), original: original).incompleteParts, ["word/document.xml"])
+    }
+
+    func testAnyChangeToAnOldMistakeIsNotCalledChecked() throws {
+        for (before, after) in [
+            // Misplaced and without children: its own attributes are not checked either.
+            (Self.swapped, Self.swapped.replacingOccurrences(of: "<w:pStyle w:val=\"A\"/>", with: "<w:pStyle/>")),
+            // An element where only text may be.
+            ("<w:p><w:r><w:t><w:x/></w:t></w:r></w:p>", "<w:p><w:r><w:t><w:x><w:y/></w:x></w:t></w:r></w:p>"),
+        ] {
+            let report = try report(docx(after), original: docx(before))
+            XCTAssertEqual(report.violations, [], after)
+            XCTAssertEqual(report.incompleteParts, ["word/document.xml"], after)
+        }
+        func broken(_ text: String) throws -> URL { try docx("", others: ["word/document.xml": "<w:document>\(text)"]) }
+        XCTAssertEqual(try report(broken("b"), original: broken("a")).incompleteParts, ["word/document.xml"])
+    }
+
+    func testAnOldMistakeDoesNotHideAMissingElement() throws {
+        func fraction(_ children: String...) -> String {
+            "<w:p><w:r><w:f>" + children.map { "<w:\($0)/>" }.joined() + "</w:f></w:r></w:p>"
+        }
+        let original = try docx(fraction("num", "fPr", "den"))
+        let report = try report(docx(fraction("num", "fPr")), original: original)
+        XCTAssertEqual(report.violations.map(\.kind), [.missingElement])
+        XCTAssertEqual(paths(report), ["/w:document/w:body/w:p/w:r/w:f"])
+        // One element put in the wrong place is one mistake, not a missing one as well.
+        for original in [nil, try docx(fraction("num", "den"))] {
+            XCTAssertEqual(try paths(self.report(docx(fraction("den", "num")), original: original)), ["/w:document/w:body/w:p/w:r/w:f/w:den"])
+        }
+        let known = try self.report(docx(fraction("den", "num") + Self.inOrder), original: docx(fraction("den", "num")))
+        XCTAssertEqual(known.violations, [])
+        XCTAssertEqual(known.knownViolations, 1)
+    }
+
+    func testPartsThatShouldHaveBeenCheckedAreNamed() throws {
+        let styles = "<w:styles xmlns:w=\"\(Self.w)\"/>", strict = "<w:styles xmlns:w=\"http://purl.oclc.org/ooxml/wordprocessingml/main\"/>"
+        let original = try docx(Self.inOrder, others: ["word/styles.xml": styles])
+        for (part, text) in [("word/document.xml", "<document><body/></document>"), ("word/styles.xml", "<styles/>"), ("word/styles.xml", strict)] {
+            let changed = try docx(Self.inOrder, others: ["word/styles.xml": styles].merging([part: text]) { $1 })
+            XCTAssertEqual(try report(changed, original: original).missedParts, [part])
+        }
+        XCTAssertEqual(try report(docx(Self.inOrder, others: ["word/styles.xml": strict])).missedParts, ["word/styles.xml"])
+        // The package says which part is the main one.
+        let relationships = "<Relationships><Relationship Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"/word/main.xml\"/></Relationships>"
+        XCTAssertEqual(try report(docx(Self.inOrder, others: ["_rels/.rels": relationships])).missedParts, ["word/main.xml"])
+        XCTAssertEqual(try report(docx(Self.inOrder, others: ["_rels/.rels": relationships, "word/main.xml": "<x/>"])).missedParts, ["word/main.xml"])
     }
 
     func testUnusableSchemasAndFiles() throws {

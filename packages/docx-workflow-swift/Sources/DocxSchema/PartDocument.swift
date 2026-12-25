@@ -11,6 +11,9 @@ final class PartDocument {
     let document: xmlDocPtr
     let root: Node
     private var removed: [Node] = []
+    /// Whether `resolveCompatibility` passed over an `mc:Choice`, such as the text
+    /// box that current versions of Word show.
+    private(set) var hasSkippedChoice = false
 
     static let compatibility = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 
@@ -115,6 +118,7 @@ final class PartDocument {
                 let branch = child.childElements.first { option in
                     option.localName == "Fallback" || (option.localName == "Choice" && requirements(of: option).allSatisfy(state.known.contains))
                 }
+                if child.childElements.contains(where: { $0.localName == "Choice" && $0 != branch }) { hasSkippedChoice = true }
                 replace(child, withContentOf: branch)
             } else if state.ignores(child.namespace) {
                 replace(child, withContentOf: state.keepsContent(of: child) ? child : nil)

@@ -2,7 +2,7 @@
 
 ### Requirement: WordprocessingML parts are checked against caller-supplied schemas
 
-`SchemaCheck` SHALL validate every XML part whose root element is in the Transitional WordprocessingML namespace against the schemas in a directory the caller names. It SHALL list the other XML parts as unchecked. The schemas SHALL NOT be part of the repository. A directory without a schema for that namespace, or with more than one file for any namespace, SHALL be refused.
+`SchemaCheck` SHALL validate every XML part whose root element is in the Transitional WordprocessingML namespace against the schemas in a directory the caller names. It SHALL list the other XML parts as unchecked, and name as missed those without which the document cannot be said to follow the schema: the main part, a part in the Strict namespace, and a part the original has in the Transitional one. The schemas SHALL NOT be part of the repository. A directory without a schema for that namespace, or with more than one file for any namespace, SHALL be refused.
 
 #### Scenario: Swapped paragraph properties are reported
 
@@ -12,7 +12,12 @@
 #### Scenario: A Strict document is not called valid
 
 - **WHEN** the main part is in the Strict namespace
-- **THEN** it is listed as unchecked and no part is listed as checked
+- **THEN** it is listed as unchecked and as missed, and no part is listed as checked
+
+#### Scenario: A part that has lost its namespace
+
+- **WHEN** a part is in the Transitional namespace in the original and in none in the new file
+- **THEN** it is listed as missed
 
 ### Requirement: Extension content does not cause violations
 
@@ -26,7 +31,7 @@ Before validating, the check SHALL resolve markup compatibility: it drops elemen
 #### Scenario: The branch a reader would take is the one checked
 
 - **WHEN** a `mc:Choice` requires a namespace the schemas do not define and the `mc:Fallback` holds a misplaced element
-- **THEN** the violation in the fallback is reported
+- **THEN** the violation in the fallback is reported and the part is listed as having a skipped choice
 
 ### Requirement: Only what the original does not have is reported
 
@@ -44,7 +49,13 @@ With an original, the check SHALL validate only the parts whose bytes differ fro
 - **WHEN** a paragraph with a swapped `w:pPr` is added after it
 - **THEN** the swapped `w:pPr` is reported
 
+#### Scenario: A missing element beside an old mistake
+
+- **GIVEN** an original where one child of an element is misplaced and no required child is missing
+- **WHEN** a required child of that element is removed
+- **THEN** the missing child is reported
+
 #### Scenario: A change out of reach
 
-- **WHEN** the content of an element that is misplaced in both files differs
+- **WHEN** an element that is misplaced in both files differs in its attributes or content
 - **THEN** the part is listed as incompletely checked

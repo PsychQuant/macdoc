@@ -22,10 +22,10 @@ final class DocxValidateCommandTests: XCTestCase {
 
     override func tearDown() { try? FileManager.default.removeItem(at: directory) }
 
-    private func docx(_ body: String) throws -> String {
+    private func docx(_ body: String, namespace: String = w) throws -> String {
         let url = directory.appendingPathComponent("\(UUID().uuidString).docx")
         let archive = try Archive(url: url, accessMode: .create)
-        let data = Data("<w:document xmlns:w=\"\(Self.w)\">\(body)</w:document>".utf8)
+        let data = Data("<w:document xmlns:w=\"\(namespace)\">\(body)</w:document>".utf8)
         try archive.addEntry(with: "word/document.xml", type: .file, uncompressedSize: Int64(data.count)) { position, size in
             data.subdata(in: Int(position)..<Int(position) + size)
         }
@@ -53,6 +53,12 @@ final class DocxValidateCommandTests: XCTestCase {
         let result = try validate(docx("<w:b>x</w:b><w:a/>"), "--original", docx("<w:b/><w:a/>"))
         XCTAssertEqual(result.exitCode, 0, result.stdout + result.stderr)
         XCTAssertTrue(result.stdout.contains("原檔本來就有的問題：1 個。"), result.stdout)
+    }
+
+    func testFailsWhenTheMainPartCannotBeChecked() throws {
+        let result = try validate(docx("", namespace: "urn:other"), "--original", docx("<w:a/>"))
+        XCTAssertEqual(result.exitCode, 1, result.stdout + result.stderr)
+        XCTAssertTrue(result.stdout.contains("應該檢查但無法檢查：word/document.xml"), result.stdout)
     }
 
     func testExplainsMissingSchemas() throws {

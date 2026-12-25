@@ -339,7 +339,7 @@ macdoc pdf visual-diff --original blank.pdf --reproduced filled.pdf --overlay ov
 macdoc docx validate out.docx --original in.docx --schemas ~/ecma376/xsd
 ```
 
-依 WordprocessingML 的 schema 檢查元素順序、必要屬性與屬性值，回報 part、位置與原因；有問題時以非 0 結束。給 `--original` 時只檢查和原檔不同的 part，原檔本來就有的問題不報。Word 自己的延伸內容（`w14` 等）與 `mc:Ignorable` 標示的內容不檢查。符合 schema 不代表 Word 一定打得開。
+依 WordprocessingML 的 schema 檢查元素順序、必要屬性與屬性值，回報 part、位置與原因；有問題時以非 0 結束。給 `--original` 時只檢查和原檔不同的 part，原檔本來就有的問題不報。主文件無法檢查（例如 Strict 格式），或原檔可以檢查的 part 變成無法檢查時，也以非 0 結束。Word 自己的延伸內容（`w14` 等）與 `mc:Ignorable` 標示的內容不檢查。符合 schema 不代表 Word 一定打得開。
 
 schema 檔不隨 macdoc 提供：從 [ECMA-376 頁面](https://ecma-international.org/publications-and-standards/standards/ecma-376/)下載**第 5 版的 Part 4**，解開裡面的 `OfficeOpenXML-XMLSchema-Transitional.zip`。沒給 `--schemas` 時讀 `~/.config/macdoc/schemas/docx`。第 1 版的 schema 會把新版 Word 正常寫出的內容判成錯誤，所以拒絕使用。
 

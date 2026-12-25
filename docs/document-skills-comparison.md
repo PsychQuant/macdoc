@@ -20,7 +20,7 @@
 
 | # | 項目 | upstream 的位置 | macdoc 現況 | 判斷 | 去處 |
 |---|---|---|---|---|---|
-| 1 | OOXML 結構驗證器，可用原檔當基準 | `scripts/office/validate.py`、`validators/`、`schemas/` | Layer 1 關卡檢查封裝與位元組保留，沒有 XSD 與 id 檢查；pptx 沒有任何驗證 | 可以補 | #278、#290、#327；docx 的 XSD 見 §10 |
+| 1 | OOXML 結構驗證器，可用原檔當基準 | `scripts/office/validate.py`、`validators/`、`schemas/` | Layer 1 關卡檢查封裝與位元組保留，docx 的 XSD 驗證是 `macdoc docx validate`（#354），沒有 id 檢查；pptx 沒有任何驗證 | 可以補 | #278、#290、#327；docx 的 XSD 見 §10 |
 | 2 | docx 的專屬檢查（`xml:space`、`paraId` 上限、樣式 id 重複、註解標記、修訂標記） | `validators/docx.py`、`validators/redlining.py` | 各自散在規格與 issue 裡 | 部分已有，四點可以補 | #336 的 C6、#324、#338、#262 |
 | 3 | pptx 產生時會讓檔案損毀的寫法 | `pptx/SKILL.md`〈Creating with pptxgenjs — gotchas〉 | macdoc 不用 pptxgenjs；格式層的幾條還沒寫成規格 | 格式層的可以補，函式庫層的不適用 | #291、#290 |
 | 4 | 結構化簡報（theme、layout、placeholder、section） | `pptx/SKILL.md`〈Structured decks〉、`scripts/apply_theme.js` | che-pptx-mcp 能讀 theme、master、layout，不能寫 theme | 可以補（設計輸入） | #290、#90 |
@@ -52,7 +52,7 @@ upstream 自己寫明「通過不代表檔案有效」：有些 PowerPoint 會�
 **macdoc 現況。** `docx-mutation-certification` 規格的 Layer 1 關卡（`macdoc docx apply`）檢查：part 的集合
 不變、意圖範圍外的 part 逐位元組相同、`DocxReader` 能重新開啟、每個 `.xml`／`.rels` 格式正確、每個 part
 都有 content type、每個內部 relationship 的目標都存在。`word render --verify-against` 做 part 層級的逐位元組
-比對。這兩者比 upstream 的「以原檔為基準」更嚴，因為沒動的地方必須一模一樣。沒有的是：XSD 驗證、id 唯一性、
+比對。這兩者比 upstream 的「以原檔為基準」更嚴，因為沒動的地方必須一模一樣。`docx apply` 沒有的是：XSD 驗證、id 唯一性、
 `r:id` 引用的檢查；pptx 這一側完全沒有驗證。
 
 **可以補的。**
@@ -60,8 +60,8 @@ upstream 自己寫明「通過不代表檔案有效」：有些 PowerPoint 會�
 1. **被改動的 part 做 XSD 驗證，以原檔為基準只報新錯誤。** 逐位元組保留證明「沒動的地方沒壞」，但說不了
    「改動的地方合法」：raw slot 的替換目前只驗 XML 格式正確（#171），typed 重寫也只靠重新讀取。對 swiftify 的
    pptx 版本（#278）與 md → pptx（#290）尤其需要，因為那兩條路沒有 Word 那一套探針。Swift 這邊可以用系統內建
-   libxml2 的 XML Schema 驗證（符合原生優先原則），**還沒有實測**；schema 檔要另外確認來源與授權，不能直接假設
-   可以從 upstream 搬。
+   libxml2 的 XML Schema 驗證（符合原生優先原則），schema 檔要另外確認來源與授權，不能直接假設
+   可以從 upstream 搬。docx 這部分已由 `macdoc docx validate` 補上（#354），schema 檔由使用者自備。
 2. **id 唯一性與 `r:id` 引用。** `word form apply --insert-after`、未來的 `--slot-list`（#327）與 pptx 的複製投影片
    都會新增元素，其中有些帶 id 或引用 relationship；這類檢查便宜，適合放進 Layer 1 或 DocxForm 的結果檢查。
 3. **「通過不代表有效」要照寫。** macdoc 的證書目前把 Layer 2、Layer 3 記為 `notEvaluated`，做法一致；加了 XSD
