@@ -18,6 +18,7 @@
 #   scripts/ci-gate.sh                 # root + packages + shell tests
 #   scripts/ci-gate.sh --shell-only    # scripts/tests/*.sh only (no Swift toolchain needed)
 #   scripts/ci-gate.sh --skip-packages # root swift test + shell tests
+#   scripts/ci-gate.sh --skip-root     # packages + shell tests
 #   scripts/ci-gate.sh --resolver-fingerprint-checking warn   # see below
 #
 # Point the IDD gate at it: `ci.command` in .claude/.idd/local.json
@@ -44,6 +45,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --shell-only) RUN_SWIFT=0; RUN_PACKAGES=0 ;;
         --skip-packages) RUN_PACKAGES=0 ;;
+        --skip-root) RUN_SWIFT=0 ;;
         -h|--help) awk 'NR > 1 { if (!/^#/) exit; print }' "$ROOT/scripts/ci-gate.sh"; exit 0 ;;
         --resolver-fingerprint-checking)
             case "${2:-}" in
