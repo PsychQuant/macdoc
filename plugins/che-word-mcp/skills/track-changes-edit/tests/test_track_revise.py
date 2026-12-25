@@ -513,6 +513,92 @@ class TrackRevise(unittest.TestCase):
         self.assertIn("uncompressed", proc.stderr)
         self.assertFalse(self.dst.exists())
 
+    # ---------- order, placement and registration (second review) ----------
+
+    def test_two_insertions_at_one_point_follow_the_text_not_the_spec(self):
+        src = self.docx("a.docx", [("00000005", "<w:r><w:t>甲與乙差異</w:t></w:r>")])
+        changes = [{"old": "差異", "new": "的差異"}, {"old": "乙", "new": "乙組"}]
+        one_group = [{"paragraph": "00000005", "comment": "x", "changes": changes}]
+        two_groups = [{"paragraph": "00000005", "comment": "x", "changes": [c]} for c in changes]
+        for number, revisions in enumerate((one_group, two_groups)):
+            dst = self.dir / f"out{number}.docx"
+            proc = run(self.spec(revisions), src, dst)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            p = para(part(dst, "word/document.xml"), "00000005")
+            self.assertEqual(accept_all(p), "甲與乙組的差異")
+            self.assertEqual(reject_all(p), "甲與乙差異")
+            last_mark = max(m.end() for m in re.finditer(r"</w:ins>", p))
+            self.assertLessEqual(last_mark, max(m.start() for m in re.finditer("<w:commentRangeEnd", p)),
+                            "every insertion is inside a comment range")
+
+    def test_whole_paragraph_comment_stays_behind_the_paragraph_properties(self):
+        for number, ppr in enumerate(("<w:pPr/>", "\n  <w:pPr/>", '\n  <w:pPr>\n<w:jc w:val="center"/></w:pPr>',
+                                      "<!-- <w:p> --><w:pPr />")):
+            src = self.docx("a.docx", [("00000005", f"{ppr}<w:r><w:t>abc</w:t></w:r>"), PARAS[0]])
+            dst = self.dir / f"out{number}.docx"
+            proc = run(self.spec(comments=[{"paragraph": "00000005", "text": "x"}]), src, dst)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            p = para(part(dst, "word/document.xml"), "00000005")
+            self.assertLess(p.rindex("pPr"), p.index("<w:commentRangeStart"), p)
+
+    def test_registration_is_recognised_however_it_is_written(self):
+        src = self.dir / "a.docx"
+        build_docx(src, with_comments=True)
+        rels, types = part(src, "word/_rels/document.xml.rels"), part(src, "[Content_Types].xml")
+        variants = [(rels.replace('"', "'"), types), (rels.replace("<Relationship ", "<Relationship\n  "), types),
+                    (rels, types.replace('"', "'")), (rels, types.replace("<Override ", "<Override\n"))]
+        for number, (new_rels, new_types) in enumerate(variants):
+            changed = self.docx(f"v{number}.docx", PARAS, {"word/_rels/document.xml.rels": new_rels,
+                                                           "[Content_Types].xml": new_types}, with_comments=True)
+            dst = self.dir / f"out{number}.docx"
+            proc = run(self.spec(comments=[{"paragraph": "00000004", "text": "x"}]), changed, dst)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(part(dst, "word/_rels/document.xml.rels"), new_rels)
+            self.assertEqual(part(dst, "[Content_Types].xml"), new_types)
+
+    def test_a_new_relationship_id_is_not_taken_already(self):
+        src = self.dir / "a.docx"
+        build_docx(src)
+        rels = part(src, "word/_rels/document.xml.rels").replace('"', "'")
+        src = self.docx("b.docx", PARAS, {"word/_rels/document.xml.rels": rels})
+        proc = run(self.spec(comments=[{"paragraph": "00000004", "text": "x"}]), src, self.dst)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        ids = re.findall(r"""\sId=["']([^"']+)""", part(self.dst, "word/_rels/document.xml.rels"))
+        self.assertEqual(len(ids), 2)
+        self.assertEqual(len(set(ids)), 2)
+
+    def test_refuses_a_change_inside_a_simple_field(self):
+        src = self.docx("a.docx", [("00000005", '<w:r><w:t>ab</w:t></w:r><w:fldSimple w:instr="REF x">'
+                                    "<w:r><w:t>9</w:t></w:r></w:fldSimple>")])
+        proc = run(self.spec([{"paragraph": "00000005", "comment": "x", "changes": [{"old": "ab9", "new": "ab8"}]}]),
+                   src, self.dst)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("field", proc.stderr)
+
+    def test_a_misspelled_or_empty_spec_is_refused(self):
+        good = {"paragraph": "00000001", "comment": "x", "changes": [{"old": "選定", "new": "評估"}]}
+        for spec in ({"author": "A", "revision": [good]}, {"author": "A"},
+                     self.spec([dict(good, reason="y")]), self.spec(comments=[{"paragraph": "00000004", "txt": "x"}]),
+                     self.spec([dict(good, changes=[{"old": "選定", "new": "評估", "note": "z"}])])):
+            proc = run(spec, self.src, self.dst)
+            self.assertNotEqual(proc.returncode, 0, spec)
+            self.assertIn("refused:", proc.stderr)
+            self.assertFalse(self.dst.exists())
+
+    def test_find_means_the_original_text_even_after_a_revision(self):
+        proc = run(self.spec([{"paragraph": "00000001", "comment": "x", "changes": [{"old": "選定", "new": "評估"}]}],
+                             [{"find": "小組選定甲案", "text": "整段提問"}]), self.src, self.dst)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("整段提問", part(self.dst, "word/comments.xml"))
+
+    def test_every_xml_part_is_checked(self):
+        for number, styles in enumerate(('<!DOCTYPE x [<!ENTITY a "b">]><styles/>', "<broken")):
+            src = self.docx(f"s{number}.docx", PARAS, {"word/styles.xml": styles})
+            proc = run(self.spec(comments=[{"paragraph": "00000004", "text": "x"}]), src, self.dst)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("word/styles.xml", proc.stderr)
+            self.assertFalse(self.dst.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

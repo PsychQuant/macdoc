@@ -44,15 +44,17 @@ import zipfile
 import zlib
 from html import unescape
 from xml.dom import minidom
-from xml.parsers.expat import ExpatError
+from xml.parsers import expat
 from xml.sax.saxutils import escape
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 COMMENTS_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments"
 COMMENTS_CT = "application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"
 MAX_UNCOMPRESSED = 512 * 1024 * 1024
-PARA_TAG = re.compile(r"<w:p(?: [^>]*)?>|</w:p>")
-PPR_TAG = re.compile(r"<w:pPr(?: [^>]*)?>|</w:pPr>")
+ATTRS = r"""(?:\s(?:"[^"]*"|'[^']*'|[^>"'])*)?"""  # a quoted value may hold ">"
+PARA_TAG = re.compile(rf"<w:p{ATTRS}>|</w:p\s*>")
+PPR_TAG = re.compile(rf"<w:pPr(?:{ATTRS}|/)>|</w:pPr\s*>")
+NOT_MARKUP = re.compile(r"<!--.*?-->|<!\[CDATA\[.*?\]\]>", re.S)
 TRACKED = re.compile(r"<w:(?:ins|del|moveFrom|moveTo)(?: [^>]*)?(?<!/)>")
 RUN_REVISION_MARKS = re.compile(
     r"<w:rPrChange [^>]*(?<!/)>.*?</w:rPrChange>|<w:(?:rPrChange|ins|del|moveFrom|moveTo) [^>]*/>", re.S)
@@ -68,10 +70,15 @@ class SpecError(Exception):
 
 
 class Span:
-    """A slice of the document: where it starts and ends, and its text."""
+    """A paragraph of the document: where it starts and ends, its start tag, and its text."""
 
-    def __init__(self, xml, start, end):
-        self.start, self.end, self.xml = start, end, xml[start:end]
+    def __init__(self, xml, start, end, tag):
+        self.start, self.end, self.xml, self.tag = start, end, xml[start:end], tag
+
+
+def markup_only(xml):
+    """The same text with comments and CDATA blanked out, so what they hold is not taken for tags."""
+    return NOT_MARKUP.sub(lambda m: " " * len(m.group(0)), xml)
 
 
 def paragraphs(xml):
@@ -80,46 +87,52 @@ def paragraphs(xml):
     Self-closing paragraphs are empty and are left out. The depth is counted, so
     a paragraph that holds a text box ends at its own end tag.
     """
-    spans, depth, start = [], 0, 0
-    for tag in PARA_TAG.finditer(xml):
-        if tag.group(0) == "</w:p>":
+    spans, depth, start, start_tag = [], 0, 0, ""
+    for tag in PARA_TAG.finditer(markup_only(xml)):
+        if tag.group(0).startswith("</"):
             depth -= 1
             if depth == 0:
-                spans.append(Span(xml, start, tag.end()))
+                spans.append(Span(xml, start, tag.end(), start_tag))
         elif not tag.group(0).endswith("/>"):
             if depth == 0:
-                start = tag.start()
+                start, start_tag = tag.start(), tag.group(0)
             depth += 1
     return spans
 
 
 def content_start(p):
-    """Offset in paragraph `p` just after its start tag and its w:pPr."""
-    begin = p.index(">") + 1
+    """Offset in paragraph `p` just after its start tag and its w:pPr, which must stay the first child."""
+    markup = markup_only(p)
+    begin = PARA_TAG.match(markup).end()
+    first = re.compile(r"\s*").match(markup, begin).end()
     depth = 0
-    for tag in PPR_TAG.finditer(p, begin):
-        if depth == 0 and tag.start() != begin:
+    for tag in PPR_TAG.finditer(markup, begin):
+        if depth == 0 and tag.start() != first:
             return begin  # not the paragraph's own properties
         if tag.group(0).endswith("/>"):
             if depth == 0:
                 return tag.end()
         else:
-            depth += -1 if tag.group(0) == "</w:pPr>" else 1
+            depth += -1 if tag.group(0).startswith("</") else 1
             if depth == 0:
                 return tag.end()
     return begin
 
 
-def well_formed(data):
-    """Parse-check XML that may come from an untrusted document.
+def well_formed(data, name):
+    """Parse-check a part that may come from an untrusted document.
 
-    OOXML parts never carry a DTD, so any DOCTYPE or ENTITY declaration is
-    refused before parsing; with no declarations there is nothing to expand.
+    OOXML parts never carry a DTD, so any DOCTYPE is refused; with no
+    declarations there is no entity to expand.
     """
-    text = data.decode("utf-8") if isinstance(data, bytes) else data
-    if "<!DOCTYPE" in text or "<!ENTITY" in text:
-        raise SpecError("XML with a DOCTYPE or ENTITY declaration is not a valid OOXML part")
-    minidom.parseString(text.encode("utf-8"))
+    def refuse(*_):
+        raise SpecError(f"{name}: a DOCTYPE or ENTITY declaration does not belong in an OOXML part")
+    parser = expat.ParserCreate()
+    parser.StartDoctypeDeclHandler = refuse
+    try:
+        parser.Parse(data, True)
+    except expat.ExpatError as e:
+        raise SpecError(f"{name} is not well-formed XML: {e}") from None
 
 
 # ---------- reading ----------
@@ -129,16 +142,17 @@ def plain(fragment):
 
 
 def has_text_box(p):
-    return len([t for t in PARA_TAG.findall(p) if t != "</w:p>" and not t.endswith("/>")]) > 1
+    return len([t for t in PARA_TAG.findall(markup_only(p)) if t[1] != "/" and not t.endswith("/>")]) > 1
 
 
 def locate(xml, target):
     """Return the span of the one paragraph a revision or comment targets."""
     spans = paragraphs(xml)
     if "paragraph" in target:
-        mark = f'w14:paraId="{target["paragraph"]}"'
-        hits = [s for s in spans if mark in s.xml[:s.xml.index(">")]]
-        inside = [s for s in spans if s not in hits and mark in s.xml]
+        mark = re.compile(rf"""\sw14:paraId\s*=\s*(["']){re.escape(str(target["paragraph"]))}\1""")
+        hits = [s for s in spans if mark.search(s.tag)]
+        inside = [s for s in spans if s not in hits
+                  and any(mark.search(t) for t in PARA_TAG.findall(s.xml) if not t.endswith("/>"))]
         label = f'paragraph {target["paragraph"]}'
     elif "find" in target:
         hits = [s for s in spans if target["find"] in plain(s.xml)]
@@ -216,8 +230,9 @@ def range_end(cid):
 
 
 def diff_ops(text, groups, writer):
-    """Character-level ops (start, end, inserted, comment id) and each comment's span."""
-    ops, spans = [], {}
+    """Character-level ops (start, end, inserted, comment id, where its `old` starts, its order), each
+    comment's span, and the text the paragraph should read once everything is accepted."""
+    ops, spans, whole = [], {}, []
     for comment, pairs in groups:
         cid = writer.new_comment(comment)
         lo = hi = None
@@ -227,35 +242,44 @@ def diff_ops(text, groups, writer):
             if count != 1:
                 raise SpecError(f"{old!r}: {'not found' if not count else f'{count} matches'} in the paragraph")
             base = text.index(old)
+            whole.append((base, base + len(old), new))
             for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
                 if tag != "equal":
-                    ops.append((base + i1, base + i2, new[j1:j2], cid))
+                    ops.append((base + i1, base + i2, new[j1:j2], cid, base))
                     lo = base + i1 if lo is None else min(lo, base + i1)
                     hi = base + i2 if hi is None else max(hi, base + i2)
         if lo is None:
             raise SpecError(f"revision with comment {comment[:40]!r} changes nothing")
         spans[cid] = (lo, hi)
-    ops.sort(key=lambda o: (o[0], o[1]))
+    # Two insertions at one point follow the order of the text they belong to, not the order of the spec.
+    ops.sort(key=lambda o: (o[0], o[1], o[4]))
+    whole.sort()
+    apart = all(a[1] <= b[0] for a, b in zip(whole, whole[1:]))
     for a, b in zip(ops, ops[1:]):
         if a[1] > b[0]:
             raise SpecError("two changes overlap in the same paragraph")
-    return ops, spans
+        if a[:2] == b[:2] and not apart:
+            raise SpecError("two changes insert at the same place and their 'old' texts overlap; join them into one")
+    # The expected text is worked out from whole old/new pairs, apart from the ops, so that it can catch
+    # a mistake in them. Only pairs that share text (never at one insertion point) need the ops for it.
+    want, at = [], 0
+    for lo, hi, new in (whole if apart else [o[:3] for o in ops]):
+        want += [text[at:lo], new]
+        at = hi
+    return ops, spans, "".join(want) + text[at:]
 
 
 def revise_paragraph(p, groups, writer):
     """Return the paragraph with its revisions, and the text it reads once they are accepted."""
     refuse_tracked(p)
+    if "<w:fldSimple" in p:
+        raise SpecError("the target paragraph holds a field; Word would overwrite a change in its result")
     text = plain(p)
-    ops, spans = diff_ops(text, groups, writer)
-    want, at = [], 0
-    for lo, hi, new, _ in ops:
-        want += [text[at:lo], new]
-        at = hi
-    want = "".join(want) + text[at:]
+    ops, spans, want = diff_ops(text, groups, writer)
     starts = {}
     for cid, (lo, _) in spans.items():
         starts.setdefault(lo, []).append(cid)
-    last_op = {cid: max((o for o in ops if o[3] == cid), key=lambda o: (o[1], o[0])) for cid in spans}
+    last_op = {o[3]: o for o in ops}  # ops are in the order they are written
     inserts = {}  # point -> insertions waiting there
     for o in ops:
         if o[0] == o[1]:
@@ -356,7 +380,7 @@ def comment_paragraph(p, text, writer):
     if not RUN.search(p):
         raise SpecError("paragraph to comment on has no runs")
     cid = writer.new_comment(text)
-    s, e = content_start(p), len(p) - len("</w:p>")
+    s, e = content_start(p), p.rindex("</w:p")
     return p[:s] + range_start(cid) + p[s:e] + range_end(cid) + p[e:]
 
 
@@ -409,7 +433,7 @@ def comments_part(existing, writer, initials):
     if existing is None:
         return (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
                 f'<w:comments xmlns:w="{W}">{items}</w:comments>')
-    opened = re.sub(r"<w:comments((?: [^>]*)?)/>", r"<w:comments\1></w:comments>", existing, count=1)
+    opened = re.sub(r"<w:comments((?:\s[^>]*)?)/>", r"<w:comments\1></w:comments>", existing, count=1)
     head, end, tail = opened.rpartition("</w:comments>")
     if not end:
         raise SpecError("word/comments.xml is not written the way this script can extend; add the comments in Word instead")
@@ -426,30 +450,58 @@ def register_comments(parts):
         if name not in parts:
             raise SpecError(f"{name} is missing from the package")
     rels, ct = parts[rels_name].decode("utf-8"), parts[ct_name].decode("utf-8")
-    links = [t for t in re.findall(r"<Relationship [^>]*>", rels) if f'Type="{COMMENTS_TYPE}"' in t]
-    targets = [re.search(r'Target="([^"]*)"', t).group(1) for t in links]
-    if any(t not in ("comments.xml", "/word/comments.xml") for t in targets):
+    # Read with an XML parser: quotes, line breaks and attribute order may be anything.
+    links = minidom.parseString(parts[rels_name]).getElementsByTagNameNS("*", "Relationship")
+    targets = [e.getAttribute("Target") for e in links if e.getAttribute("Type").endswith("/relationships/comments")]
+    if any(t not in ("comments.xml", "./comments.xml", "/word/comments.xml") for t in targets):
         raise SpecError(f"the document keeps its comments in {targets[0]}, not in word/comments.xml; "
                         "add the comments in Word instead")
-    if not links:
-        ids = [int(i) for i in re.findall(r'Id="rId(\d+)"', rels)] or [0]
-        rels = add_child(rels, "Relationships", f'<Relationship Id="rId{max(ids) + 1}" Type="{COMMENTS_TYPE}" '
+    if not targets:
+        taken, number = {e.getAttribute("Id") for e in links}, 1
+        while f"rId{number}" in taken:
+            number += 1
+        rels = add_child(rels, "Relationships", f'<Relationship Id="rId{number}" Type="{COMMENTS_TYPE}" '
                          'Target="comments.xml"/>')
-    if 'PartName="/word/comments.xml"' not in ct:
+    overrides = minidom.parseString(parts[ct_name]).getElementsByTagNameNS("*", "Override")
+    if "/word/comments.xml" not in [e.getAttribute("PartName").lower() for e in overrides]:
         ct = add_child(ct, "Types", f'<Override PartName="/word/comments.xml" ContentType="{COMMENTS_CT}"/>')
     parts[rels_name], parts[ct_name] = rels.encode(), ct.encode()
 
 
 def add_child(xml, root, child):
-    opened = re.sub(rf"<{root}((?: [^>]*)?)/>", rf"<{root}\1></{root}>", xml, count=1)
+    opened = re.sub(rf"<{root}((?:\s[^>]*)?)/>", rf"<{root}\1></{root}>", xml, count=1)
     head, end, tail = opened.rpartition(f"</{root}>")
     if not end:
         raise SpecError(f"no </{root}> to add the comments registration to")
     return head + child + end + tail
 
 
+KEYS = {"spec": {"author", "initials", "date", "revisions", "comments"},
+        "revision": {"paragraph", "find", "comment", "changes"},
+        "change": {"old", "new"},
+        "comment": {"paragraph", "find", "anchor", "text"}}
+
+
+def check_keys(spec):
+    """A misspelled key would otherwise leave part of the spec out and still report ok."""
+    entries = [("spec", spec)]
+    for rev in spec.get("revisions", []):
+        entries.append(("revision", rev))
+        entries += [("change", c) for c in rev.get("changes", [])]
+    entries += [("comment", c) for c in spec.get("comments", [])]
+    for kind, entry in entries:
+        unknown = sorted(set(entry) - KEYS[kind])
+        if unknown:
+            raise SpecError(f"unknown key {unknown[0]!r} in a {kind}; known keys: {', '.join(sorted(KEYS[kind]))}")
+    if len(entries) == 1:
+        raise SpecError("the spec has no 'revisions' and no 'comments'; nothing to write")
+
+
 def build(spec, parts):
-    well_formed(parts["word/document.xml"])
+    check_keys(spec)
+    for name, data in parts.items():
+        if name.endswith((".xml", ".rels")):
+            well_formed(data, name)
     xml = parts["word/document.xml"].decode("utf-8")
     existing = parts["word/comments.xml"].decode("utf-8") if "word/comments.xml" in parts else None
     used = [int(i) for i in re.findall(r'w:id="(-?\d+)"', xml + (existing or ""))] or [0]
@@ -466,32 +518,36 @@ def build(spec, parts):
     for c in comments:
         if not c.get("text"):
             raise SpecError("comment entry needs 'text'")
-    def index_of(span):
-        return [q.start for q in paragraphs(xml)].index(span.start)
+    # Every target is looked up in the original document, so 'find' means the text the author wrote.
+    index = {s.start: i for i, s in enumerate(paragraphs(xml))}
+    at = [index[locate(original, c).start] for c in comments]
+    for rev in spec.get("revisions", []):
+        by_para.setdefault(index[locate(original, rev).start], []).append((rev["comment"], rev["changes"]))
+    commented += at
+
+    def replace(i, edit):
+        span = paragraphs(xml)[i]
+        return xml[:span.start] + edit(span.xml) + xml[span.end:]
 
     # Anchored comments go on first, against the original text; revisions then skip their markers.
-    for c in (c for c in comments if "anchor" in c):
-        m = locate(xml, c)
-        commented.append(index_of(m))
-        xml = xml[:m.start] + comment_anchor(m.xml, c["anchor"], c["text"], writer) + xml[m.end:]
-    for rev in spec.get("revisions", []):
-        by_para.setdefault(index_of(locate(xml, rev)), []).append((rev["comment"], rev["changes"]))
-    spans = paragraphs(xml)
-    for i in sorted(by_para, reverse=True):
-        m = spans[i]
-        revised, expected[i] = revise_paragraph(m.xml, by_para[i], writer)
-        xml = xml[:m.start] + revised + xml[m.end:]
-    for c in (c for c in comments if "anchor" not in c):
-        m = locate(xml, c)
-        commented.append(index_of(m))
-        xml = xml[:m.start] + comment_paragraph(m.xml, c["text"], writer) + xml[m.end:]
-    well_formed(xml)
+    for i, c in zip(at, comments):
+        if "anchor" in c:
+            xml = replace(i, lambda p: comment_anchor(p, c["anchor"], c["text"], writer))
+    for i, groups in by_para.items():
+        def revise(p):
+            revised, expected[i] = revise_paragraph(p, groups, writer)
+            return revised
+        xml = replace(i, revise)
+    for i, c in zip(at, comments):
+        if "anchor" not in c:
+            xml = replace(i, lambda p: comment_paragraph(p, c["text"], writer))
+    well_formed(xml.encode("utf-8"), "word/document.xml")
     verify(original, xml, expected, commented, writer)
     parts["word/document.xml"] = xml.encode("utf-8")
     parts["word/comments.xml"] = comments_part(existing, writer, spec.get("initials", "")).encode("utf-8")
     register_comments(parts)
     for name in ("word/comments.xml", "word/_rels/document.xml.rels", "[Content_Types].xml"):
-        well_formed(parts[name])
+        well_formed(parts[name], name)
     return writer
 
 
@@ -515,7 +571,7 @@ def main(argv):
         had_comments = "word/comments.xml" in parts
         writer = build(spec, parts)
         write_package(dst, infos, parts, had_comments)
-    except (SpecError, ExpatError, KeyError, ValueError, TypeError, AttributeError, OSError, RuntimeError,
+    except (SpecError, expat.ExpatError, KeyError, ValueError, TypeError, AttributeError, OSError, RuntimeError,
             NotImplementedError, zipfile.BadZipFile, zlib.error) as e:
         print(f"refused: {e}", file=sys.stderr)
         return 1
