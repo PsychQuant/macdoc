@@ -235,6 +235,48 @@ final class MarkdownToWordConverterTests: XCTestCase {
         )
     }
 
+    /// macdoc#361: bold, italics and strikethrough of the label were lost, and
+    /// so was the formatting around the link.
+    func testLinkLabelKeepsItsFormatting() throws {
+        for target in ["https://example.com", "#part"] {
+            let xml = try documentXML("x **o [a **b** *c* ~~d~~ ***e***](\(target))** [p](\(target))")
+            func label(_ formatting: String) throws -> [String] {
+                try texts(xml, xpath: "//w:hyperlink/w:r[w:rPr/w:rStyle/@w:val='Hyperlink'][\(formatting)]")
+            }
+            XCTAssertEqual(try texts(xml, xpath: "//w:hyperlink"), ["a b c d e", "p"], target)
+            XCTAssertEqual(try label("not(w:rPr/w:b)"), ["p"], target)
+            XCTAssertEqual(try label("w:rPr/w:i"), ["c", "e"], target)
+            XCTAssertEqual(try label("w:rPr/w:strike"), ["d"], target)
+        }
+        let xml = try documentXML("[a **b**](https://example.com)")
+        XCTAssertEqual(try texts(xml, xpath: "//w:hyperlink/w:r[w:rPr/w:b]"), ["b"])
+        XCTAssertEqual(try texts(xml, xpath: "//w:hyperlink/w:r[not(w:rPr/w:b)]"), ["a "])
+    }
+
+    /// macdoc#361: a hard break in a label was a newline inside `<w:t>`, which
+    /// Word shows as a space.
+    func testHardBreakInALinkLabelIsABreak() throws {
+        for target in ["https://example.com", "#part"] {
+            let document = try XMLDocument(data: Data(try documentXML("[one  \n**two**](\(target))").utf8))
+            let children = try document.nodes(forXPath: "//w:hyperlink/w:r").map { node in
+                try node.nodes(forXPath: "./w:br").isEmpty ? (node.stringValue ?? "") : "<br>"
+            }
+            XCTAssertEqual(children, ["one", "<br>", "two"], target)
+        }
+    }
+
+    /// macdoc#361: the title taken from the first heading left out its links.
+    func testInferredTitleIncludesLinkText() throws {
+        for (markdown, title) in [
+            ("# About [Site](https://example.com) here", "About Site here"),
+            ("# About [**the** part](#x) here", "About the part here"),
+            ("# [Site](https://example.com)", "Site"),
+            ("# No link", "No link"),
+        ] {
+            XCTAssertEqual(try converter.convertMarkdown(markdown).properties.title, title)
+        }
+    }
+
     func testFencedCodeBlocksUseMonospaceAndShading() throws {
         let markdown = """
         ```swift
