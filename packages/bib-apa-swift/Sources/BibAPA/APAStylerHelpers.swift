@@ -526,8 +526,16 @@ public func toSentenceCase(_ title: String) -> String {
         segments.append((current, false))
     }
 
+    // Math splits the word it stands in ("H$_2$O"), so a single capital that touches
+    // it looks like a one-letter word. It is a symbol and keeps its case (macdoc#362).
+    func touchesMath(_ index: Int) -> Bool {
+        guard segments.indices.contains(index), segments[index].protected else { return false }
+        let text = segments[index].text
+        return text.count > 1 && text.hasPrefix("$") && text.hasSuffix("$")
+    }
+
     var isFirst = true
-    let processed = segments.map { segment -> String in
+    let processed = segments.enumerated().map { (index, segment) -> String in
         if segment.protected {
             // A protected segment with letters is a word: it stays as written and
             // uses up "first word", so the next word is lowercased (#203).
@@ -536,8 +544,15 @@ public func toSentenceCase(_ title: String) -> String {
         }
 
         let words = segment.text.components(separatedBy: " ")
-        let result = words.enumerated().map { (_, word) -> String in
+        let result = words.enumerated().map { (position, word) -> String in
             if word.isEmpty { return word }
+
+            let joinsMath = (position == 0 && touchesMath(index - 1))
+                || (position == words.count - 1 && touchesMath(index + 1))
+            if joinsMath && word.count == 1 && word != word.lowercased() {
+                isFirst = false
+                return word
+            }
 
             if word.count >= 2 && word == word.uppercased()
                 && word.rangeOfCharacter(from: .lowercaseLetters) == nil {

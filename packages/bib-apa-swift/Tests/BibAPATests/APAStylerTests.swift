@@ -367,6 +367,12 @@ final class APAStylerTests: XCTestCase {
             ("{On $F$ Tests} And More", "On $F$ Tests and more"),
             ("A \\$5 Question And A \\$6 Answer", "A $5 question and a $6 answer"),
             ("A $5 Question", "A $5 question"),
+            // A capital joined to math is a symbol, not a one-letter word.
+            ("The H$_2$O Molecule", "The H$_2$O molecule"),
+            ("Voltage-Gated K$^+$ Channels", "Voltage-gated K$^+$ channels"),
+            ("Vitamin B$_{12}$ And C$_4$ Plants", "Vitamin B$_{12}$ and C$_4$ plants"),
+            ("K$^+$ Channels In A $T$ Cell", "K$^+$ channels in a $T$ cell"),
+            ("Costs Of A{\\$5} Bill", "Costs of a$5 bill"),
         ] {
             XCTAssertEqual(sentenceCaseText(title), expected)
         }
