@@ -46,10 +46,11 @@ enum ArticleExtractor {
             if notes.isEmpty {
                 try element.remove()
             } else {
-                // 註腳、致謝放在一般的 footer 或 aside 裡：只留這些。先逐一移出再清空：
-                // SwiftSoup 2.13 的 empty() 不清子元素的 parent，直接 appendChild 會越界當機。
+                // 註腳、致謝放在一般的 footer 或 aside 裡：只留這些。逐一移出，不用 empty()：
+                // SwiftSoup 2.13 的 empty() 不清子元素的 parent，之後再移除那些子元素（例如輪到
+                // 裡面的 nav）會刪錯東西，或越界當機。
                 for note in notes { try note.remove() }
-                _ = element.empty()
+                for child in element.getChildNodes() { try child.remove() }
                 for note in notes { try element.appendChild(note) }
             }
         }

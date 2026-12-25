@@ -282,6 +282,14 @@ final class HTMLArticleTests: XCTestCase {
         XCTAssertEqual(try markdown("<p>Text</p><aside>See <a role=\"doc-noteref\" href=\"#1\">1</a></aside>"), "Text")
     }
 
+    /// SwiftSoup 2.13（CLI 鎖定的版本）曾在這裡少掉註腳或當機；新版看不出來，所以 CLI 測試也有一份。
+    func testNotesBesideAMenuInAPlainFooterAreKept() throws {
+        let notes = "<p role=\"doc-footnote\">NOTE</p><p role=\"doc-footnote\">NOTE2</p>"
+        for footer in ["<nav>menu</nav>\(notes)", "<p>x</p>\(notes)<nav>menu</nav>", "\(notes)<div><aside>menu</aside></div>"] {
+            XCTAssertEqual(try markdown("<p>A</p><footer>\(footer)</footer>"), "A\n\nNOTE\n\nNOTE2", footer)
+        }
+    }
+
     func testUnusableDelimitedTeXIsReported() throws {
         let result = try article("<article><h2>Model</h2><p>\\(a\\) \\[\\text{if $n$}\\]</p></article>")
         XCTAssertTrue(result.markdown.contains("`\\[\\text{if $n$}\\]`"), result.markdown)

@@ -135,6 +135,20 @@ struct ConvertFlagTests {
         }
     }
 
+    /// The package tests resolve a newer SwiftSoup than the CLI, and only the CLI's version got this wrong.
+    @Test("--article keeps the footnotes of a footer that also holds a menu", arguments: [
+        #"<nav>menu</nav><p role="doc-footnote">NOTE</p><p role="doc-footnote">NOTE2</p>"#,
+        #"<p>x</p><p role="doc-footnote">NOTE</p><p role="doc-footnote">NOTE2</p><nav>menu</nav>"#,
+    ])
+    func articleKeepsFootnotesBesideMenu(footer: String) throws {
+        try withPage("<html><body><article><p>Body</p><footer>\(footer)</footer></article></body></html>") { page in
+            let result = try CLITestHelper.convert(to: "md", input: page.path, flags: ["--article"])
+            #expect(result.succeeded, "stderr: \(result.stderr)")
+            let lines = result.stdout.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+            #expect(lines.filter { !$0.isEmpty } == ["Body", "NOTE", "NOTE2"], "stdout: \(result.stdout)")
+        }
+    }
+
     @Test("--article fails without an output file when the page has no article")
     func articleNotFound() throws {
         try withPage("<html><body><div><p>Text</p></div></body></html>") { page in
