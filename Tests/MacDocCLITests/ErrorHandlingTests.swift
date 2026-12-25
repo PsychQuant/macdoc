@@ -27,4 +27,21 @@ struct ErrorHandlingTests {
         let result = try CLITestHelper.run(["convert", input])
         #expect(!result.succeeded, "missing --to should fail")
     }
+
+    @Test("Removed ocr command points to bestocr commands that exist (#345)")
+    func removedOCRNamesExistingBestOCRCommands() throws {
+        let result = try CLITestHelper.run(["ocr", "page.png"])
+        #expect(result.exitCode == 2)
+        #expect(result.stdout.isEmpty)
+
+        let skill = try String(contentsOf: URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("plugins/macdoc/skills/macdoc/SKILL.md"), encoding: .utf8)
+        for text in [result.stderr, skill] {
+            #expect(text.contains("bestocr run <input>"))
+            #expect(text.contains("bestocr recommend --doc-type"), "--doc-type is required by bestocr recommend")
+            #expect(text.contains("bestocr consensus <input>"))
+            #expect(!text.contains("bestocr ocr"), "bestocr has no ocr subcommand")
+        }
+    }
 }

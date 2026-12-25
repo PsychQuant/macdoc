@@ -240,9 +240,9 @@ bestOCR（PsychQuant/bestOCR）單點——引擎選擇、版本紀錄、evidenc
 那邊維護。現在執行 `macdoc ocr` 會印遷移訊息並以 exit 2 結束。
 
 ```bash
-bestocr ocr <input>            # 單檔 OCR
-bestocr recommend              # 不確定用哪個引擎時
-bestocr consensus <input>      # 高價值文件的多引擎互核
+bestocr run <input>                          # 單檔 OCR
+bestocr recommend --doc-type scanned_doc     # 不確定用哪個引擎時（換成你的文件類型）
+bestocr consensus <input>                    # 高價值文件的多引擎互核
 ```
 
 pdf-to-latex 管線內部的頁級 OCR 不受影響（那是管線零件，不是通用辨識入口）。
@@ -328,7 +328,7 @@ macdoc config document gc --force                             # 實際刪除；�
 
 | 場景 | 工具組合 |
 |------|---------|
-| 手寫筆記 → TikZ 圖 | `bestocr ocr` → 辨識內容 → 寫 TikZ → `xelatex` 編譯 |
+| 手寫筆記 → TikZ 圖 | `bestocr run` → 辨識內容 → 寫 TikZ → `xelatex` 編譯 |
 | SRT → handout 網頁 | `macdoc convert --to html` → `inject-search.py` |
 | PDF 筆記 → PNG | `pdftoppm -png -r 200`（不是 macdoc，是 poppler） |
 | 學生作業 .docx → 閱讀 | 用 che-word-mcp 的 `get_document_text`（不需要 macdoc） |
