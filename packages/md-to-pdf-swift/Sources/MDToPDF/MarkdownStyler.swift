@@ -17,6 +17,10 @@ public struct StyledMarkdown {
 public struct MarkdownStyler {
     public var theme: Theme
     public var pageSetup: PageSetup
+    /// The most pixels an image may have; one with more is unreadable. The default is 2 to
+    /// the power of 27, which take 512 MB at four bytes per pixel. A file of a few
+    /// kilobytes can state many more.
+    public var maximumImagePixels = 134_217_728
 
     public init(theme: Theme = .default, pageSetup: PageSetup = .a4) {
         self.theme = theme
@@ -33,6 +37,7 @@ public struct MarkdownStyler {
             theme: theme,
             contentSize: pageSetup.contentSize,
             baseDirectory: baseDirectory,
+            maximumImagePixels: maximumImagePixels,
             source: SourceLines(markdown)
         )
         builder.visit(document)
@@ -116,11 +121,15 @@ private struct StyledTextBuilder: MarkupWalker {
     let theme: Theme
     let contentSize: CGSize
     let baseDirectory: URL?
+    let maximumImagePixels: Int
     let source: SourceLines
 
     private(set) var output = NSMutableAttributedString()
     private(set) var segments: [SourceMap.Segment] = []
     private(set) var warnings: [ConversionWarning] = []
+    /// The images of this document by file, so that a file is read and decoded once
+    /// however often it is referred to.
+    private var loadedImages: [URL: Result<ImageLoader.LoadedImage, ImageLoader.LoadFailure>] = [:]
 
     /// Attributes of the text being emitted.
     private var attributes: Attributes
@@ -156,10 +165,11 @@ private struct StyledTextBuilder: MarkupWalker {
     private static let cellPadding: CGFloat = 4
     private static let cellBorder: CGFloat = 0.5
 
-    init(theme: Theme, contentSize: CGSize, baseDirectory: URL?, source: SourceLines) {
+    init(theme: Theme, contentSize: CGSize, baseDirectory: URL?, maximumImagePixels: Int, source: SourceLines) {
         self.theme = theme
         self.contentSize = contentSize
         self.baseDirectory = baseDirectory
+        self.maximumImagePixels = maximumImagePixels
         self.source = source
         blockFont = theme.bodyFont()
         attributes = [.font: blockFont, .foregroundColor: Self.textColor]
@@ -588,7 +598,9 @@ private struct StyledTextBuilder: MarkupWalker {
             emit(alternative.isEmpty ? kind : alternative)
         case .file(let fileURL):
             let loaded: ImageLoader.LoadedImage
-            switch ImageLoader.load(fileURL) {
+            let result = loadedImages[fileURL] ?? ImageLoader.load(fileURL, maximumPixels: maximumImagePixels)
+            loadedImages[fileURL] = result
+            switch result {
             case .success(let image):
                 loaded = image
             case .failure(.notFound):

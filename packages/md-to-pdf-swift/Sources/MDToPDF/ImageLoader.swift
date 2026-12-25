@@ -70,12 +70,13 @@ enum ImageLoader {
 
     enum LoadFailure: Error {
         case notFound
-        /// Not a regular file, not readable, or not decodable as an image.
+        /// Not a regular file, not readable, not decodable as an image, or an image of
+        /// more pixels than `maximumPixels`.
         case unreadable
     }
 
     /// The first image of a file.
-    static func load(_ url: URL) -> Result<LoadedImage, LoadFailure> {
+    static func load(_ url: URL, maximumPixels: Int) -> Result<LoadedImage, LoadFailure> {
         guard FileManager.default.fileExists(atPath: url.path) else { return .failure(.notFound) }
         guard let data = contents(ofRegularFile: url.path) else { return .failure(.unreadable) }
         // The decoder no longer sees the name of the file; its extension is a hint for
@@ -84,10 +85,15 @@ enum ImageLoader {
             [kCGImageSourceTypeIdentifierHint: $0.identifier] as CFDictionary
         }
         guard let source = CGImageSourceCreateWithData(data as CFData, hint),
-              CGImageSourceGetCount(source) > 0,
+              CGImageSourceGetCount(source) > 0 else { return .failure(.unreadable) }
+        // The size is known from the header, before any pixel is decoded.
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        guard let width = (properties?[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue, width > 0,
+              let height = (properties?[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue, height > 0,
+              case let (pixels, overflow) = width.multipliedReportingOverflow(by: height),
+              !overflow, pixels <= maximumPixels,
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
               image.width > 0, image.height > 0 else { return .failure(.unreadable) }
-        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
         func resolution(_ key: CFString) -> CGFloat {
             guard let value = (properties?[key] as? NSNumber)?.doubleValue, value > 0 else { return 72 }
             return CGFloat(value)
