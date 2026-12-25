@@ -16,7 +16,7 @@
 
 ### Pairing by equal cells, layout and order
 
-Tables are numbered by document order, nested tables included, as in `classify --grid`. Sibling tables pair by their equal cell texts, then by the same layout, always in order; one extra table therefore does not shift the ones after it. Nested tables pair within their paired cell. A table without a counterpart is reported. If the row count, the column count or the merge layout differs, or a grid cannot be read, the table is reported once and its cells are not compared. An unreadable grid is reported even when both copies have it, because its cells were not checked.
+Tables are numbered by document order, nested tables included, as in `classify --grid`. Sibling tables pair by the cell texts they share, then, when empty, by the same layout, always in order. With equally many tables, plain order stands unless it leaves more tables with nothing in common; one extra table therefore does not shift the ones after it. Nested tables pair within their paired cell. A table without a counterpart is reported. If the row count, the column count or the merge layout differs, or a grid cannot be read, the table is reported once and its cells are not compared. An unreadable grid is reported even when both copies have it, because its cells were not checked.
 
 ### What both copies have is the form
 

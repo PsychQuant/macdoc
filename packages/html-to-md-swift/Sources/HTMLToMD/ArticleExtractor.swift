@@ -46,7 +46,7 @@ enum ArticleExtractor {
             if notes.isEmpty {
                 try element.remove()
             } else {
-                // 註腳放在一般的 footer 或 aside 裡：只留註腳。
+                // 註腳、致謝放在一般的 footer 或 aside 裡：只留這些。
                 _ = element.empty()
                 for note in notes { try element.appendChild(note) }
             }
@@ -75,15 +75,18 @@ enum ArticleExtractor {
         return tag == "footer" && element.parents().array().contains { $0.tagName().lowercased() == "blockquote" }
     }
 
-    /// 只收註腳與書目本身；`doc-noteref` 這類是指向註腳的連結。
-    private static let noteRoles: Set<String> = [
-        "doc-footnote", "doc-endnote", "doc-endnotes", "doc-bibliography", "doc-biblioentry",
+    /// `doc-*` 角色裡不是內容的：指向別處的連結、目錄索引與分頁資訊。
+    private static let nonContentRoles: Set<String> = [
+        "doc-noteref", "doc-backlink", "doc-biblioref", "doc-glossref",
+        "doc-toc", "doc-index", "doc-pagelist", "doc-pagebreak", "doc-pageheader", "doc-pagefooter",
     ]
 
     private static func outermostNotes(in element: Element) throws -> [Element] {
         try element.children().array().flatMap { child in
             if child.tagName().lowercased() == "nav" { return [Element]() }
-            return try noteRoles.contains(child.attr("role").lowercased()) ? [child] : try outermostNotes(in: child)
+            let role = try child.attr("role").lowercased()
+            if nonContentRoles.contains(role) { return [Element]() }
+            return role.hasPrefix("doc-") ? [child] : try outermostNotes(in: child)
         }
     }
 

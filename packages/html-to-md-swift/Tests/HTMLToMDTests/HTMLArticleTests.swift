@@ -202,6 +202,10 @@ final class HTMLArticleTests: XCTestCase {
         <p><mjx-container display="true"><mjx-math><mjx-utext>速度</mjx-utext></mjx-math>\
         <mjx-assistive-mml><math><mtext>速度</mtext></math></mjx-assistive-mml></mjx-container></p>
         """), "$$\\text{速度}$$")
+        XCTAssertEqual(
+            try markdown("<p class=\"katex\">Let <math><mi>a</mi></math> and <math><mi>b</mi></math> be.</p>"),
+            "Let $a$ and $b$ be."
+        )
         // 子式的 data-latex 不是整個公式。
         let result = try article("""
         <article><p>A <mjx-container><mjx-math><mjx-mi data-latex="x"></mjx-mi><mjx-mi data-latex="y"></mjx-mi>\
@@ -227,6 +231,7 @@ final class HTMLArticleTests: XCTestCase {
             try markdown("<p>Text</p><footer><p>Share</p><section role=\"doc-endnotes\"><p>Note 1</p></section></footer>"),
             "Text\n\nNote 1"
         )
+        XCTAssertEqual(try markdown("<p>Text</p><footer><div role=\"doc-acknowledgments\"><p>Thanks</p></div></footer>"), "Text\n\nThanks")
         XCTAssertEqual(try markdown("<nav><ol role=\"doc-toc\"><li>Intro</li></ol></nav><p>Text</p>"), "Text")
         XCTAssertEqual(try markdown("<p>Text</p><aside>See <a role=\"doc-noteref\" href=\"#1\">1</a></aside>"), "Text")
     }

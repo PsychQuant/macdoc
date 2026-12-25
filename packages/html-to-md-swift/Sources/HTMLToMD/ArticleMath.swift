@@ -31,7 +31,10 @@ final class ArticleMath {
         }
 
         let tag = element.tagName().lowercased()
-        if tag == "mjx-container" || element.hasClass("katex") || element.hasAttr("data-mathml") {
+        let isKaTeXCopyOnly = try element.hasClass("katex")
+            && element.children().array().contains { $0.hasClass("katex-html") }
+            && !element.getAllElements().array().contains(where: MathMLConverter.isMath)
+        if tag == "mjx-container" || isKaTeXCopyOnly || element.hasAttr("data-mathml") {
             return try renderDisplayedCopy(element)
         }
         guard tag == "script" else { return nil }
