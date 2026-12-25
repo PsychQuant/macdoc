@@ -532,10 +532,10 @@ private struct StyledTextBuilder: MarkupWalker {
         emit("\u{2028}")
     }
 
-    /// The block font with strong and emphasis applied, in that order, so that nesting
-    /// them either way gives the same font.
-    private func inlineFont() -> NSFont {
-        var font = blockFont
+    /// A font with the strong and the emphasis around the current text applied, in that
+    /// order, so that nesting them either way gives the same font.
+    private func emphasized(_ font: NSFont) -> NSFont {
+        var font = font
         if strongDepth > 0 { font = Self.heavier(font) }
         if emphasisDepth > 0 { font = Self.slanted(font) }
         return font
@@ -543,7 +543,7 @@ private struct StyledTextBuilder: MarkupWalker {
 
     mutating func visitStrong(_ strong: Strong) {
         strongDepth += 1
-        with([.font: inlineFont()]) { builder in
+        with([.font: emphasized(blockFont)]) { builder in
             builder.descendInto(strong)
         }
         strongDepth -= 1
@@ -551,7 +551,7 @@ private struct StyledTextBuilder: MarkupWalker {
 
     mutating func visitEmphasis(_ emphasis: Emphasis) {
         emphasisDepth += 1
-        with([.font: inlineFont()]) { builder in
+        with([.font: emphasized(blockFont)]) { builder in
             builder.descendInto(emphasis)
         }
         emphasisDepth -= 1
@@ -568,11 +568,21 @@ private struct StyledTextBuilder: MarkupWalker {
         theme.codeFont(size: currentFont.pointSize * theme.codeSize / max(theme.bodySize, 1))
     }
 
+    /// The inline code font with the strong and the emphasis around it applied, for the
+    /// characters that come from the body font too.
+    private var emphasizedCodeFont: NSFont {
+        let plain = inlineCodeFont
+        guard strongDepth > 0 || emphasisDepth > 0 else { return plain }
+        return Theme.font(
+            emphasized(theme.plainCodeFont(size: plain.pointSize)), fallingBackTo: emphasized(theme.bodyFont())
+        )
+    }
+
     mutating func visitInlineCode(_ inlineCode: InlineCode) {
         emit(
             inlineCode.code,
             origin: fixedOrigin(inlineCode.range),
-            extra: [.font: inlineCodeFont, .backgroundColor: Self.codeBackground]
+            extra: [.font: emphasizedCodeFont, .backgroundColor: Self.codeBackground]
         )
     }
 
