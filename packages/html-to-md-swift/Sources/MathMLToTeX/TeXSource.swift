@@ -7,6 +7,7 @@ public enum MathConversionError: Error, Equatable, CustomStringConvertible {
     case strayText(element: String)
     case unreadableCharacter(UInt32)
     case unusableTeX(String)
+    case missingSource
 
     public var description: String {
         switch self {
@@ -20,6 +21,8 @@ public enum MathConversionError: Error, Equatable, CustomStringConvertible {
             return "<\(element)> 裡有不在 mi、mn、mo、mtext 裡的文字"
         case .unreadableCharacter(let value):
             return "含有無法對應的字元 U+\(String(value, radix: 16, uppercase: true))"
+        case .missingSource:
+            return "頁面只有公式的畫面，沒有原始碼"
         case .unusableTeX(let reason):
             return "頁面附的 TeX 不能直接使用：\(reason)"
         }
@@ -52,6 +55,10 @@ public enum TeXSource {
         if trailingBackslashCount(tex) % 2 == 1 { tex.removeLast() }
         tex = tex.trimmingCharacters(in: .whitespaces)
 
+        // 標籤只給 \ref 用；KaTeX 不認。
+        tex = tex.replacingOccurrences(of: #"(?<!\\)((?:\\\\)*)\\label\s*\{[^{}]*\}"#, with: "$1", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+
         tex = try unwrappingDisplayEnvironment(tex)
         guard !tex.isEmpty else { throw MathConversionError.unusableTeX("內容是空的") }
         try validate(tex)
@@ -64,18 +71,44 @@ public enum TeXSource {
         guard !tex.contains("\\begin{array}") else { return tex }
         var result = ""
         var escaped = false
+        // \text 的大括號裡是文字模式，\vert 不能用。
+        var isTextGroup: [Bool] = []
         for character in tex {
             if escaped {
                 result += character == "|" ? "\\Vert " : "\\\(character)"
                 escaped = false
-            } else if character == "\\" {
+                continue
+            }
+            switch character {
+            case "\\":
                 escaped = true
-            } else {
-                result += character == "|" ? "\\vert " : String(character)
+            case "{":
+                let opensText = result.range(of: textCommandAtEnd, options: .regularExpression) != nil
+                isTextGroup.append(opensText || isTextGroup.last == true)
+                result += "{"
+            case "}":
+                _ = isTextGroup.popLast()
+                result += "}"
+            case "|":
+                result += isTextGroup.last == true ? "\\textbar{}" : "\\vert "
+            default:
+                result.append(character)
             }
         }
         return (escaped ? result + "\\" : result).trimmingCharacters(in: .whitespaces)
     }
+
+    private static let textCommandAtEnd =
+        #"\\(text|textbf|textit|textrm|textsf|texttt|textnormal|mbox|hbox)\s*$"#
+
+    public static func hasTag(_ tex: String) -> Bool {
+        tex.range(of: #"\\tag(?![A-Za-z])"#, options: .regularExpression) != nil
+    }
+
+    /// 自己就是展示公式的環境，寫在文字裡不必加界線。
+    public static let displayEnvironments: [String] =
+        ["equation", "displaymath", "align", "gather", "eqnarray", "multline", "alignat", "flalign"]
+        .flatMap { [$0, $0 + "*"] }
 
     /// `equation`、`align` 這些環境自己就是展示公式，不能再放進 `$$…$$`。
     private static func unwrappingDisplayEnvironment(_ source: String) throws -> String {
@@ -87,9 +120,10 @@ public enum TeXSource {
             for name in [base, base + "*"] {
                 let begin = "\\begin{\(name)}", end = "\\end{\(name)}"
                 guard tex.hasPrefix(begin), tex.hasSuffix(end), tex.count >= begin.count + end.count else { continue }
-                let body = tex.dropFirst(begin.count).dropLast(end.count)
-                    .replacingOccurrences(of: #"\\label\s*\{[^{}]*\}"#, with: "", options: .regularExpression)
-                    .trimmingCharacters(in: .whitespaces)
+                let body = tex.dropFirst(begin.count).dropLast(end.count).trimmingCharacters(in: .whitespaces)
+                if inner != nil, hasTag(body) {
+                    throw MathConversionError.unusableTeX("\(name) 裡的 \\tag 放不進 $$")
+                }
                 tex = inner.map { "\\begin{\($0)}\(body)\\end{\($0)}" } ?? body
             }
         }
@@ -119,7 +153,12 @@ public enum TeXSource {
         var depth = 0
         var escaped = false
         for character in tex {
-            if escaped { escaped = false; continue }
+            if escaped {
+                escaped = false
+                // 兩個以上的公式放在同一段原始碼裡。
+                if "()[]".contains(character) { throw MathConversionError.unusableTeX("裡面還有公式的界線") }
+                continue
+            }
             switch character {
             case "\\": escaped = true
             case "{": depth += 1

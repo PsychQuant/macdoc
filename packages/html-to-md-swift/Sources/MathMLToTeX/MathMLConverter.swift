@@ -12,7 +12,16 @@ public enum MathMLConverter {
     /// 有 TeX 註記就用註記；沒有或註記不能用時，才從 MathML 轉。
     public static func convert(_ math: Element) throws -> String {
         if let tex = try annotatedTeX(math) { return tex }
+        try rejectUnknownAttributes(math)
         return try renderRow(childElements(of: math)).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// 頁面替這個公式附的 TeX 原文：TeX 註記與 `alttext`。
+    public static func sourceTexts(of math: Element) throws -> [String] {
+        let annotations = try math.getAllElements().array().filter {
+            try name($0) == "annotation" && texEncodings.contains($0.attr("encoding").lowercased())
+        }.map(wholeText)
+        return (annotations + [try math.attr("alttext")]).filter { !$0.allSatisfy(\.isWhitespace) }
     }
 
     // MARK: - TeX 註記
@@ -35,6 +44,7 @@ public enum MathMLConverter {
 
     private static func render(_ element: Element) throws -> String {
         let tag = name(element)
+        try rejectUnknownAttributes(element)
         switch tag {
         case "mi":
             return try identifier(element)
@@ -66,9 +76,6 @@ public enum MathMLConverter {
         case "mrow", "mpadded":
             return try renderRow(childElements(of: element))
         case "mstyle":
-            if element.hasAttr("mathvariant") {
-                throw MathConversionError.unsupportedAttribute(element: tag, attribute: "mathvariant")
-            }
             return try renderRow(childElements(of: element))
         case "semantics":
             // 其餘的子元素是註記，不是畫面上的內容。
@@ -121,17 +128,76 @@ public enum MathMLConverter {
         }
     }
 
+    // MARK: - 屬性
+
+    /// 只影響外觀細節、略過也不改變公式意思的屬性，每個元素都可能有。
+    private static let harmlessAttributes: Set<String> = [
+        "id", "class", "style", "title", "role", "tabindex", "href", "xref", "dir", "lang", "other", "intent", "arg",
+        "mathcolor", "mathbackground", "mathsize", "color", "background", "fontsize", "fontfamily",
+        "displaystyle", "scriptlevel", "scriptminsize", "scriptsizemultiplier",
+    ]
+
+    private static let knownAttributes: [String: Set<String>] = {
+        let scriptShifts: Set<String> = ["subscriptshift", "superscriptshift"]
+        let accents: Set<String> = ["accent", "accentunder", "align"]
+        let columns: Set<String> = ["columnalign", "rowalign", "groupalign"]
+        return [
+            "math": ["display", "mode", "alttext", "altimg", "altimg-width", "altimg-height", "altimg-valign",
+                     "overflow", "maxwidth", "baseline"],
+            "mi": ["mathvariant"], "mn": ["mathvariant"], "mtext": ["mathvariant"],
+            "mo": ["mathvariant", "form", "fence", "separator", "stretchy", "symmetric", "maxsize", "minsize",
+                   "largeop", "movablelimits", "accent", "lspace", "rspace", "linebreak", "lineleading",
+                   "linebreakstyle", "indentalign", "indentshift", "indenttarget"],
+            "mspace": ["width", "height", "depth", "linebreak"],
+            "mpadded": ["width", "height", "depth", "lspace", "voffset"],
+            "mfrac": ["linethickness", "numalign", "denomalign", "bevelled"],
+            "msup": scriptShifts, "msub": scriptShifts, "msubsup": scriptShifts,
+            "munder": accents, "mover": accents, "munderover": accents,
+            "mfenced": ["open", "close", "separators"],
+            "semantics": ["definitionurl", "encoding"],
+            "mtable": columns.union(["align", "columnspacing", "rowspacing", "columnwidth", "width", "alignmentscope",
+                                     "equalrows", "equalcolumns", "framespacing", "side", "minlabelspacing",
+                                     "columnlines", "rowlines", "frame"]),
+            "mtr": columns,
+            "mtd": columns.union(["rowspan", "columnspan", "colspan"]),
+        ]
+    }()
+
+    /// 不認得的屬性可能帶有意義（格線、整段粗體），略過它會少掉內容，所以丟出錯誤。
+    private static func rejectUnknownAttributes(_ element: Element) throws {
+        let tag = name(element)
+        for attribute in element.getAttributes()?.asList() ?? [] {
+            let key = attribute.getKey().lowercased(), value = attribute.getValue().lowercased()
+            if harmlessAttributes.contains(key) || key.contains(":") || key == "xmlns"
+                || key.hasPrefix("data-") || key.hasPrefix("aria-") { continue }
+            let isKnown = knownAttributes[tag]?.contains(key) == true
+            let drawsLines = ["columnlines", "rowlines", "frame"].contains(key)
+                && !value.split(whereSeparator: \.isWhitespace).allSatisfy { $0 == "none" }
+            guard isKnown, !drawsLines, !(key == "linebreak" && value == "newline") else {
+                throw MathConversionError.unsupportedAttribute(element: tag, attribute: key)
+            }
+        }
+    }
+
+    // MARK: - 排成一列
+
     /// 命令名後面直接接字母會連成另一個命令，只有這種情況補空白。
     private static func renderRow(_ elements: [Element]) throws -> String {
         var row = ""
         for element in elements {
-            let next = try render(element)
-            if let first = next.first, first.isASCII, first.isLetter, endsWithCommandName(row) {
-                row += " "
-            }
-            row += next
+            append(try render(element), to: &row)
         }
         return row
+    }
+
+    private static func append(_ next: String, to row: inout String) {
+        if let first = next.first, first.isASCII, first.isLetter, endsWithCommandName(row) {
+            row += " "
+        } else if next.hasPrefix("'"), row.hasSuffix("}"), row.contains("^") {
+            // 撇號是上標，直接接在 x^{2} 後面是 double superscript。
+            row += "{}"
+        }
+        row += next
     }
 
     private static func endsWithCommandName(_ tex: String) -> Bool {
@@ -227,7 +293,7 @@ public enum MathMLConverter {
             if index > 0, let last = separators.last {
                 content += try symbols(String(index - 1 < separators.count ? separators[index - 1] : last))
             }
-            content += (endsWithCommandName(content) ? " " : "") + (try render(child))
+            append(try render(child), to: &content)
         }
         return "\\left\(try delimiter("open", default: "("))\(content)"
             + "\\right\(try delimiter("close", default: ")"))"
@@ -237,8 +303,10 @@ public enum MathMLConverter {
         let rows = try childElements(of: element).map { row -> String in
             // mlabeledtr 帶公式編號，matrix 放不下，所以不收。
             guard name(row) == "mtr" else { throw MathConversionError.unsupportedElement(name(row)) }
-            return try childElements(of: row).map { cell -> String in
+            try rejectUnknownAttributes(row)
+            let cells = try childElements(of: row).map { cell -> String in
                 guard name(cell) == "mtd" else { throw MathConversionError.unsupportedElement(name(cell)) }
+                try rejectUnknownAttributes(cell)
                 for attribute in ["rowspan", "columnspan", "colspan"] where cell.hasAttr(attribute) {
                     guard try cell.attr(attribute) == "1" else {
                         throw MathConversionError.unsupportedAttribute(element: "mtd", attribute: attribute)
@@ -246,6 +314,8 @@ public enum MathMLConverter {
                 }
                 return try renderRow(childElements(of: cell))
             }.joined(separator: " & ")
+            // 「\\」後面的 [ 與 * 會被讀成換列的參數。
+            return cells.hasPrefix("[") || cells.hasPrefix("*") ? "{}" + cells : cells
         }
         return "\\begin{matrix}\(rows.joined(separator: " \\\\ "))\\end{matrix}"
     }
@@ -294,7 +364,9 @@ public enum MathMLConverter {
         guard let command = variants[variant] else { throw unsupportedVariant(variant, in: element) }
         let isLatin = characters.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
         if variant == "bold", !isLatin { return "\\boldsymbol{\(tex)}" }
-        if ["double-struck", "script", "fraktur"].contains(variant), !isLatin {
+        // \mathbb 與 \mathcal 的字型只有大寫字母，其他字元會印成別的符號。
+        let isCapital = characters.allSatisfy { ("A"..."Z").contains($0) }
+        if ["double-struck", "script"].contains(variant) ? !isCapital : variant == "fraktur" && !isLatin {
             throw unsupportedVariant(variant, in: element)
         }
         return "\(command){\(tex)}"
@@ -312,7 +384,7 @@ public enum MathMLConverter {
         var escaped = ""
         for scalar in value.unicodeScalars {
             switch scalar {
-            case "\\": escaped += "\\backslash "
+            case "\\": escaped += "\\textbackslash{}"
             case "{", "}", "$", "%", "#", "&", "_": escaped += "\\\(scalar)"
             case "^", "~": throw MathConversionError.unreadableCharacter(scalar.value)
             case "\u{00A0}": escaped += " "

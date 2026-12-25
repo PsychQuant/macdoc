@@ -1,4 +1,5 @@
 import Foundation
+import MathMLToTeX
 import SwiftSoup
 
 /// `HTMLConverter.convertArticle` 的結果。
@@ -39,7 +40,14 @@ enum ArticleExtractor {
     /// 傳回的元素仍在 `document` 裡；導覽、頁尾、側欄與重複的公式畫面已從 `document` 移除。
     static func extract(from document: Document) throws -> Element {
         for element in try document.select(boilerplateSelector).array() where try !isContent(element) {
-            try element.remove()
+            let notes = try outermostNotes(in: element)
+            if notes.isEmpty {
+                try element.remove()
+            } else {
+                // 註腳放在一般的 footer 或 aside 裡：只留註腳。
+                _ = element.empty()
+                for note in notes { try element.appendChild(note) }
+            }
         }
         try removeRenderedFormulas(in: document)
 
@@ -61,8 +69,20 @@ enum ArticleExtractor {
     private static func isContent(_ element: Element) throws -> Bool {
         let tag = element.tagName().lowercased()
         guard tag == "aside" || tag == "footer" else { return false }
-        if try element.attr("role").lowercased().hasPrefix("doc-") { return true }
+        if try isNote(element) { return true }
         return tag == "footer" && element.parents().array().contains { $0.tagName().lowercased() == "blockquote" }
+    }
+
+    private static func isNote(_ element: Element) throws -> Bool {
+        try element.attr("role").lowercased().hasPrefix("doc-")
+    }
+
+    private static func outermostNotes(in element: Element) throws -> [Element] {
+        try element.children().array().flatMap { child in
+            // 目錄與頁碼表也是 doc-*，但屬於導覽。
+            if child.tagName().lowercased() == "nav" { return [Element]() }
+            return try isNote(child) ? [child] : try outermostNotes(in: child)
+        }
     }
 
     /// KaTeX 與 MathJax 2 在公式原始碼旁邊另放一份畫面用的 HTML，兩份都輸出會重複。
@@ -73,13 +93,43 @@ enum ArticleExtractor {
                 try rendered.remove()
             }
         }
-        for script in try document.select("script[type^=math/tex], script[type^=math/mml]").array() {
+        for script in try document.select("script[type^=math/]").array() {
             if !script.id().isEmpty, let frame = try document.getElementById(script.id() + "-Frame") {
                 try frame.remove()
             }
-            for sibling in script.siblingElements().array() where sibling.hasClass("MathJax_Preview") {
-                try sibling.remove()
+            // 順序是預覽、畫面、script，所以只往前拿到這個公式自己的預覽為止。
+            while let previous = try script.previousElementSibling(), isMathJaxRendering(previous) {
+                let isPreview = previous.hasClass("MathJax_Preview")
+                try previous.remove()
+                if isPreview { break }
             }
         }
+        try removeFallbackImages(in: document)
+    }
+
+    private static func isMathJaxRendering(_ element: Element) -> Bool {
+        ((try? element.className()) ?? "").split(whereSeparator: \.isWhitespace)
+            .contains { $0.hasPrefix("MathJax") || $0.hasPrefix("MJXc") }
+    }
+
+    /// 有些頁面在 `math` 旁邊放同一個公式的圖片，替代文字就是公式的 TeX。
+    private static func removeFallbackImages(in document: Document) throws {
+        let images = try document.select("img[alt]").array()
+        guard !images.isEmpty else { return }
+        var formulas: [String: [Element]] = [:]
+        for math in try document.getAllElements().array() where MathMLConverter.isMath(math) {
+            for text in try MathMLConverter.sourceTexts(of: math) {
+                formulas[collapse(text), default: []].append(math)
+            }
+        }
+        for image in images {
+            guard let parent = image.parent(),
+                  let twins = formulas[collapse(try image.attr("alt"))] else { continue }
+            if twins.contains(where: { $0.parents().array().contains { $0 === parent } }) { try image.remove() }
+        }
+    }
+
+    private static func collapse(_ text: String) -> String {
+        text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 }

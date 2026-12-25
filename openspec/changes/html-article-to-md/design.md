@@ -12,7 +12,7 @@
 
 ### The article is found by generic rules, and not finding it is an error
 
-`article`, then `main`, then `[role=main]`; the first kind with any text decides, and within it the element with the most text wins (the outer one on a tie). `nav`, `footer`, `aside` and the roles `navigation`, `contentinfo`, `complementary` are removed first, so a menu inside `main` does not count as text. Two things that look like page furniture are content and stay: `aside` or `footer` with a `doc-*` role (notes), and a `footer` inside a `blockquote` (its source). Falling back to the whole page was rejected because the caller could not tell the two outcomes apart.
+`article`, then `main`, then `[role=main]`; the first kind with any text decides, and within it the element with the most text wins (the outer one on a tie). `nav`, `footer`, `aside` and the roles `navigation`, `contentinfo`, `complementary` are removed first, so a menu inside `main` does not count as text. Things that look like page furniture but are content stay: elements with a `doc-*` role (notes), also when a plain `footer` or `aside` holds them, and a `footer` inside a `blockquote` (its source). Falling back to the whole page was rejected because the caller could not tell the two outcomes apart.
 
 Known limit: when `main` holds the real text and an `article` is only a teaser card, the card is chosen. Telling them apart needs a size threshold or a publisher rule, and both were left out.
 
@@ -22,11 +22,11 @@ Known limit: when `main` holds the real text and an `article` is only a teaser c
 
 ### Page-supplied TeX first, then a closed element list
 
-A TeX annotation is what the author's toolchain wrote, so it wins over a reconstruction from MathML. It is used only if it survives inside `$…$`: braces balance and no bare `$` is left. Otherwise the MathML is converted. An element, attribute or private-use character outside the list fails the whole formula rather than producing part of it. The formula's source then stays in the Markdown and is reported with its number, the nearest heading and the reason. Byte or line positions are not reported because the HTML parser does not keep them.
+A TeX annotation is what the author's toolchain wrote, so it wins over a reconstruction from MathML. It is used only if it survives inside `$…$`: braces balance, no bare `$` or second pair of delimiters is left, and no `\tag` ends up inside `aligned`. `\label` is dropped. Otherwise the MathML is converted. An element, an attribute that is not known to be harmless, a letter the TeX font has no glyph for, or a private-use character fails the whole formula rather than producing part of it. A formula of which the page only has the rendered copy is reported too. The formula's source then stays in the Markdown and is reported with its number, the nearest heading and the reason. Byte or line positions are not reported because the HTML parser does not keep them.
 
-### Formulas are single-line
+### Display math is a paragraph of its own
 
-Display math is written as `$$…$$` on one line, so it also works inside list items and table cells. In table cells `|` becomes `\vert`, since a bare one would end the cell.
+A display formula in a paragraph splits the paragraph, because many readers, `convert --to docx --math omath` among them, refuse `$$…$$` on a line with other text. In headings, list items, table cells and emphasis there is no room for that, so it becomes `$…$`. Every formula stays on one line. In table cells `|` becomes `\vert`, or `\textbar` inside `\text`, since a bare one would end the cell.
 
 ### Superscripts and subscripts are always kept
 

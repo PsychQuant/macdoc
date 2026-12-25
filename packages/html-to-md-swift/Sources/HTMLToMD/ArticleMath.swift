@@ -11,9 +11,17 @@ final class ArticleMath {
 
     private let article: Element
     private var count = 0
+    private var inlineOnlyDepth = 0
 
     init(article: Element) {
         self.article = article
+    }
+
+    /// 標題、清單、表格、粗體這些地方放不下獨立成行的公式，裡面的展示公式寫成 `$…$`。
+    func inlineOnly<T>(_ body: () throws -> T) rethrows -> T {
+        inlineOnlyDepth += 1
+        defer { inlineOnlyDepth -= 1 }
+        return try body()
     }
 
     /// `element` 不是公式時傳回 nil，由呼叫端照一般元素處理。
@@ -22,39 +30,83 @@ final class ArticleMath {
             return try renderMathML(element, at: element)
         }
 
-        guard element.tagName().lowercased() == "script" else { return nil }
+        let tag = element.tagName().lowercased()
+        if tag == "mjx-container" || element.hasClass("katex") || element.hasAttr("data-mathml") {
+            return try renderDisplayedCopy(element)
+        }
+        guard tag == "script" else { return nil }
         let type = try element.attr("type").lowercased()
         // MathJax 2 把頁面原本的 MathML 移進 script。
         if type.hasPrefix("math/mml") {
-            let math = try SwiftSoup.parseBodyFragment(element.data())
-                .getAllElements().array().first(where: MathMLConverter.isMath)
-            return try math.map { try renderMathML($0, at: element) }
+            if let math = try Self.parseMath(element.data()) { return try renderMathML(math, at: element) }
+            return try keepSource(element.data(), because: .unsupportedElement("script type=\"\(type)\""), at: element)
         }
         if type.hasPrefix("math/tex") {
             count += 1
             let source = element.data()
             do {
-                return wrap(try TeXSource.normalize(source), display: type.contains("mode=display"))
+                return try wrap(try TeXSource.normalize(source), display: type.contains("mode=display"))
             } catch let error as MathConversionError {
                 try report(error, at: element)
                 return MarkdownInline.code(collapse(source))
             }
         }
+        if type.hasPrefix("math/") {
+            return try keepSource(element.data(), because: .unsupportedElement("script type=\"\(type)\""), at: element)
+        }
         return nil
+    }
+
+    /// 頁面只剩畫面用的公式：MathJax 3、4 的 `mjx-container`、KaTeX 的 `.katex`、
+    /// MathJax 2 帶 `data-mathml` 的外框。原始碼在屬性裡就用；找不到就回報，不輸出打散的字元。
+    /// 裡面有 `math` 時傳回 nil，走到那個 `math` 再處理。
+    private func renderDisplayedCopy(_ element: Element) throws -> String? {
+        if element.hasAttr("data-mathml"), let math = try Self.parseMath(element.attr("data-mathml")) {
+            return try renderMathML(math, at: element)
+        }
+        let descendants = try element.getAllElements().array()
+        if descendants.contains(where: MathMLConverter.isMath) { return nil }
+        if let holder = descendants.first(where: { $0.hasAttr("data-latex") }),
+           let tex = try? TeXSource.normalize(holder.attr("data-latex")) {
+            count += 1
+            let isDisplay = try element.attr("display").lowercased() == "true" || isInsideDisplayWrapper(element)
+            do {
+                return try wrap(tex, display: isDisplay)
+            } catch let error as MathConversionError {
+                try report(error, at: element)
+                return MarkdownInline.code(collapse(tex))
+            }
+        }
+        let text = collapse(try element.text())
+        return try keepSource(text.isEmpty ? "[math]" : text, because: .missingSource, at: element)
+    }
+
+    private func keepSource(_ source: String, because error: MathConversionError, at node: Node) throws -> String {
+        count += 1
+        try report(error, at: node)
+        return MarkdownInline.code(collapse(source))
+    }
+
+    private static func parseMath(_ source: String) throws -> Element? {
+        var source = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        if source.hasPrefix("<![CDATA["), source.hasSuffix("]]>") {
+            source = String(source.dropFirst("<![CDATA[".count).dropLast("]]>".count))
+        }
+        return try SwiftSoup.parseBodyFragment(source).getAllElements().array().first(where: MathMLConverter.isMath)
     }
 
     private func renderMathML(_ math: Element, at position: Element) throws -> String {
         count += 1
         let isDisplay = try math.attr("display").lowercased() == "block" || isInsideDisplayWrapper(position)
         do {
-            return wrap(try MathMLConverter.convert(math), display: isDisplay)
+            return try wrap(try MathMLConverter.convert(math), display: isDisplay)
         } catch let error as MathConversionError {
             try report(error, at: position)
             return MarkdownInline.rawHTML(collapse(try math.outerHtml()))
         }
     }
 
-    /// 把文字裡的 `\(…\)`、`\[…\]` 與 `$$…$$` 轉成公式，其餘交給 `plain`。
+    /// 把文字裡的 `\(…\)`、`\[…\]`、`$$…$$` 與 `\begin{equation}` 這類環境轉成公式，其餘交給 `plain`。
     func renderText(_ node: TextNode, plain: (String) -> String) throws -> String {
         let text = node.getWholeText()
         var pieces: [String] = []
@@ -63,7 +115,7 @@ final class ArticleMath {
             count += 1
             pieces.append(plain(String(rest[..<match.whole.lowerBound])))
             do {
-                pieces.append(wrap(try TeXSource.normalize(String(rest[match.content])), display: match.isDisplay))
+                pieces.append(try wrap(try TeXSource.normalize(String(rest[match.content])), display: match.isDisplay))
             } catch let error as MathConversionError {
                 try report(error, at: node)
                 pieces.append(MarkdownInline.code(collapse(String(rest[match.whole]))))
@@ -73,10 +125,13 @@ final class ArticleMath {
         return Self.join(pieces + [plain(String(rest))])
     }
 
-    /// 兩個 `$` 緊鄰會被讀成 `$$`，中間補一個空白。
+    /// 兩個 `$` 緊鄰會被讀成 `$$`；結尾的 `$` 後面接數字時 Pandoc 不當成公式。中間補一個空白。
     static func join(_ pieces: [String]) -> String {
         pieces.reduce(into: "") { result, piece in
-            if result.hasSuffix("$"), piece.hasPrefix("$") { result += " " }
+            if result.hasSuffix("$"), piece.hasPrefix("$")
+                || (!result.hasSuffix("\\$") && piece.first.map { ("0"..."9").contains($0) } == true) {
+                result += " "
+            }
             result += piece
         }
     }
@@ -84,22 +139,51 @@ final class ArticleMath {
     private func nextDelimitedFormula(
         in text: Substring
     ) -> (whole: Range<String.Index>, content: Range<String.Index>, isDisplay: Bool)? {
-        let candidates = [("\\(", "\\)", false), ("\\[", "\\]", true), ("$$", "$$", true)].compactMap { open, close, isDisplay in
-            text.range(of: open).flatMap { start in
-                text.range(of: close, range: start.upperBound..<text.endIndex).map { end in
+        var candidates = [("\\(", "\\)", false), ("\\[", "\\]", true), ("$$", "$$", true)].compactMap { open, close, isDisplay in
+            Self.unescapedRange(of: open, in: text, from: text.startIndex).flatMap { start in
+                Self.unescapedRange(of: close, in: text, from: start.upperBound).map { end in
                     (whole: start.lowerBound..<end.upperBound,
                      content: start.upperBound..<end.lowerBound,
                      isDisplay: isDisplay)
                 }
             }
         }
+        // MathJax 預設也處理沒有界線的環境；環境本身是公式的一部分。
+        for name in TeXSource.displayEnvironments {
+            if let start = Self.unescapedRange(of: "\\begin{\(name)}", in: text, from: text.startIndex),
+               let end = text.range(of: "\\end{\(name)}", range: start.upperBound..<text.endIndex) {
+                let whole = start.lowerBound..<end.upperBound
+                candidates.append((whole: whole, content: whole, isDisplay: true))
+            }
+        }
         return candidates.min { $0.whole.lowerBound < $1.whole.lowerBound }
     }
 
-    private func wrap(_ tex: String, display: Bool) -> String {
+    /// 前面有奇數個反斜線的不算：`\\[2pt]` 是換列，不是 `\[`。
+    private static func unescapedRange(
+        of delimiter: String, in text: Substring, from start: String.Index
+    ) -> Range<String.Index>? {
+        var from = start
+        while let found = text.range(of: delimiter, range: from..<text.endIndex) {
+            if text[start..<found.lowerBound].reversed().prefix(while: { $0 == "\\" }).count % 2 == 0 { return found }
+            from = text.index(after: found.lowerBound)
+        }
+        return nil
+    }
+
+    /// 展示公式前後各空一行，自成一段：跟文字同一行的 `$$…$$`，很多工具不認（包括
+    /// `convert --to docx --math omath`）。
+    private func wrap(_ tex: String, display: Bool) throws -> String {
         guard !tex.isEmpty else { return "" }
-        let content = isInTableCell ? TeXSource.replacingVerticalBars(in: tex) : tex
-        return display ? "$$\(content)$$" : "$\(content)$"
+        if display, inlineOnlyDepth == 0 { return "\n\n$$\(tex)$$\n\n" }
+        guard !TeXSource.hasTag(tex) else { throw MathConversionError.unusableTeX("\\tag 只能用在獨立成行的公式") }
+        return "$\(isInTableCell ? TeXSource.replacingVerticalBars(in: tex) : tex)$"
+    }
+
+    /// 整理 `wrap` 留下的空行。
+    static func tidyParagraphs(_ text: String) -> String {
+        text.replacingOccurrences(of: #"[ \t]*\n[ \t]*\n\s*"#, with: "\n\n", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func isInsideDisplayWrapper(_ element: Element) -> Bool {
@@ -114,16 +198,14 @@ final class ArticleMath {
         ))
     }
 
-    /// `getAllElements` 依文件順序傳回，所以公式之前最後一個標題就是最近的。
+    /// 依文件順序走到公式為止，最後遇到的標題就是最近的。
     private func nearestHeading(before node: Node) throws -> String? {
         var heading: Element?
-        for candidate in try article.getAllElements().array() {
-            if candidate === node { break }
-            // 文字節點不在清單裡；走到它的父元素就到了。
-            if node is TextNode, candidate === node.parent() {
-                return try (Self.isHeading(candidate) ? candidate : heading)?.text()
-            }
-            if Self.isHeading(candidate) { heading = candidate }
+        var pending: [Node] = [article]
+        while let current = pending.popLast(), current !== node {
+            guard let element = current as? Element else { continue }
+            if Self.isHeading(element) { heading = element }
+            pending += element.getChildNodes().reversed()
         }
         return try heading?.text()
     }

@@ -42,6 +42,42 @@ final class MathMLConverterTests: XCTestCase {
         XCTAssertEqual(try tex("<msup><mi>x′</mi><mn>2</mn></msup>"), "{x'}^{2}")
     }
 
+    func testPrimeAfterASuperscript() throws {
+        XCTAssertEqual(try tex("<msup><mi>x</mi><mn>2</mn></msup><mo>′</mo>"), "x^{2}{}'")
+        XCTAssertEqual(try tex("<mi>f</mi><mo>′</mo>"), "f'")
+    }
+
+    func testAttributesThatCarryMeaningAreRefused() throws {
+        assertFails("<mtable columnlines=\"none solid\"><mtr><mtd><mi>a</mi></mtd></mtr></mtable>",
+                    with: .unsupportedAttribute(element: "mtable", attribute: "columnlines"))
+        assertFails("<mrow mathvariant=\"bold\"><mi>x</mi></mrow>",
+                    with: .unsupportedAttribute(element: "mrow", attribute: "mathvariant"))
+        assertFails("<mspace linebreak=\"newline\"/>", with: .unsupportedAttribute(element: "mspace", attribute: "linebreak"))
+        XCTAssertEqual(
+            try tex("<mtable columnlines=\"none\" columnalign=\"left\"><mtr class=\"r\"><mtd data-x=\"1\"><mo stretchy=\"false\">+</mo></mtd></mtr></mtable>"),
+            "\\begin{matrix}+\\end{matrix}"
+        )
+    }
+
+    func testRowsThatStartWithABracket() throws {
+        XCTAssertEqual(
+            try tex("<mtable><mtr><mtd><mi>a</mi></mtd></mtr><mtr><mtd><mo>[</mo><mn>0</mn></mtd></mtr></mtable>"),
+            "\\begin{matrix}a \\\\ {}[0\\end{matrix}"
+        )
+    }
+
+    func testVariantsWithoutAGlyphAreRefused() throws {
+        XCTAssertEqual(try tex("<mi mathvariant=\"script\">L</mi>"), "\\mathcal{L}")
+        assertFails("<mi mathvariant=\"script\">l</mi>",
+                    with: .unsupportedAttribute(element: "mi", attribute: "mathvariant=script"))
+        assertFails("<mn mathvariant=\"double-struck\">1</mn>",
+                    with: .unsupportedAttribute(element: "mn", attribute: "mathvariant=double-struck"))
+    }
+
+    func testBackslashInText() throws {
+        XCTAssertEqual(try tex("<mtext>A\\B</mtext>"), "\\text{A\\textbackslash{}B}")
+    }
+
     func testLimitsAndAccents() throws {
         XCTAssertEqual(try tex("<munder><mi>lim sup</mi><mi>n</mi></munder>"), "\\limsup_{n}")
         XCTAssertEqual(
@@ -157,6 +193,17 @@ final class TeXSourceTests: XCTestCase {
         for source in ["", "  ", "\\frac{a", "a}b{", "\\text{$x$}", "$x$ and $y$", "\\begin{eqnarray}a\\end{eqnarray}"] {
             XCTAssertThrowsError(try TeXSource.normalize(source), source)
         }
+    }
+
+    func testTagsLabelsAndSecondFormulas() throws {
+        XCTAssertEqual(try TeXSource.normalize("x=1 \\label{eq:1}"), "x=1")
+        XCTAssertThrowsError(try TeXSource.normalize("\\begin{align}a&=b\\tag{1}\\end{align}"))
+        XCTAssertThrowsError(try TeXSource.normalize("\\(a\\) + \\(b\\)"))
+        XCTAssertEqual(try TeXSource.normalize("a\\\\[2pt] b"), "a\\\\[2pt] b")
+    }
+
+    func testVerticalBarsInTextGroups() {
+        XCTAssertEqual(TeXSource.replacingVerticalBars(in: "\\text{a|b}|x"), "\\text{a\\textbar{}b}\\vert x")
     }
 
     func testVerticalBarsInTables() {

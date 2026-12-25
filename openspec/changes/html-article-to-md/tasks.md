@@ -1,7 +1,7 @@
 ## 1. Library
 
 - [x] 1.1 Only the article is converted: `ArticleExtractor` and `HTMLConverter.convertArticle` (the article is found by generic rules, and not finding it is an error). Verify: `HTMLArticleTests` cover the kept and removed elements, the candidate order and the error.
-- [x] 1.2 Math becomes TeX: the `MathMLToTeX` module (the converter is its own module; page-supplied TeX first, then a closed element list; formulas are single-line). Verify: `MathMLConverterTests` and `TeXSourceTests`.
+- [x] 1.2 Math becomes TeX: the `MathMLToTeX` module (the converter is its own module; page-supplied TeX first, then a closed element list; display math is a paragraph of its own). Verify: `MathMLConverterTests` and `TeXSourceTests`.
 - [x] 1.3 Unconverted math is kept and reported through `ArticleConversion.unconvertedMath`; superscripts and subscripts are always kept. Verify: `HTMLArticleTests`.
 - [x] 1.4 Existing output is unchanged (math is converted in article mode only). Verify: the 11 existing `HTMLConverterTests` pass unmodified, and `testPlainConvertLeavesMathUntouched` passes.
 

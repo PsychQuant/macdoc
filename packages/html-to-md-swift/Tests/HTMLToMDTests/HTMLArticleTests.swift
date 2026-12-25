@@ -104,7 +104,7 @@ final class HTMLArticleTests: XCTestCase {
 
     func testDelimitedTeXInText() throws {
         XCTAssertEqual(try markdown("<p>If \\(a_1 &lt; b\\) then \\[c_2\\] done_ok</p>"),
-                       "If $a_1 < b$ then $$c_2$$ done\\_ok")
+                       "If $a_1 < b$ then\n\n$$c_2$$\n\ndone\\_ok")
         XCTAssertFalse(try markdown("<p>Use <code>\\(x\\)</code></p>").contains("$"))
         XCTAssertFalse(try markdown("<p>open \\( only</p>").contains("$"))
     }
@@ -130,7 +130,7 @@ final class HTMLArticleTests: XCTestCase {
 
     func testDollarSignsInText() throws {
         XCTAssertEqual(try markdown("<p>Pay US$<math><mi>x</mi></math> or $5</p>"), "Pay US\\$ $x$ or \\$5")
-        XCTAssertEqual(try markdown("<p>Then $$x_1 + \\alpha$$ ok</p>"), "Then $$x_1 + \\alpha$$ ok")
+        XCTAssertEqual(try markdown("<p>Then $$x_1 + \\alpha$$ ok</p>"), "Then\n\n$$x_1 + \\alpha$$\n\nok")
     }
 
     func testAdjacentFormulasStayApart() throws {
@@ -142,6 +142,72 @@ final class HTMLArticleTests: XCTestCase {
         XCTAssertEqual(try markdown("<p><a href=\"#r1\"><sup>1</sup></a></p>"), "[<sup>1</sup>](#r1)")
         XCTAssertEqual(
             try markdown("<p><a href=\"#e\"><math><msub><mi>β</mi><mn>1</mn></msub></math></a></p>"), "[$\\beta_{1}$](#e)"
+        )
+    }
+
+    func testDisplayMathInsideMarkupStaysInline() throws {
+        XCTAssertEqual(try markdown("<ul><li>a \\[x\\] b</li></ul>"), "- a $x$ b")
+        XCTAssertEqual(try markdown("<h2>On \\[x\\]</h2><p><b>a \\[y\\]</b></p>"), "## On $x$\n\n**a $y$**")
+    }
+
+    func testFormulaBeforeADigit() throws {
+        XCTAssertEqual(try markdown("<p>3<math><mo>×</mo></math>10<sup>5</sup></p>"), "3$\\times$ 10<sup>5</sup>")
+    }
+
+    func testBareEnvironmentsInText() throws {
+        XCTAssertEqual(try markdown("<p>\\begin{equation}x_1=2\\end{equation}</p>"), "$$x_1=2$$")
+        XCTAssertEqual(
+            try markdown("<p>So \\begin{align}a&amp;=b\\\\[2pt] c&amp;=d]\\end{align}</p>"),
+            "So\n\n$$\\begin{aligned}a&=b\\\\[2pt] c&=d]\\end{aligned}$$"
+        )
+    }
+
+    func testFallbackImageOfAFormulaIsNotOutput() throws {
+        let formula = "<math><semantics><mi>x</mi><annotation encoding=\"application/x-tex\">{\\displaystyle x}</annotation></semantics></math>"
+        XCTAssertEqual(
+            try markdown("<p>A <span><span>\(formula)</span><img src=\"m.svg\" alt=\"{\\displaystyle x}\"></span> <img src=\"f.png\" alt=\"Figure\"></p>"),
+            "A ${\\displaystyle x}$ ![Figure](f.png)"
+        )
+    }
+
+    func testUnknownMathScriptsKeepTheirSourceAndAreReported() throws {
+        let result = try article("""
+        <article><p>x <span class="MathJax_Preview">[image]</span><script type="math/asciimath">x^2</script> \
+        <span class="MathJax_Preview">y</span><script type="math/tex">y</script> \
+        <script type="math/mml"><![CDATA[<math><mi>z</mi></math>]]></script></p></article>
+        """)
+        XCTAssertEqual(result.markdown, "x `x^2` $y$ $z$\n\n")
+        XCTAssertEqual(result.unconvertedMath.map(\.index), [1])
+    }
+
+    func testFormulasWithOnlyARenderedCopy() throws {
+        XCTAssertEqual(
+            try markdown("<p>Let <mjx-container display=\"true\" data-latex=\"x^2\"><mjx-math></mjx-math></mjx-container></p>"),
+            "Let\n\n$$x^2$$"
+        )
+        XCTAssertEqual(
+            try markdown("<p><span class=\"MathJax\" data-mathml=\"&lt;math&gt;&lt;mi&gt;x&lt;/mi&gt;&lt;/math&gt;\"><nobr>x</nobr></span></p>"),
+            "$x$"
+        )
+        let result = try article("""
+        <article><p>A <mjx-container><mjx-math></mjx-math></mjx-container> \
+        <span class="katex"><span class="katex-html">ba</span></span></p></article>
+        """)
+        XCTAssertEqual(result.markdown, "A `[math]` `ba`\n\n")
+        XCTAssertEqual(result.unconvertedMath.map(\.reason), Array(repeating: "頁面只有公式的畫面，沒有原始碼", count: 2))
+    }
+
+    func testHeadingOfAFormulaInLooseText() throws {
+        XCTAssertEqual(
+            try article("<article><h2>A</h2><section><h2>B</h2>\\[\\text{$n$}\\]<h2>C</h2></section></article>")
+                .unconvertedMath.first?.heading, "B"
+        )
+    }
+
+    func testNotesInsidePlainFooterAreKept() throws {
+        XCTAssertEqual(
+            try markdown("<p>Text</p><footer><p>Share</p><section role=\"doc-endnotes\"><p>Note 1</p></section></footer>"),
+            "Text\n\nNote 1"
         )
     }
 
