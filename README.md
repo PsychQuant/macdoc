@@ -5,13 +5,39 @@
 > - Anthropic token-count transport 層：macOS 27.0（arm64）、Apple Swift 6.3.3；狀態為 `implemented-not-live-verified`，固定 endpoint、錯誤映射與資料遮蔽只以注入 transport 驗證，沒有呼叫 live Anthropic。
 > - Windows／Linux token 計數：macdoc CLI 與 `TokenCounter` package；狀態為 `not-supported`，目前 manifests 僅宣告 macOS 14+，不得由離線演算法外推 runtime 支援。
 > - `docflow` plugin（`doc-synth` skill）：只有提示詞、沒有 binary，不綁平台；`.docx` 的段落抽取要用 `che-word-mcp`（macOS），`.tex` 輸出的驗證要用 `xelatex`；狀態為 `prompt-only`，沒有自動化測試。
+> - `che-latex-mcp` plugin：macOS 的 binary MCP server，wrapper 從 [PsychQuant/che-latex-mcp](https://github.com/PsychQuant/che-latex-mcp) 的 GitHub Release 下載 binary；plugin 於 2026-12 由 psychquant-claude-plugins 移入（#258）；2026-12-25 在 macOS 27（arm64）以空的家目錄執行 wrapper，下載、驗證並啟動 v0.5.0，`tools/list` 回 20 個工具。還沒有用 `claude plugin install` 從這個 marketplace 安裝過。
 > - 證據：`swift test --filter TokenCountCommandTests`、`swift test`（`packages/token-counter-swift`），以及 `Tests/MacDocCLITests/TokenCountCommandTests.swift`。
 
-原生 macOS 文件處理工具集，專注於文件格式轉換和 OCR。使用 Swift 開發，充分利用 Apple 平台原生能力（PDFKit、Vision.framework）。
+原生 macOS 文件處理工具集，使用 Swift 開發，專注於**直接、格式感知（format-aware）的文件轉換**、PDF 工作流與文件自動化，並充分利用 Apple 平台原生能力（PDFKit、Vision.framework）。通用 OCR CLI 已移交 [`PsychQuant/bestOCR`](https://github.com/PsychQuant/bestOCR)；macdoc 仍在特定 PDF 管線內使用 Vision OCR 作為流程元件。
+
+## Why macdoc?
+
+macdoc 並不是要取代 [Pandoc](https://pandoc.org/)。兩者解決的問題層級不同，也採取不同的轉換取捨。
+
+Pandoc 的核心架構是 **reader → Pandoc AST → writer**：各種輸入格式先被解析為共同的中介表示，再由 writer 輸出成目標格式。這讓 Pandoc 能以少量 readers / writers 支援廣泛的 M × N 格式轉換。macdoc 則依照本專案的 [conversion rules](CONVERSIONS.md) 優先採用 **direct source → target converter**；例如 Word → HTML 與 Word → Markdown 可以直接理解 OOXML 的來源語意，而不要求所有格式先正規化成同一個通用 AST。
+
+這不是單純的優劣差異，而是不同 trade-off：Pandoc 強在**格式廣度、跨平台與統一轉換生態**；macdoc 則把範圍集中在**格式感知的直接轉換、macOS 原生文件能力、PDF 工作流與 agent/MCP 文件操作**。
+
+| 面向 | macdoc | Pandoc |
+|------|--------|--------|
+| 主要目標 | Native macOS document-processing stack | Universal document converter |
+| 轉換架構 | 優先 direct source → target | reader → Pandoc AST → writer |
+| 格式策略 | 選擇性支援需要深入處理的路徑 | 以共享 AST 支援廣泛 M × N 轉換 |
+| PDF / OCR | PDFKit、Vision OCR、PDF → LaTeX 重建工作流 | 不是以 OCR / PDF 文件重建為核心定位 |
+| 平台整合 | Swift + Apple frameworks | 跨平台 CLI / library |
+| Agent 整合 | Word / PDF / PowerPoint MCP、AI pipeline | CLI、library、Lua / JSON filters 生態 |
+
+兩者也可以組合使用，例如：
+
+```text
+PDF ──macdoc──> Markdown ──Pandoc──> EPUB / JATS / Typst / ...
+```
+
+Pandoc 架構可參考官方的 [Using the pandoc API](https://pandoc.org/using-the-pandoc-api.html)。
 
 ## Claude Code Plugin Marketplace
 
-本 repo 同時是 Claude Code plugin marketplace，提供 macdoc 生態系的 5 個 plugins：
+本 repo 同時是 Claude Code plugin marketplace，提供 macdoc 生態系的 6 個 plugins：
 
 | Plugin | 內容 |
 |--------|------|
@@ -19,16 +45,19 @@
 | `che-pdf-mcp` | PDF MCP server（PDFKit 解析、Vision OCR） |
 | `che-pptx-mcp` | PowerPoint (.pptx) MCP server（PresentationML 解析與生成） |
 | `docflow` | 文件多版本的語意整合（`doc-synth` skill：.tex / .md / .ipynb / .docx 依段落維度取捨，並記錄每段來源） |
+| `che-latex-mcp` | LaTeX 專案 MCP server（編譯、git ref 視覺 diff、版面重疊偵測、字型缺字與半形標點檢查）與 6 個 skills |
 | `macdoc` | macdoc CLI 使用指南 skill |
 
 ```bash
 claude plugin marketplace add PsychQuant/macdoc
-claude plugin install che-word-mcp@macdoc   # 或 che-pdf-mcp / che-pptx-mcp / macdoc / docflow
+claude plugin install che-word-mcp@macdoc   # 或 che-pdf-mcp / che-pptx-mcp / macdoc / docflow / che-latex-mcp
 ```
 
-MCP plugins 的 wrapper 會自動從各 repo 的 GitHub Releases 下載 universal binary，並在安裝前**強制驗證** sha256 與 Developer ID 簽章鏈（Team `6W377FS7BS`）；驗證不過即拒裝。
+`che-word-mcp`、`che-pdf-mcp`、`che-pptx-mcp` 的 wrapper 會自動從各 repo 的 GitHub Releases 下載 universal binary，並在安裝前**強制驗證** sha256 與 Developer ID 簽章鏈（Team `6W377FS7BS`）；驗證不過即拒裝。`che-latex-mcp` 的 wrapper 做同樣的驗證，差別是 binary 裝在 `~/bin`。
 
 > 遷移註記：`che-word-mcp` 與 `macdoc` 兩個 plugins 原先發布於 `psychquant-claude-plugins` marketplace，自 2026-07 起以本 marketplace 為準。
+>
+> `che-latex-mcp` 於 2026-12 由 `psychquant-claude-plugins` 移入（#258）。已從那邊安裝的人改用這裡的版本：`claude plugin uninstall che-latex-mcp@psychquant-claude-plugins`，再 `claude plugin install che-latex-mcp@macdoc`；已下載到 `~/bin` 的 binary 可以沿用。
 
 ## Prerequisites
 
@@ -304,7 +333,7 @@ macdoc pdf visual-diff --original blank.pdf --reproduced filled.pdf --overlay ov
 五項檢查（疊印以外的差異、原表變亮、疊印壓到原表、裁掉的邊條有墨、打的字沒進成品）全部為 0 才以 0 結束；
 `--diff-dir` 寫出 `diff_signed.png`、`diff_abs.png`、`diff.bin`、`report.json`。多行欄位用
 `\atbox{x}{y}{寬}{字級}{文字}`，在寬度內自動換行。成品不能是原表或 .tex 本身；旋轉或帶註解（連結、表單欄位）
-的原表會被拒絕；疊印層的繪圖超出頁緣時也拒絕（離頁緣一頁內逐像素檢查，更遠的從內容串流找），因為被裁掉的部分任何算繪都看不到，帶註解的疊印層同樣拒絕。寫出的檔案在 stderr 報「已寫入」，
+的原表會被拒絕；疊印層的繪圖超出頁緣時也拒絕（離頁緣一頁內逐像素檢查，更遠的從內容串流找），因為被裁掉的部分任何算繪都看不到，帶註解的疊印層同樣拒絕。疊印層有寫在節點外的文字時拒絕（那些字不會印出來；多打的 `;` 也算），疊印層的字型缺字時也拒絕（xelatex 會把那些字略過，要改用有那些字的字型）。寫出的檔案在 stderr 報「已寫入」，
 錯誤訊息為繁體中文。.tex 視為可信任的輸入：TeX 能讀使用者能讀的任何檔案，只填自己寫或看過的疊印層。
 
 ### AI 設定（`config`）
@@ -365,20 +394,24 @@ CLI 與新版 Word MCP 共用 `~/.config/macdoc/config.json` 的 `document` 區�
 
 ## MCP Servers
 
-macdoc 附帶兩個 MCP server，讓 AI 助手直接操作文件：
+macdoc marketplace 提供四個 MCP server，讓 AI 助手直接操作不同文件格式。各 server 的 binary 由 plugin wrapper 從對應 GitHub Releases 下載，不需要在 macdoc repo 內另外編譯：
 
-| Server | Binary | 工具數 | 用途 |
-|--------|--------|--------|------|
-| che-word-mcp | `mcp/che-word-mcp/.build/release/CheWordMCP` | 145 | Word 文件讀寫 |
-| che-pdf-mcp | `mcp/che-pdf-mcp/.build/release/ChePDFMCP` | 25 | PDF 解析與 OCR |
+| Server | 上游 repo | 用途 |
+|--------|-----------|------|
+| `che-word-mcp` | [`PsychQuant/che-word-mcp`](https://github.com/PsychQuant/che-word-mcp) | Word / OOXML 文件讀寫 |
+| `che-pdf-mcp` | [`PsychQuant/che-pdf-mcp`](https://github.com/PsychQuant/che-pdf-mcp) | PDF 解析與 OCR |
+| `che-pptx-mcp` | [`PsychQuant/che-pptx-mcp`](https://github.com/PsychQuant/che-pptx-mcp) | PowerPoint / PresentationML 解析與生成 |
+| `che-latex-mcp` | [`PsychQuant/che-latex-mcp`](https://github.com/PsychQuant/che-latex-mcp) | LaTeX 專案的編譯、視覺 diff 與版面檢查 |
 
-Build MCP servers：
+安裝範例：
 
 ```bash
-cd mcp/che-word-mcp && swift build -c release
-cd mcp/che-pdf-mcp && swift build -c release
+claude plugin install che-word-mcp@macdoc
+claude plugin install che-pdf-mcp@macdoc
+claude plugin install che-pptx-mcp@macdoc
+claude plugin install che-latex-mcp@macdoc
 ```
 
 ## License
 
-Private repository. All rights reserved.
+目前此 repository 未附 `LICENSE` 檔案。GitHub 上的 public visibility 本身不等同於授權重製、修改或散布。

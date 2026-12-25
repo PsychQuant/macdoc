@@ -85,3 +85,10 @@ plugins/*/.bin-cache/
 
 # IDD parallel worktree isolation (idd-worktree.sh #167) — not tracked in main tree
 .claude/worktrees/
+
+# Python bytecode: it embeds the absolute path of the machine that compiled it
+__pycache__/
+*.pyc
+
+# Local reference clone; it was once committed as a submodule without a url (#351)
+/mlx-swift-examples/
