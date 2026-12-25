@@ -499,9 +499,12 @@ private struct StyledTextBuilder: MarkupWalker {
         let columns = max(table.maxColumnCount, 1)
         textTable.numberOfColumns = columns
         textTable.setContentWidth(100, type: .percentageValueType)
-        if indent > 0 {
+        // Many nested quotes can indent further than the page is wide; a table keeps half of
+        // the width.
+        let tableIndent = min(indent, contentSize.width / 2)
+        if tableIndent > 0 {
             // The width stays that of the content area less this margin.
-            textTable.setWidth(indent, type: .absoluteValueType, for: .margin, edge: .minX)
+            textTable.setWidth(tableIndent, type: .absoluteValueType, for: .margin, edge: .minX)
         }
 
         let alignments = table.columnAlignments
@@ -541,14 +544,15 @@ private struct StyledTextBuilder: MarkupWalker {
                 // Only the bars of the quotes around the table: the engine paints them over
                 // the whole height of its rows.
                 let decoration = ParagraphDecoration(bars: bars)
-                // Columns share the width right of the indent equally; a cell loses its padding and
-                // its borders on every side, the last row the margin below the table too.
+                // Columns share the width right of the indent equally; a cell loses its
+                // padding and its borders on every side, the last row the margin below the
+                // table too.
                 // The layout moves a row that does not fit below the rows above it to the
                 // next page, so the height is that of a page.
                 // TextKit gives a border whole points.
                 let frame = 2 * (Self.cellPadding + Self.cellBorder.rounded(.up))
                 cellSize = CGSize(
-                    width: (contentSize.width - indent) / CGFloat(columns) - frame,
+                    width: (contentSize.width - tableIndent) / CGFloat(columns) - frame,
                     height: contentSize.height - frame - marginBelow
                 )
                 with([.font: blockFont, .paragraphStyle: style, PagedLayoutAttribute.paragraphDecoration: decoration]) { builder in

@@ -82,7 +82,7 @@ struct ImageResolutionTests {
             let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
             let data = NSMutableData()
             let destination = try #require(
-                CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil)
+                CGImageDestinationCreateWithData(data as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil)
             )
             CGImageDestinationAddImage(destination, image, [kCGImagePropertyOrientation: orientation] as CFDictionary)
             #expect(CGImageDestinationFinalize(destination))

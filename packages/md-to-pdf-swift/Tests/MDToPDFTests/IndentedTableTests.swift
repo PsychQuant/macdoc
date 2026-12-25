@@ -127,6 +127,19 @@ struct IndentedTableTests {
         #expect(itemFrame.upperBound <= item.layout.pageSetup.contentSize.width + 0.5)
     }
 
+    @Test("a table in more quotes than the page is wide keeps half of the width and all of its text")
+    func manyQuotes() throws {
+        let markdown = table.split(separator: "\n").map { String(repeating: "> ", count: 60) + $0 }.joined(separator: "\n")
+        let result = layout(markdown + "\n")
+        #expect(result.layout.pageCount == 1)
+        #expect(result.layout.overflowPages.isEmpty)
+        let width = result.layout.pageSetup.contentSize.width
+        for (string, start) in [("1", width / 2), ("2", width * 3 / 4)] {
+            let cell = try line(string, in: result)
+            #expect(isNear(cell.minX, start, tolerance: 6), "\(string) at \(cell.minX)")
+        }
+    }
+
     /// spec-example: md-to-pdf-conversion / quoted table on several pages
     @Test("a quoted table of sixty rows breaks between rows, with the bar beside every row of each page")
     func quotedTableOnSeveralPages() throws {

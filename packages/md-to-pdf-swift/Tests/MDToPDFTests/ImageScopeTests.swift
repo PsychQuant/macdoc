@@ -45,7 +45,7 @@ struct ImageScopeTests {
             #expect(styled.text.string == "圖\n", "\(name)")
             #expect(styled.text.firstAttachment == nil, "\(name)")
             #expect(styled.warnings.count == 1, "\(name)")
-            guard case .imageOutsideDirectory = styled.warnings.first else {
+            guard case .imageOutsideDirectory? = styled.warnings.first else {
                 Issue.record("\(name): \(styled.warnings)")
                 continue
             }

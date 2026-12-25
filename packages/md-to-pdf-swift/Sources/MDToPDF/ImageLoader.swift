@@ -181,13 +181,13 @@ enum ImageLoader {
 
     private static func jpeg(of image: CGImage) -> CGImage? {
         let data = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil)
+        guard let destination = CGImageDestinationCreateWithData(data as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil)
         else { return nil }
         CGImageDestinationAddImage(
             destination, image, [kCGImageDestinationLossyCompressionQuality: jpegQuality] as CFDictionary
         )
         guard CGImageDestinationFinalize(destination),
-              let source = CGImageSourceCreateWithData(data, nil) else { return nil }
+              let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
 
