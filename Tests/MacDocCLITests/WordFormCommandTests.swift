@@ -29,7 +29,8 @@ final class WordFormCommandTests: XCTestCase {
     /// A minimal but complete package: content types, relationships, styles,
     /// numbering and a main part holding a body paragraph, a table with a field
     /// cell and a checkbox cell, and a numbered (box-bullet) paragraph.
-    private func makeForm(at url: URL, numberingOverride: String? = nil, extraBody: String = "") throws {
+    private func makeForm(at url: URL, numberingOverride: String? = nil,
+                          bodyOverride: String? = nil, extraBody: String = "") throws {
         let sized = "<w:rPr><w:sz w:val=\"18\"/></w:rPr>"
         let body = paragraph("0000B0D1", run("申請人資料"))
             + "<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"3000\"/></w:tblGrid><w:tr>"
@@ -40,9 +41,10 @@ final class WordFormCommandTests: XCTestCase {
             + "</w:tr></w:tbl>"
             + paragraph("0000A0A0", pPr: "<w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr></w:pPr>", run("第一個選項"))
             + extraBody
+        let blocks = (bodyOverride ?? body)
             + "<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/></w:sectPr>"
         let document = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
-            + "<w:document xmlns:w=\"\(Self.w)\" xmlns:w14=\"\(Self.w14)\"><w:body>\(body)</w:body></w:document>"
+            + "<w:document xmlns:w=\"\(Self.w)\" xmlns:w14=\"\(Self.w14)\"><w:body>\(blocks)</w:body></w:document>"
         let numbering = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
             + "<w:numbering xmlns:w=\"\(Self.w)\"><w:abstractNum w:abstractNumId=\"0\"><w:lvl w:ilvl=\"0\">"
             + "<w:lvlText w:val=\"\u{25A1}\"/></w:lvl></w:abstractNum><w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num></w:numbering>"
@@ -363,6 +365,41 @@ final class WordFormCommandTests: XCTestCase {
         ])
         XCTAssertNotEqual(result.exitCode, 0)
         XCTAssertTrue(result.stderr.contains("0000C0A0") && result.stderr.contains("Markup Compatibility"), result.stderr)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
+    }
+
+    /// macdoc#263: `--remove` of everything before the cut is refused, naming
+    /// the paragraph the cut starts at.
+    func testApplyRefusesRemovingEverythingBeforeTheCut() throws {
+        let dir = try tempDir()
+        let form = dir.appendingPathComponent("form.docx")
+        let output = dir.appendingPathComponent("o.docx")
+        try makeForm(at: form, bodyOverride: paragraph("0000F2D1", run("前")) + paragraph("0000F2D2", run("後")))
+        let result = try CLITestHelper.run([
+            "word", "form", "apply", form.path, "--to-docx", output.path,
+            "--remove", "0000F2D1", "--truncate-from", "0000F2D2",
+        ])
+        XCTAssertNotEqual(result.exitCode, 0)
+        XCTAssertTrue(result.stderr.contains("從段落 0000F2D2 截斷時，它之前的內容都列在 --remove 裡"), result.stderr)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
+    }
+
+    /// macdoc#263: the Markup Compatibility refusal on the `--truncate-from`
+    /// path. The kept `w:bookmarkEnd` sits in the cut paragraph, which carries
+    /// `mc:Ignorable`; its other half is before the cut.
+    func testApplyRefusesTruncatingAMarkerAcrossCompatibilityRules() throws {
+        let dir = try tempDir()
+        let form = dir.appendingPathComponent("form.docx")
+        let output = dir.appendingPathComponent("o.docx")
+        let body = paragraph("0000F3D1", "<w:bookmarkStart w:id=\"91\" w:name=\"t\"/>" + run("前"))
+            + "<w:p w14:paraId=\"0000F3D2\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\""
+            + " mc:Ignorable=\"w14\">" + run("截") + "<w:bookmarkEnd w:id=\"91\"/></w:p>"
+        try makeForm(at: form, extraBody: body)
+        let result = try CLITestHelper.run([
+            "word", "form", "apply", form.path, "--to-docx", output.path, "--truncate-from", "0000F3D2",
+        ])
+        XCTAssertNotEqual(result.exitCode, 0)
+        XCTAssertTrue(result.stderr.contains("0000F3D2") && result.stderr.contains("Markup Compatibility"), result.stderr)
         XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
     }
 
