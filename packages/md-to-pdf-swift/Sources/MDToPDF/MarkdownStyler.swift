@@ -604,7 +604,18 @@ private struct StyledTextBuilder: MarkupWalker {
         emit(inlineHTML.rawHTML, origin: fixedOrigin(inlineHTML.range), extra: [.font: inlineCodeFont])
     }
 
+    /// The schemes a link of the PDF may have. Opening any other one, such as file or
+    /// javascript, can start something on the reader's machine; a destination without a
+    /// scheme is kept.
+    private static let linkSchemes: Set<String> = ["http", "https", "mailto"]
+
     mutating func visitLink(_ link: Markdown.Link) {
+        if let destination = link.destination, let scheme = Self.url(from: destination)?.scheme?.lowercased(),
+           !Self.linkSchemes.contains(scheme) {
+            warnings.append(.linkNotWritten(url: destination))
+            descendInto(link)
+            return
+        }
         var extra: Attributes = [.foregroundColor: theme.linkColor]
         if let destination = link.destination, let url = Self.url(from: destination) {
             extra[.link] = url

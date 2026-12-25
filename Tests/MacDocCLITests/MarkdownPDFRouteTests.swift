@@ -1,4 +1,5 @@
 import Foundation
+import PDFKit
 import Testing
 
 /// End-to-end tests of the Markdown → PDF convert route, run against the built binary
@@ -120,7 +121,22 @@ struct MarkdownPDFRouteTests {
         )
     }
 
-    /// Beyond the spec examples: the other three warning lines of the requirement. The
+    /// spec-example: md-to-pdf-conversion / link to a local file
+    @Test("a link with a scheme that is not allowed is reported, and the PDF has no link")
+    func refusedLink() throws {
+        let workspace = try Workspace(markdown: "[甲](file:///etc/hosts)\n")
+        defer { workspace.remove() }
+        let result = try CLITestHelper.convert(to: "pdf", input: workspace.input.path)
+
+        #expect(result.exitCode == 0, "stderr: \(result.stderr)")
+        let warnings = result.stderr.components(separatedBy: "\n").filter { $0.hasPrefix("警告：") }
+        #expect(warnings == ["警告：不寫入這種連結，只保留文字：file:///etc/hosts"], "stderr: \(result.stderr)")
+        let page = try #require(PDFDocument(url: workspace.file("note.pdf"))?.page(at: 0))
+        #expect(page.annotations.isEmpty)
+        #expect(page.string?.contains("甲") == true)
+    }
+
+    /// Beyond the spec examples: three more warning lines of the requirement. The
     /// header row holds the long cell, so the row that cannot fit starts at the top of
     /// the first page and the page named in the warning is known: the engine counts
     /// pages from 0, the message from 1.

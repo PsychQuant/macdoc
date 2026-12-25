@@ -576,6 +576,8 @@ extension MacDoc {
                 return "找不到圖片：\(printable(path))"
             case .imageUnreadable(let path):
                 return "無法讀取圖片：\(printable(path))"
+            case .linkNotWritten(let url):
+                return "不寫入這種連結，只保留文字：\(printable(url))"
             case .pageOverflow(let page):
                 // 排版引擎的頁碼從 0 起算，給人看的從 1 起算。
                 return "第 \(page + 1) 頁有表格列超過一頁的高度，內容可能沒有完整顯示"
