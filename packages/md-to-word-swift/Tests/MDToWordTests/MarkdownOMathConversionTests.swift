@@ -89,6 +89,22 @@ final class MarkdownOMathConversionTests: XCTestCase {
         XCTAssertEqual(document.hyperlinkReferences.first?.url, "https://example.com/math")
     }
 
+    func testExternalLinksWithAndWithoutMathStayInPlace() throws {
+        let xml = try documentXML(
+            markdown: "See [a $x$ b](https://a.example) or [c](https://c.example) and $y$ end",
+            converter: MarkdownToWordConverter(mathMode: .omath)
+        )
+        let document = try XMLDocument(data: Data(xml.utf8), options: [.nodePreserveAll])
+        let paragraph = try XCTUnwrap(document.nodes(forXPath: "//w:p").first)
+
+        XCTAssertEqual(
+            try paragraph.nodes(forXPath: ".//w:t | .//m:t").compactMap(\.stringValue).joined(),
+            "See a x b or c and y end"
+        )
+        XCTAssertEqual(try paragraph.nodes(forXPath: ".//w:hyperlink").count, 2)
+        XCTAssertEqual(try paragraph.nodes(forXPath: ".//w:hyperlink//m:oMath").count, 1)
+    }
+
     func testInlineMathInImageAltTextDoesNotLeakPlaceholder() throws {
         let xml = try documentXML(
             markdown: "![Plot $x$](missing.png)",
