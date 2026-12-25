@@ -155,6 +155,9 @@ extension Node {
     var localName: String { pointee.name.map { String(cString: $0) } ?? "" }
     var namespace: String { pointee.ns?.pointee.href.map { String(cString: $0) } ?? "" }
 
+    /// `{namespace}name`, as libxml2 writes it in messages.
+    var expandedName: String { "{\(namespace)}\(localName)" }
+
     var qualifiedName: String {
         guard let prefix = pointee.ns?.pointee.prefix else { return localName }
         return "\(String(cString: prefix)):\(localName)"

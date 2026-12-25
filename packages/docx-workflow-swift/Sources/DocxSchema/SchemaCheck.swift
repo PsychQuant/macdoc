@@ -157,6 +157,11 @@ public struct SchemaCheck {
         defer { withExtendedLifetime(document) {} }
         guard let main = document.root.childElements.first(where: { $0.attribute("Type", namespace: nil)?.hasSuffix("/officeDocument") == true }),
               let target = main.attribute("Target", namespace: nil) else { return nil }
-        return target.hasPrefix("/") ? String(target.dropFirst()) : target
+        // Relative to the package's root, where `./` and `../` lead nowhere else.
+        var steps: [Substring] = []
+        for step in target.split(separator: "/") where step != "." {
+            if step == ".." { _ = steps.popLast() } else { steps.append(step) }
+        }
+        return steps.joined(separator: "/")
     }
 }

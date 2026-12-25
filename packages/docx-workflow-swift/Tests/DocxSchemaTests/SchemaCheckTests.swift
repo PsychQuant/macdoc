@@ -205,6 +205,15 @@ final class SchemaCheckTests: XCTestCase {
         let known = try self.report(docx(fraction("den", "num") + Self.inOrder), original: docx(fraction("den", "num")))
         XCTAssertEqual(known.violations, [])
         XCTAssertEqual(known.knownViolations, 1)
+        // Taking out one of two in the wrong order loses it for good.
+        for left in ["num", "den"] {
+            let report = try self.report(docx(fraction(left)), original: docx(fraction("den", "num")))
+            XCTAssertEqual(report.violations.map(\.kind), [.missingElement], left)
+        }
+        // Anything else coming or going leaves the old mistake as it was.
+        let lacking = try self.report(docx(fraction("fPr", "num")), original: docx(fraction("num")))
+        XCTAssertEqual(lacking.violations, [])
+        XCTAssertEqual(lacking.knownViolations, 1)
     }
 
     func testPartsThatShouldHaveBeenCheckedAreNamed() throws {
@@ -219,6 +228,10 @@ final class SchemaCheckTests: XCTestCase {
         let relationships = "<Relationships><Relationship Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"/word/main.xml\"/></Relationships>"
         XCTAssertEqual(try report(docx(Self.inOrder, others: ["_rels/.rels": relationships])).missedParts, ["word/main.xml"])
         XCTAssertEqual(try report(docx(Self.inOrder, others: ["_rels/.rels": relationships, "word/main.xml": "<x/>"])).missedParts, ["word/main.xml"])
+        for target in ["word/document.xml", "./word/document.xml", "/word/../word/./document.xml"] {
+            let relationships = relationships.replacingOccurrences(of: "/word/main.xml", with: target)
+            XCTAssertEqual(try report(docx(Self.inOrder, others: ["_rels/.rels": relationships])).missedParts, [], target)
+        }
     }
 
     func testUnusableSchemasAndFiles() throws {

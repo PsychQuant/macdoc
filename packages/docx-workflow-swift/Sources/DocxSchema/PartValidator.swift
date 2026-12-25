@@ -36,7 +36,7 @@ struct PartValidator {
         document.notePositions()
         document.resolveCompatibility(known: schemas.namespaces)
         var result = Result(hasSkippedChoice: document.hasSkippedChoice)
-        var emptied: Set<Node> = []
+        var takenOut: [Node: Set<String>] = [:]
         for round in 1... {
             guard let found = validate(document) else {
                 result.isIncomplete = true
@@ -45,20 +45,22 @@ struct PartValidator {
             let errors = Self.withoutRepeats(found)
             // The tree stays as it is within a round, and many findings can share a parent.
             var contexts: [Node: Int] = [:]
-            func finding(_ error: RawError) -> Finding { self.finding(error, part: part, contexts: &contexts) }
+            func finding(_ error: RawError) -> Finding {
+                self.finding(error, part: part, takenOut: takenOut[error.node] ?? [], contexts: &contexts)
+            }
             let misplaced = errors.filter { $0.kind == .unexpectedElement && $0.node != document.root }.flatMap(Self.withRepeats)
             result.findings += misplaced.map(finding)
             if misplaced.isEmpty || round == Self.maximumRounds {
                 result.isIncomplete = !misplaced.isEmpty
                 result.findings += errors.filter { $0.kind != .unexpectedElement || $0.node == document.root }.map { error in
                     var found = finding(error)
-                    found.mayFollowFromRemoval = error.kind == .missingElement && emptied.contains(error.node)
+                    found.mayFollowFromRemoval = error.kind == .missingElement && takenOut[error.node] != nil
                     return found
                 }
                 return result
             }
             for error in misplaced {
-                if let parent = error.node.pointee.parent { emptied.insert(parent) }
+                if let parent = error.node.pointee.parent { takenOut[parent, default: []].insert(error.node.expandedName) }
                 document.remove(error.node)
             }
         }
@@ -134,6 +136,15 @@ struct PartValidator {
         message.components(separatedBy: "': ").first ?? message
     }
 
+    /// The elements an element lacks where they belong but has elsewhere. When such
+    /// a one goes away for good, that is a new mistake.
+    private static func misplacedOnes(_ error: RawError, takenOut: Set<String>) -> String {
+        let present = takenOut.union(error.node.childElements.map(\.expandedName))
+        return present.filter { name in
+            ["\(name) ", "\(name),"].contains { error.message.contains($0) }
+        }.sorted().joined(separator: " ")
+    }
+
     private static let prefixes = [
         SchemaSet.wordprocessing: "w",
         "http://schemas.openxmlformats.org/drawingml/2006/main": "a",
@@ -144,11 +155,16 @@ struct PartValidator {
         "http://www.w3.org/XML/1998/namespace": "xml",
     ]
 
-    private func finding(_ error: RawError, part: String, contexts: inout [Node: Int]) -> Finding {
+    private func finding(_ error: RawError, part: String, takenOut: Set<String>, contexts: inout [Node: Int]) -> Finding {
         var message = error.message.trimmingCharacters(in: .whitespacesAndNewlines)
         for (namespace, prefix) in Self.prefixes { message = message.replacingOccurrences(of: "{\(namespace)}", with: "\(prefix):") }
+        let detail: String
+        switch error.kind {
         // What could have come instead depends on the elements before it.
-        let detail = [.unexpectedElement, .missingElement].contains(error.kind) ? "" : message
+        case .unexpectedElement: detail = ""
+        case .missingElement: detail = Self.misplacedOnes(error, takenOut: takenOut)
+        default: detail = message
+        }
         let around = error.node.pointee.parent.flatMap { $0.pointee.type == XML_ELEMENT_NODE ? $0 : nil } ?? error.node
         let context = contexts[around] ?? around.serialized.hashValue
         contexts[around] = context
