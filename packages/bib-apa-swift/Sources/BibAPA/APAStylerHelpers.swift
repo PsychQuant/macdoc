@@ -263,14 +263,22 @@ func decodeLaTeX(_ text: String, literal: LiteralBraces, protectUnknown: Bool) -
     let chars = Array(text)
     var out = ""
     var i = 0
-    // `$…$`: two primes in math are a second derivative, not a closing quote.
-    // A lone `$` opens nothing. (`\$` never gets here: escapes take two characters.)
-    var inMath = false
+    // `$…$` and `$$…$$`: two primes in math are a second derivative, not a closing
+    // quote. Math runs up to `mathEnd`; a delimiter that is never closed opens nothing.
+    // (`\$` never gets here: escapes take two characters.)
+    var mathEnd = 0
     while i < chars.count {
-        if chars[i] == "$" { inMath = !inMath && chars[(i + 1)...].contains("$") }
+        if i >= mathEnd, chars[i] == "$" {
+            let length = i + 1 < chars.count && chars[i + 1] == "$" ? 2 : 1
+            mathEnd = endOfMath(chars, from: i + length, delimiterLength: length) ?? i
+            // Take the whole delimiter, so the second `$` of `$$` is not read as an opener.
+            out += String(repeating: "$", count: length)
+            i += length
+            continue
+        }
         // TeX quote ligatures: ``…'' prints as “…”, as biblatex renders it (macdoc#248).
         // A single ` or ' is left as written.
-        if !inMath, i + 1 < chars.count {
+        if i >= mathEnd, i + 1 < chars.count {
             if chars[i] == "`", chars[i + 1] == "`" { out.append("\u{201C}"); i += 2; continue }
             if chars[i] == "'", chars[i + 1] == "'" { out.append("\u{201D}"); i += 2; continue }
         }
@@ -338,6 +346,18 @@ func decodeLaTeX(_ text: String, literal: LiteralBraces, protectUnknown: Bool) -
         i = k
     }
     return out
+}
+
+/// The index just past the `$` or `$$` that closes math whose content starts at
+/// `start`, or nil when nothing closes it. A backslash escapes the next character.
+private func endOfMath(_ chars: [Character], from start: Int, delimiterLength: Int) -> Int? {
+    var i = start
+    while i + delimiterLength <= chars.count {
+        if chars[i] == "\\" { i += 2; continue }
+        if chars[i..<(i + delimiterLength)].allSatisfy({ $0 == "$" }) { return i + delimiterLength }
+        i += 1
+    }
+    return nil
 }
 
 /// The base character of an accent: a braced group whose content (ignoring
