@@ -117,6 +117,16 @@ final class MarkdownOMathConversionTests: XCTestCase {
         XCTAssertEqual(try pieces("x<sup>[$n$](https://example.com)</sup>"), ["x", "sSup(n)"])
     }
 
+    /// A full space as the base leaves a visible gap after "x"; a base without
+    /// width loses the raise in LibreOffice. A thin space does neither.
+    func testRaisedOrLoweredFormulaSitsCloseToTheTextBeforeIt() throws {
+        let xml = try documentXML(
+            markdown: "x<sup>$n$</sup> a<sub>$i$</sub>", converter: MarkdownToWordConverter(mathMode: .omath))
+        let document = try XMLDocument(data: Data(xml.utf8), options: [.nodePreserveAll])
+        let bases = try document.nodes(forXPath: "//m:sSup/m:e | //m:sSub/m:e").map { $0.stringValue }
+        XCTAssertEqual(bases, ["\u{2009}", "\u{2009}"])
+    }
+
     func testFormulaOutsideSupAndSubIsUnchanged() throws {
         let xml = try documentXML(markdown: "$n$", converter: MarkdownToWordConverter(mathMode: .omath))
         XCTAssertTrue(xml.contains("<m:oMath><m:r><m:t>n</m:t></m:r></m:oMath>"), "Got: \(xml)")

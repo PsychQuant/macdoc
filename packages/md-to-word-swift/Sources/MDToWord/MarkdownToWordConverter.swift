@@ -1099,9 +1099,10 @@ private struct MarkdownWordBuilder {
     }
 
     /// The base a raised or lowered formula hangs on; Word math has no
-    /// superscript without one. A plain space, because LibreOffice draws an
-    /// empty base, or a zero-width space, as a box.
-    private static let scriptBaseXML = "<m:e><m:r><m:t xml:space=\"preserve\"> </m:t></m:r></m:e>"
+    /// superscript without one. A thin space (U+2009): a full space leaves a
+    /// visible gap after the text before it, and LibreOffice draws an empty
+    /// base as a box or, for zero-width text, does not raise the formula.
+    private static let scriptBaseXML = "<m:e><m:r><m:t xml:space=\"preserve\">\u{2009}</m:t></m:r></m:e>"
 
     /// An inline formula, raised or lowered when it sits in `<sup>`/`<sub>`.
     /// Run formatting (`w:vertAlign`) does not move a formula, so it becomes
