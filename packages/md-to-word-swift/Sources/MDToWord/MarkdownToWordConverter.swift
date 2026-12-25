@@ -779,7 +779,11 @@ private struct MarkdownWordBuilder {
                     }
                 }
             } else {
-                runs.append(Run(text: text, properties: properties))
+                for segment in segments {
+                    var next = properties
+                    next.verticalAlign = segment.verticalAlign
+                    runs.append(Run(text: segment.text, properties: next))
+                }
             }
 
         case let image as Image:

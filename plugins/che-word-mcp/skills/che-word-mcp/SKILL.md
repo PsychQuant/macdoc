@@ -50,7 +50,7 @@ close_document:   { "doc_id": "mydoc" }
 ### Reading Documents
 
 ```text
-1. open_document(path: "...")          → returns doc_id
+1. open_document(path: "...", doc_id: "...")   (you choose the doc_id)
 2. get_paragraphs(doc_id: "...")       → text with formatting + indices
    Plain text only, no session needed: get_document_text(source_path: "...")
 3. close_document(doc_id: "...")
@@ -62,15 +62,15 @@ close_document:   { "doc_id": "mydoc" }
 1. create_document(doc_id: "report")
 2. insert_paragraph(doc_id, text: "Title", style: "Heading1")
    insert_table(doc_id, rows: 3, cols: 4, data: [...])
-   insert_image(doc_id, path: "/image.png")
+   insert_image_from_path(doc_id, path: "/image.png")
 3. save_document(doc_id, path: "/out.docx")
 ```
 
 ### Modifying Documents
 
 ```text
-1. open_document(path: "...")
-2. update_paragraph(doc_id, paragraph_index: 0, text: "...")
+1. open_document(path: "...", doc_id: "...")
+2. update_paragraph(doc_id, index: 0, text: "...")
    format_text(doc_id, paragraph_index: 0, bold: true)
    replace_text(doc_id, find: "...", replace: "...")
 3. save_document(doc_id, path: "...")
@@ -82,7 +82,7 @@ Two paths: **accept/reject existing revisions** OR **generate new revisions prog
 
 ```text
 # Accept/reject existing revisions
-1. open_document(path: "...")
+1. open_document(path: "...", doc_id: "...")
 2. get_revisions(doc_id)                  → list with revision ids
 3. accept_revision(doc_id, revision_id) / reject_revision(...)
    accept_all_revisions(doc_id) / reject_all_revisions(doc_id)
@@ -91,7 +91,8 @@ Two paths: **accept/reject existing revisions** OR **generate new revisions prog
 1. enable_track_changes(doc_id, author: "Reviewer A")
 2. insert_text_as_revision(doc_id, paragraph_index, position, text)
    delete_text_as_revision(doc_id, paragraph_index, start, end)
-   move_text_as_revision(doc_id, source/dest)
+   move_text_as_revision(doc_id, from_paragraph_index, from_start, from_end,
+                         to_paragraph_index, to_position)
    format_text(doc_id, paragraph_index, bold: true, as_revision: true)
    set_paragraph_format(doc_id, paragraph_index, alignment: "center", as_revision: true)
 3. save_document(...)
@@ -104,13 +105,13 @@ Two paths: **accept/reject existing revisions** OR **generate new revisions prog
 ### Content Controls / SDT (v3.9.0+)
 
 ```text
-insert_content_control(doc_id, paragraph_index, control_type: "richText"|"plainText"|"checkBox"|"dropDownList"|"comboBox"|"date"|"picture")
-insert_repeating_section(doc_id, ...)
+insert_content_control(doc_id, paragraph_index, tag, type: "richText"|"plainText"|"checkBox"|"dropDownList"|"comboBox"|"date"|"picture")
+insert_repeating_section(doc_id, tag, ...)
 list_content_controls(doc_id)
-get_content_control(doc_id, sdt_id)
-update_content_control_text(doc_id, sdt_id, text)
-replace_content_control_content(doc_id, sdt_id, content)
-delete_content_control(doc_id, sdt_id)
+get_content_control(doc_id, id)
+update_content_control_text(doc_id, id, text)
+replace_content_control_content(doc_id, id, content_xml)
+delete_content_control(doc_id, id)
 ```
 
 SDT ids are auto-allocated via max+1 pattern (scans body + headers + footers + footnotes + endnotes).
@@ -118,7 +119,7 @@ SDT ids are auto-allocated via max+1 pattern (scans body + headers + footers + f
 ### Exporting
 
 ```text
-export_text(doc_id)                    → plain text
+export_text(doc_id, path)              → plain text file
 export_markdown(source_path, path)     → Markdown file (reads the file on disk; save_document first)
 export_revision_summary_markdown(doc_id) → revision summary
 export_comment_threads_markdown(doc_id)  → comment threads
@@ -262,7 +263,7 @@ Not implemented. `protect_document`, `unprotect_document`, `set_document_passwor
 ### Contract Redline (Track Changes write side, v3.12.0)
 
 ```text
-1. open_document("/contracts/draft.docx")
+1. open_document(path: "/contracts/draft.docx", doc_id: "draft")
 2. enable_track_changes(doc_id, author: "Reviewer A")
 3. insert_text_as_revision(doc_id, paragraph_index: 5, position: 32,
                            text: " (subject to escalation)")
@@ -292,10 +293,10 @@ Not implemented. `protect_document`, `unprotect_document`, `set_document_passwor
 1. create_document(doc_id: "form")
 2. insert_paragraph(doc_id, text: "Application Form", style: "Heading1")
 3. insert_paragraph(doc_id, text: "Name: ")
-4. insert_content_control(doc_id, paragraph_index: 1, control_type: "plainText",
+4. insert_content_control(doc_id, paragraph_index: 1, type: "plainText",
                           tag: "applicant_name", placeholder: "Enter name...")
 5. insert_paragraph(doc_id, text: "Date: ")
-6. insert_content_control(doc_id, paragraph_index: 2, control_type: "date",
+6. insert_content_control(doc_id, paragraph_index: 2, type: "date",
                           tag: "submission_date")
 7. save_document(doc_id, path: "/forms/application.docx")
 ```
@@ -303,7 +304,7 @@ Not implemented. `protect_document`, `unprotect_document`, `set_document_passwor
 ### Extract & Analyze
 
 ```text
-1. open_document("/document.docx")
+1. open_document(path: "/document.docx", doc_id: "doc")
 2. get_paragraphs(doc_id) + list_comments(doc_id) + get_revisions(doc_id)
 3. close_document(doc_id)
 4. export_markdown(source_path: "/document.docx", path: "/document.md") → analyze

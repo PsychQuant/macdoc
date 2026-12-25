@@ -30,7 +30,7 @@ macdoc#185／che-word-mcp#223 替 `create_document`、`open_document`、`execute
 
 **Plugin shell v3.20.2 / Binary v3.20.0（歷史紀錄；目前版本見下方「版本」段）**（#116 起解耦）— closes [PsychQuant/che-word-mcp#273](https://github.com/PsychQuant/che-word-mcp/issues/273) — 兩個新 MCP tools 暴露 [PsychQuant/ooxml-swift v0.24.0](https://github.com/PsychQuant/ooxml-swift/releases/tag/v0.24.0) 的 `spliceOMath` API 給 MCP callers，跨 document 拷貝 verbatim `<m:oMath>` XML 區塊。
 
-- **`splice_omath_from_source`** — 單一 OMath splice，low-level。Source 用 `source_path`（Direct mode 唯讀）或 `source_doc_id`（Session mode）；target 必須是 session-mode `doc_id`。Position 支援 `atStart` / `atEnd` / `afterText` / `beforeText`（後兩者配合 `anchor` + 可選 `instance`）。`omath_index` 0-based、按 source-document order 跨 carrier 統一排序。`rpr_mode` 控制 source Run rPr 怎麼帶到 target Run（`full` 預設 verbatim / `omathOnly` 白名單 / `discard` 空 rPr）；`namespace_policy` 控制 prefix vs URI 處理（`lenient` 預設接受 `mml:` vs `m:` prefix mismatch / `strict` 任何 prefix 不同就 throw）。回傳 `Spliced 1 OMath block (...)` 或 structured error。
+- **`splice_omath_from_source`** — 單一 OMath splice，low-level。Source 用 `source_path`（只讀取來源檔）或 `source_doc_id`（Session mode）；target 必須是 session-mode `doc_id`。Position 支援 `atStart` / `atEnd` / `afterText` / `beforeText`（後兩者配合 `anchor` + 可選 `instance`）。`omath_index` 0-based、按 source-document order 跨 carrier 統一排序。`rpr_mode` 控制 source Run rPr 怎麼帶到 target Run（`full` 預設 verbatim / `omathOnly` 白名單 / `discard` 空 rPr）；`namespace_policy` 控制 prefix vs URI 處理（`lenient` 預設接受 `mml:` vs `m:` prefix mismatch / `strict` 任何 prefix 不同就 throw）。回傳 `Spliced 1 OMath block (...)` 或 structured error。
 - **`splice_paragraph_omath_from_source`** — paragraph-level batch convenience。把 source paragraph 內所有 OMath 按 source-document order splice 到 target paragraph 對應位置（內部用 ~10 chars source-text-context 自動推 anchor）。回傳 splice 數量或 `contextAnchorNotFound(omath_index, snippet)`（partial-success state 已留在 target）。
 
 **Use case**：unblocks [<private-repo>](<private-repo>) Phase 7 inline-math restoration — 522 inline OMath blocks 從 `_raw.docx` 救回 `document-rescue-swift-v317.docx`。
@@ -57,7 +57,7 @@ insert_equation(doc_id, latex: "x", display_mode: false, paragraph_index: 5)
 // 若舊行為（要 NEW paragraph）：改用 display mode 或拆兩步
 insert_equation(doc_id, latex: "x", display_mode: true, paragraph_index: 5)   // 新段落 + 公式
 // 或
-insert_paragraph(doc_id, paragraph_index: 5)
+insert_paragraph(doc_id, index: 5, text: "")
 insert_equation(doc_id, latex: "x", display_mode: false, paragraph_index: 6)
 ```
 
@@ -236,7 +236,8 @@ document模板的中文字體（DFKai-SB / 華康中楷體）no-op `save_documen
 1. enable_track_changes(doc_id, author: "Reviewer A")
 2. insert_text_as_revision(doc_id, paragraph_index, position, text)
    delete_text_as_revision(doc_id, paragraph_index, start, end)
-   move_text_as_revision(doc_id, source/dest)
+   move_text_as_revision(doc_id, from_paragraph_index, from_start, from_end,
+                         to_paragraph_index, to_position)
    format_text(doc_id, paragraph_index, bold: true, as_revision: true)
    set_paragraph_format(doc_id, paragraph_index, alignment: "center", as_revision: true)
 3. save_document(...)
