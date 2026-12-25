@@ -57,7 +57,7 @@ macdoc/                        # Monorepo 根目錄（同時也是 CLI 專案）
 ├── Tests/
 ├── docs/                      # 開發文檔和對話記錄
 │   └── plans/                 # 實作計畫
-├── packages/                  # 本地套件（.gitignore 忽略）
+├── packages/                  # 本地套件：17 個在本 repo 追蹤（path: 依賴），其餘是獨立 repo 的本地 clone（.gitignore 忽略）；見 Package Update Workflow
 │   ├── common-converter-swift/   # Layer 2: 轉換器協議（DocumentConverter, StreamingOutput）
 │   ├── word-to-md-swift/      # Layer 3: Word → Markdown
 │   ├── html-to-md-swift/      # Layer 3: HTML → Markdown
@@ -79,7 +79,7 @@ macdoc/                        # Monorepo 根目錄（同時也是 CLI 專案）
 │   ├── surya-swift/           # Layer 1: OCR 文字辨識
 │   └── pdf-to-latex-swift/    # PDF → LaTeX pipeline（簡化: GLM-OCR + Phase 2）
 ├── mcp/                       # MCP 工具（各自獨立 git repo，.gitignore 忽略）
-│   ├── che-word-mcp/          # Layer 4: Word 文件處理 MCP（248 工具，4.10.0）
+│   ├── che-word-mcp/          # Layer 4: Word 文件處理 MCP（248 工具，binary 4.10.0 實測）
 │   └── che-pdf-mcp/           # Layer 4: PDF 文件處理 MCP（25 工具）
 ├── cli/                       # CLI 實驗專案（預設 .gitignore；FastOCR 為 submodule）
 │   └── FastOCR/               # GLM-OCR PDF→Markdown CLI + 實驗 harness（submodule）
@@ -391,7 +391,18 @@ repo 名負責標示語言，module 名不必再說一次；在 Swift 檔案裡�
 
 ## Package Update Workflow
 
-所有套件皆使用 `url:` 遠端依賴。
+`packages/` 底下的套件有兩種，`Package.swift` 用不同的依賴寫法（#312）：
+
+| 種類 | 依賴寫法 | 哪些 | 怎麼改 |
+|------|----------|------|--------|
+| 在本 repo 追蹤 | `path: "packages/<pkg>"` | `.gitignore` 以 `!packages/<pkg>/` 放行的 17 個：bib-apa-swift、bib-apa-to-html-swift、bib-apa-to-json-swift、bib-apa-to-md-swift、biblatex-apa-swift、docx-workflow-swift、html-to-md-swift、html-to-word-swift、marker-word-converter-swift、md-to-html-swift、md-to-word-swift、pdf-to-docx-swift、pdf-to-md-swift、srt-to-html-swift、tex-to-docx-swift、token-counter-swift、word-to-html-swift | 直接在本 repo 改、跟著 macdoc 的 PR 走，不另外打 tag |
+| 獨立 repo | `url:` 加版本範圍（不用 `branch:`，見上一節） | ooxml-swift、word-to-md-swift、common-converter-swift、pdf-to-latex-swift、ocr-swift、pdf-visual-diff-swift、pdf-form-fill-swift、note-*-swift 等 | 在套件自己的 repo 發版，再回來更新版本範圍（下面的流程） |
+
+`packages/` 裡也可能有獨立 repo 的本地 clone（例如 `packages/ooxml-swift`），它們被 `packages/*` 忽略，不進本 repo。
+
+新增套件時怎麼選：只有 macdoc 用、會跟著 CLI 一起改的轉換器，放進本 repo 追蹤，在 `.gitignore` 加一行 `!packages/<new-pkg>/`（`.gitignore` 的註解寫了做法），`Package.swift` 用 `path:`；別的 repo 也要依賴的函式庫，開獨立 repo、發版，`Package.swift` 用 `url:` 加版本範圍。`scripts/tests/gitignore-packages-rules.sh` 檢查「有追蹤檔案的套件」與「`.gitignore` 放行的套件」一致。
+
+獨立 repo 套件的更新流程：
 
 ```bash
 # 1. 在套件目錄提交、推送、打 tag
@@ -410,10 +421,11 @@ swift build
 
 ## Sub-Repositories
 
-主 repo 以兩種方式追蹤外部 repo：
+套件與外部 repo 有三種放法：
 
 - **Submodule**（`.gitmodules`）：`mcp/` 下三個 MCP server。Clone 主 repo 時加 `--recurse-submodules` 會自動拉齊，或事後 `git submodule update --init --recursive`
-- **Gitignore 忽略**（各自獨立管理）：`packages/` 下的 Swift 套件、`reference/`。重建環境時在對應目錄 `git clone` 即可
+- **在本 repo 追蹤**：`packages/` 下 `.gitignore` 放行的 17 個套件（見 Package Update Workflow），clone 主 repo 就有
+- **Gitignore 忽略**（各自獨立管理）：`packages/` 下其餘的獨立 repo 本地 clone、`reference/`。重建環境時在對應目錄 `git clone` 即可
 
 | 目錄 | Git Remote | 說明 |
 |------|-----------|------|
@@ -485,7 +497,7 @@ swift build
 - `Sources/OOXMLSwift/Models/SemanticAnnotation.swift` - 語義標註定義
 
 ### che-word-mcp
-- `Sources/CheWordMCP/Server.swift` - MCP 伺服器主體（248 工具，4.10.0；script-pipeline handlers 在 ScriptPipelineTools.swift）
+- `Sources/CheWordMCP/Server.swift` - MCP 伺服器主體（248 工具，binary 4.10.0 實測；script-pipeline handlers 在 ScriptPipelineTools.swift）
 - `Package.swift` - 依賴 ooxml-swift + word-to-md-swift
 
 ### che-pdf-mcp
