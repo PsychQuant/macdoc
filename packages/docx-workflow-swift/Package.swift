@@ -10,7 +10,8 @@ let package = Package(
     name: "DocxWorkflowLib",
     platforms: [.macOS(.v13)],
     products: [
-        .library(name: "DocxWorkflowLib", targets: ["DocxWorkflowLib"])
+        .library(name: "DocxWorkflowLib", targets: ["DocxWorkflowLib"]),
+        .library(name: "DocxSchema", targets: ["DocxSchema"]),
     ],
     dependencies: [
         // Version range, not `branch:` — the "v1.0.0 policy" this used to cite
@@ -24,6 +25,7 @@ let package = Package(
         // relying on it transitively would let a standalone build resolve an
         // ooxml-swift that lacks the parameter.
         .package(url: "https://github.com/PsychQuant/ooxml-swift.git", from: "3.20.0"),
+        .package(url: "https://github.com/weichsel/ZIPFoundation.git", from: "0.9.0"),
     ],
     targets: [
         .target(
@@ -37,5 +39,8 @@ let package = Package(
             name: "DocxWorkflowLibTests",
             dependencies: ["DocxWorkflowLib"]
         ),
+        .systemLibrary(name: "CLibXML2"),
+        .target(name: "DocxSchema", dependencies: ["CLibXML2", "ZIPFoundation"]),
+        .testTarget(name: "DocxSchemaTests", dependencies: ["DocxSchema", "ZIPFoundation"]),
     ]
 )
