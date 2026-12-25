@@ -153,6 +153,16 @@ final class PDFFormCommandTests {
         #expect(passing.exitCode == 0, "stdout: \(passing.stdout)")
     }
 
+    @Test("visual-diff prints a preserved region to two decimals")
+    func visualDiffPreservedDecimals() throws {
+        let dir = try directory()
+        let a = try Self.pdf([(Self.a4, [])], at: dir.appendingPathComponent("a.pdf"))
+        let result = try CLITestHelper.run(["pdf", "visual-diff", "--original", a.path, "--reproduced", a.path,
+                                            "--preserve", "10.25,20.5,30.75,40"])
+        #expect(result.exitCode == 0, "stderr: \(result.stderr)")
+        #expect(result.stdout.contains("(10.25, 20.50)–(30.75, 40.00) bp"), "stdout: \(result.stdout)")
+    }
+
     @Test("visual-diff rejects a malformed --preserve")
     func visualDiffBadRect() throws {
         let dir = try directory()
@@ -290,6 +300,7 @@ final class PDFFormCommandTests {
         let result = try CLITestHelper.run(["pdf", "form-fill", tex.path], timeout: 120)
         #expect(result.exitCode != 0)
         #expect(result.stderr.contains("錯誤：疊印層有 1 處無法定位"), "stderr: \(result.stderr)")
+        #expect(result.stderr.contains("Type3") && result.stderr.contains("漸層"), "stderr: \(result.stderr)")
         #expect(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("filled.pdf").path))
     }
 
