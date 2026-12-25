@@ -4,6 +4,8 @@
 # macdoc needs PDFKit, AppKit and MLX, so everything runs on macOS. GitHub hands
 # out few macOS machines at a time and every job waits for one, so the packages
 # share a job. A package that gains tests is picked up without editing this file.
+# The packages use the Intel machines, which have a queue of their own; the root
+# needs Apple silicon for MLX.
 name: Tests
 
 on:
@@ -22,15 +24,17 @@ concurrency:
 jobs:
   tests:
     name: ${{ matrix.name }}
-    runs-on: macos-26
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: root
+            runner: macos-26
             command: swift test
           - name: packages
+            runner: macos-26-intel
             command: scripts/ci-gate.sh --skip-root
     steps:
       - uses: actions/checkout@v7
