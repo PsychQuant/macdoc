@@ -5,6 +5,12 @@ All notable changes to che-latex-mcp will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-26
+
+### Changed
+
+- 改用 binary 0.7.0：伺服器閒置時不再耗用 CPU（之前每個 session 每 10 毫秒檢查一次輸入），並支援 MCP 2026-07-28。**需要 macOS 15**；更舊的系統由 wrapper 改裝 0.6.0。見 [release notes](https://github.com/PsychQuant/che-latex-mcp/releases/tag/v0.7.0)。
+
 ## [0.8.0] - 2026-12-26
 
 ### Changed
