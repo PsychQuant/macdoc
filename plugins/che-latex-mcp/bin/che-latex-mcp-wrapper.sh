@@ -14,7 +14,7 @@ GITHUB_REPO="PsychQuant/che-latex-mcp"
 INSTALL_DIR="$HOME/bin"
 INSTALLED_BINARY="$INSTALL_DIR/$BINARY_NAME"
 VERSION_FILE="$INSTALL_DIR/.${BINARY_NAME}.version"
-DESIRED_VERSION="0.5.0"
+DESIRED_VERSION="0.6.0"
 PLUGIN_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # Find binary: the installed release, or else a source build. Copies elsewhere are not started: nothing checks them.

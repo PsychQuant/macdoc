@@ -5,6 +5,12 @@ All notable changes to che-latex-mcp will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-12-26
+
+### Changed
+- binary 升級到 0.6.0：檢查工具會寫明哪些內容沒有檢查與原因，不再回報成沒有問題；寫錯的 `page_range` 與要密碼的 PDF 不再讓 server 結束。完整內容與已知問題在 [che-latex-mcp v0.6.0](https://github.com/PsychQuant/che-latex-mcp/releases/tag/v0.6.0)。
+- `typesetting-rules`、`latex-validate`、`latex-precompile` 改寫工具的範圍，與 0.6.0 的行為一致：widow heading 看的是頁底；`punct_check` 只收 .tex，跳過行尾註解與所有數學環境，並列出略過的檔案。
+
 ## [0.7.2] - 2026-12-25
 
 ### Changed
