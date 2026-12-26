@@ -4,6 +4,12 @@ All notable changes to the che-pptx-mcp plugin shell will be documented in this 
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.0] - 2026-12-26
+
+### Changed
+
+- binary 0.5.0 → 0.6.0。細節見上游的 CHANGELOG。
+
 ## [0.5.0] - 2026-09-25
 
 ### Changed
