@@ -14,7 +14,11 @@ GITHUB_REPO="PsychQuant/che-latex-mcp"
 INSTALL_DIR="$HOME/bin"
 INSTALLED_BINARY="$INSTALL_DIR/$BINARY_NAME"
 VERSION_FILE="$INSTALL_DIR/.${BINARY_NAME}.version"
-DESIRED_VERSION="0.6.0"
+DESIRED_VERSION="0.7.0"
+
+# 0.7.0 and later need macOS 15; 0.6.0 is the last version for older systems.
+OS_MAJOR=$(sw_vers -productVersion 2>/dev/null | cut -d. -f1)
+if [[ "$OS_MAJOR" =~ ^[0-9]+$ ]] && (( OS_MAJOR < 15 )); then DESIRED_VERSION="0.6.0"; fi
 PLUGIN_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # Find binary: the installed release, or else a source build. Copies elsewhere are not started: nothing checks them.

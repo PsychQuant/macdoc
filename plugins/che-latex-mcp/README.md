@@ -125,7 +125,7 @@ claude plugin install che-latex-mcp@macdoc
 
 ## 系統需求
 
-- macOS 14+
+- macOS 15+（macOS 14 會裝 0.6.0）
 - TeX Live 或 MacTeX（編譯功能需要）
 - git（`compile_diff(git_ref)` 需要）
 
