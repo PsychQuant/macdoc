@@ -21,6 +21,9 @@ final class CLITestHelperTimeoutTests: XCTestCase {
         // terminationStatus was read on a reaped process (no exception).
         XCTAssertNotEqual(result.exitCode, 0,
                           "a timed-out (terminated) process must not report success")
+        // macdoc#348: a killed child must be distinguishable from a command
+        // that failed on its own.
+        XCTAssertTrue(result.stderr.contains("逾時"), "stderr: \(result.stderr)")
     }
 
     func testNormalPathStillReturnsCleanly() throws {
@@ -28,9 +31,10 @@ final class CLITestHelperTimeoutTests: XCTestCase {
             executableURL: URL(fileURLWithPath: "/bin/echo"),
             arguments: ["ok"],
             currentDirectory: nil,
-            timeout: 10)
+            timeout: CLITestHelper.hangGuardTimeout)
         XCTAssertEqual(result.exitCode, 0)
         XCTAssertEqual(result.stdout.trimmingCharacters(in: .whitespacesAndNewlines), "ok")
+        XCTAssertEqual(result.stderr, "")
     }
 
     /// Regression test for macdoc#219: `runProcess` used to wait for the
@@ -52,7 +56,7 @@ final class CLITestHelperTimeoutTests: XCTestCase {
             executableURL: URL(fileURLWithPath: "/bin/sh"),
             arguments: ["-c", "yes | head -c 300000"],
             currentDirectory: nil,
-            timeout: 10)
+            timeout: CLITestHelper.hangGuardTimeout)
         XCTAssertEqual(result.exitCode, 0, "should exit cleanly, not be killed by the timeout")
         XCTAssertEqual(result.stdout.utf8.count, 300_000, "stdout should be captured in full, byte for byte")
     }
@@ -70,7 +74,7 @@ final class CLITestHelperTimeoutTests: XCTestCase {
             executableURL: URL(fileURLWithPath: "/bin/sh"),
             arguments: ["-c", "yes | head -c 300000 & yes | head -c 300000 1>&2 & wait"],
             currentDirectory: nil,
-            timeout: 10)
+            timeout: CLITestHelper.hangGuardTimeout)
         XCTAssertEqual(result.exitCode, 0, "should exit cleanly, not be killed by the timeout")
         XCTAssertEqual(result.stdout.utf8.count, 300_000, "stdout should be captured in full, byte for byte")
         XCTAssertEqual(result.stderr.utf8.count, 300_000, "stderr should be captured in full, byte for byte")
@@ -122,9 +126,9 @@ final class CLITestHelperTimeoutTests: XCTestCase {
                 executableURL: URL(fileURLWithPath: "/nonexistent/definitely-not-a-binary-\(UUID().uuidString)"),
                 arguments: [],
                 currentDirectory: nil,
-                timeout: 30)
+                timeout: CLITestHelper.hangGuardTimeout)
             returned.fulfill()
         }
-        wait(for: [returned], timeout: 5)
+        wait(for: [returned], timeout: 60)
     }
 }

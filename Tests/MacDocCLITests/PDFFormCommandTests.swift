@@ -422,6 +422,11 @@ final class PDFFormCommandTests {
         let tex = dir.appendingPathComponent("filled.tex")
         let skeleton = try CLITestHelper.run(["pdf", "form-skeleton", "--pdf", blank.path, "--output", tex.path])
         #expect(skeleton.exitCode == 0, "stderr: \(skeleton.stderr)")
+        // macOS downloads PingFang on demand, so a fresh machine lacks it. Heiti TC is always there.
+        let source = try String(contentsOf: tex, encoding: .utf8)
+        let portable = source.replacingOccurrences(of: "{PingFang TC}", with: "{Heiti TC}")
+        #expect(portable != source, "the skeleton names another font now")
+        try portable.write(to: tex, atomically: true, encoding: .utf8)
         let result = try CLITestHelper.run(["pdf", "form-fill", tex.path, "--page", "original"], timeout: 120)
         #expect(result.exitCode == 0, "stdout: \(result.stdout)\nstderr: \(result.stderr)")
         #expect(result.stdout.contains("(exactA4, landscape)"))
@@ -484,7 +489,7 @@ final class PDFFormCommandTests {
                                     at: dir.appendingPathComponent("original.pdf"))
         let reproduced = try Self.pdf([(Self.nearA4, text), (Self.nearA4, text), (CGSize(width: 612, height: 792), text)],
                                       at: dir.appendingPathComponent("reproduced.pdf"))
-        let result = try CLITestHelper.run(["pdf", "compare", "--original", original.path, "--reproduced", reproduced.path], timeout: 60)
+        let result = try CLITestHelper.run(["pdf", "compare", "--original", original.path, "--reproduced", reproduced.path])
         #expect(result.exitCode == 0, "stderr: \(result.stderr)")
         #expect(result.stdout.contains("PAGE GEOMETRY"))
         #expect(result.stdout.contains("612.00 × 792.00 bp  other"))

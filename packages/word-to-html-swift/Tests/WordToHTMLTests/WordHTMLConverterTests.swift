@@ -108,6 +108,48 @@ final class WordHTMLConverterTests: XCTestCase {
         XCTAssertTrue(html.contains("<a href=\"#target\">Jump</a>"), "Got: \(html)")
     }
 
+    /// Two links between runs, as `DocxReader` numbers them.
+    private func paragraphWithLinksInTheMiddle() -> Paragraph {
+        var paragraph = Paragraph(runs: [Run(text: "See "), Run(text: " and "), Run(text: " here.")])
+        for (index, position) in [1, 3, 5].enumerated() { paragraph.runs[index].position = position }
+        paragraph.hyperlinks = [
+            Hyperlink(id: "h1", text: "one", url: "https://one.example", relationshipId: "rId8"),
+            Hyperlink(id: "h2", text: "two", anchor: "part"),
+        ]
+        for (index, position) in [2, 4].enumerated() { paragraph.hyperlinks[index].position = position }
+        return paragraph
+    }
+
+    /// macdoc#360: every link was written at the end of its paragraph.
+    func testHyperlinksStayInPlace() throws {
+        let paragraph = paragraphWithLinksInTheMiddle()
+        var document = makeDocument(paragraph: paragraph)
+        document.hyperlinkReferences = [HyperlinkReference(relationshipId: "rId8", url: "https://one.example")]
+        let expected = "<p>See <a href=\"https://one.example\">one</a> and <a href=\"#part\">two</a> here.</p>"
+
+        let html = try convert(document)
+        XCTAssertTrue(html.contains(expected), "Got: \(html)")
+
+        let url = try temporaryDocx(from: document)
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let reread = try convert(DocxReader.read(from: url))
+        XCTAssertTrue(reread.contains(expected), "Got: \(reread)")
+    }
+
+    func testHyperlinksStayInPlaceInCodeBlocks() throws {
+        var paragraph = paragraphWithLinksInTheMiddle()
+        paragraph.properties.style = "SourceCode"
+        let html = try convert(makeDocument(paragraph: paragraph))
+        XCTAssertTrue(html.contains("<pre><code>See one and two here.</code></pre>"), "Got: \(html)")
+    }
+
+    func testHyperlinksWithoutPositionsFollowTheRuns() throws {
+        var paragraph = Paragraph(runs: [Run(text: "See "), Run(text: "also ")])
+        paragraph.hyperlinks = [Hyperlink(id: "h1", text: "part", anchor: "part")]
+        let html = try convert(makeDocument(paragraph: paragraph))
+        XCTAssertTrue(html.contains("<p>See also <a href=\"#part\">part</a></p>"), "Got: \(html)")
+    }
+
     func testBulletList() throws {
         var first = Paragraph(text: "One")
         first.properties.numbering = NumberingInfo(numId: 1, level: 0)

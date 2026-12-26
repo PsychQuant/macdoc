@@ -89,6 +89,94 @@ final class MarkdownOMathConversionTests: XCTestCase {
         XCTAssertEqual(document.hyperlinkReferences.first?.url, "https://example.com/math")
     }
 
+    func testExternalLinksWithAndWithoutMathStayInPlace() throws {
+        let xml = try documentXML(
+            markdown: "See [a $x$ b](https://a.example) or [c](https://c.example) and $y$ end",
+            converter: MarkdownToWordConverter(mathMode: .omath)
+        )
+        let document = try XMLDocument(data: Data(xml.utf8), options: [.nodePreserveAll])
+        let paragraph = try XCTUnwrap(document.nodes(forXPath: "//w:p").first)
+
+        XCTAssertEqual(
+            try paragraph.nodes(forXPath: ".//w:t | .//m:t").compactMap(\.stringValue).joined(),
+            "See a x b or c and y end"
+        )
+        XCTAssertEqual(try paragraph.nodes(forXPath: ".//w:hyperlink").count, 2)
+        XCTAssertEqual(try paragraph.nodes(forXPath: ".//w:hyperlink//m:oMath").count, 1)
+    }
+
+    /// macdoc#361
+    func testMathInALinkLabelKeepsTheFormattingAroundItAndReachesTheTitle() throws {
+        let markdown = "# On [**a** $x$ b](https://a.example) and [$y$](#y) end"
+        let converter = MarkdownToWordConverter(mathMode: .omath)
+        let document = try XMLDocument(data: Data(try documentXML(markdown: markdown, converter: converter).utf8))
+
+        XCTAssertEqual(try document.nodes(forXPath: "//w:hyperlink/w:r[w:rPr/w:b]/w:t").compactMap(\.stringValue), ["a"])
+        XCTAssertEqual(try document.nodes(forXPath: "//w:hyperlink/m:oMath").count, 2)
+        XCTAssertEqual(try converter.convertMarkdown(markdown).properties.title, "On a x b and y end")
+    }
+
+    /// macdoc#350: a formula inside `<sup>`/`<sub>` was written at normal size.
+    func testFormulaInsideSupOrSubIsRaisedOrLowered() throws {
+        XCTAssertEqual(try pieces("x<sup>$n+1$</sup>"), ["x", "sSup(n+1)"])
+        XCTAssertEqual(try pieces("a<sub>$i$</sub> b"), ["a", "sSub(i)", " b"])
+        XCTAssertEqual(
+            try pieces("x<sup>a$n$b</sup>$m$"),
+            ["x", "superscript(a)", "sSup(n)", "superscript(b)", "oMath(m)"]
+        )
+        XCTAssertEqual(try pieces("x<sup>$n$</sup>, [y<sub>$i$</sub>](#z)"), ["x", "sSup(n)", ", ", "y", "sSub(i)"])
+        XCTAssertEqual(try pieces("x<sup>[$n$](https://example.com)</sup>"), ["x", "sSup(n)"])
+    }
+
+    /// A full space as the base leaves a visible gap after "x"; a base without
+    /// width loses the raise in LibreOffice. A thin space does neither.
+    func testRaisedOrLoweredFormulaSitsCloseToTheTextBeforeIt() throws {
+        let xml = try documentXML(
+            markdown: "x<sup>$n$</sup> a<sub>$i$</sub>", converter: MarkdownToWordConverter(mathMode: .omath))
+        let document = try XMLDocument(data: Data(xml.utf8), options: [.nodePreserveAll])
+        let bases = try document.nodes(forXPath: "//m:sSup/m:e | //m:sSub/m:e").map { $0.stringValue }
+        XCTAssertEqual(bases, ["\u{2009}", "\u{2009}"])
+    }
+
+    func testFormulaOutsideSupAndSubIsUnchanged() throws {
+        let xml = try documentXML(markdown: "$n$", converter: MarkdownToWordConverter(mathMode: .omath))
+        XCTAssertTrue(xml.contains("<m:oMath><m:r><m:t>n</m:t></m:r></m:oMath>"), "Got: \(xml)")
+    }
+
+    func testLiteralFormulaInsideSupIsASuperscriptRun() throws {
+        XCTAssertEqual(
+            try pieces("x<sup>$n+1$</sup>", converter: MarkdownToWordConverter()),
+            ["x", "superscript($n+1$)"]
+        )
+    }
+
+    /// The text runs and formulas of the document in order. A raised or
+    /// lowered item is written as `kind(text)`.
+    private func pieces(
+        _ markdown: String,
+        converter: MarkdownToWordConverter = MarkdownToWordConverter(mathMode: .omath)
+    ) throws -> [String] {
+        let xml = try documentXML(markdown: markdown, converter: converter)
+        let document = try XMLDocument(data: Data(xml.utf8), options: [.nodePreserveAll])
+        func child(_ node: XMLNode, _ name: String) -> XMLNode? {
+            node.children?.first { $0.name == name }
+        }
+        return try document.nodes(forXPath: "//w:r | //m:oMath").map { node in
+            if node.name == "w:r" {
+                let text = child(node, "w:t")?.stringValue ?? ""
+                let alignment = child(node, "w:rPr").flatMap { child($0, "w:vertAlign") } as? XMLElement
+                return alignment?.attribute(forName: "w:val")?.stringValue.map { "\($0)(\(text))" } ?? text
+            }
+            for (script, argument) in [("m:sSup", "m:sup"), ("m:sSub", "m:sub")] {
+                guard let element = child(node, script) else { continue }
+                XCTAssertNotNil(child(element, "m:e"), "a script needs a base. Got: \(xml)")
+                XCTAssertEqual(node.childCount, 1, "Got: \(xml)")
+                return "\(script.dropFirst(2))(\(child(element, argument)?.stringValue ?? ""))"
+            }
+            return "oMath(\(node.stringValue ?? ""))"
+        }
+    }
+
     func testInlineMathInImageAltTextDoesNotLeakPlaceholder() throws {
         let xml = try documentXML(
             markdown: "![Plot $x$](missing.png)",
@@ -366,19 +454,14 @@ final class MarkdownOMathConversionTests: XCTestCase {
     }
 
     func testDenseInlineMathConversionDoesNotRescanEveryToken() throws {
-        let source = Array(repeating: "$x$", count: 400).joined(separator: " ")
-        let started = Date()
-        let document = try MarkdownToWordConverter(mathMode: .omath)
-            .convertMarkdown(source)
-        let elapsed = Date().timeIntervalSince(started)
+        let (_, document) = try assertRoughlyLinear(
+            largeSize: 400,
+            input: { Array(repeating: "$x$", count: $0).joined(separator: " ") },
+            run: { try MarkdownToWordConverter(mathMode: .omath).convertMarkdown($0) }
+        )
         let xml = document.getAllParagraphs().map { $0.toXML() }.joined()
 
         XCTAssertEqual(count("<m:oMath>", in: xml), 400)
-        XCTAssertLessThan(
-            elapsed,
-            5,
-            "Dense inline conversion took \(elapsed) seconds"
-        )
     }
 
     func testUnsupportedFormulaIsNormalizedWithSourceLocation() {
