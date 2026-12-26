@@ -55,6 +55,10 @@ commands:
         required: false
         values: [literal, omath]
         help: "Markdown math mode: literal|omath (Markdown to DOCX only; default: literal)"
+      - names: ["--image-ppi"]
+        value_name: image-ppi
+        required: false
+        help: "Scale images with more pixels per inch than this down to it, and store those without transparency as JPEG (Markdown to PDF only; default: keep all pixels)"
     flags:
       - names: ["--allow-network"]
         required: false
@@ -74,6 +78,9 @@ commands:
       - names: ["--html-extensions"]
         required: false
         help: "Preserve <u>/<sup>/<sub>/<mark> as raw HTML in Markdown (HTML to Markdown only; Markdown to DOCX turns <sup>/<sub> into superscript/subscript without it)"
+      - names: ["--images-within-folder"]
+        required: false
+        help: "Embed only images inside the folder of the Markdown file, with symbolic links followed (Markdown to PDF only)"
     project:
       status: active
       notes:
@@ -1216,6 +1223,7 @@ conversions:
     to: pdf
     converter: md-to-pdf-swift
     output: file
+    options: ["--images-within-folder", "--image-ppi"]
     notes:
       - "GitHub Flavored Markdown laid out on A4 pages by the built-in paged layout engine; no external tool is needed."
       - "Local raster images are embedded (SVG and PDF files are not); an image with an http or https destination is not fetched and its alternative text is shown instead, with a warning on stderr."

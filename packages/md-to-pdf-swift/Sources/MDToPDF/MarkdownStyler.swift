@@ -11,12 +11,30 @@ public struct StyledMarkdown {
     public let warnings: [ConversionWarning]
 }
 
+/// Which local images a document may show.
+public enum ImageScope: Sendable {
+    /// Any file the destination names.
+    case anywhere
+    /// Only files in the base directory or below it, with symbolic links followed.
+    case sourceDirectory
+}
+
 /// Turns GitHub Flavored Markdown into styled text for the paged layout engine.
 ///
 /// The page setup is needed for one thing: an image is scaled down to its content size.
 public struct MarkdownStyler {
     public var theme: Theme
     public var pageSetup: PageSetup
+    /// The most pixels an image may have; one with more is unreadable. The default is 2 to
+    /// the power of 27, which take 512 MB at four bytes per pixel. A file of a few
+    /// kilobytes can state many more.
+    public var maximumImagePixels = 134_217_728
+    /// Which local images the document may show. A file outside the scope is not opened.
+    public var imageScope = ImageScope.anywhere
+    /// The most pixels per inch an image keeps at the size it is shown; one with more is
+    /// scaled down to it, and stored as a JPEG when it has no transparency. Nil keeps the
+    /// pixels of every file. A number below 1 counts as 1.
+    public var maximumImagePPI: Int?
 
     public init(theme: Theme = .default, pageSetup: PageSetup = .a4) {
         self.theme = theme
@@ -33,6 +51,9 @@ public struct MarkdownStyler {
             theme: theme,
             contentSize: pageSetup.contentSize,
             baseDirectory: baseDirectory,
+            maximumImagePixels: maximumImagePixels,
+            imageScope: imageScope,
+            maximumImagePPI: maximumImagePPI,
             source: SourceLines(markdown)
         )
         builder.visit(document)
@@ -45,18 +66,31 @@ public struct MarkdownStyler {
 }
 
 /// The Markdown source as lines of UTF-8 bytes, addressed the way swift-markdown
-/// addresses it: lines and columns counted from 1, columns in bytes.
+/// addresses it: lines and columns counted from 1, columns in bytes. A line ends where
+/// cmark ends it: at a line feed, at a carriage return, or at the two together.
 struct SourceLines {
     private let lines: [[UInt8]]
 
     init(_ source: String) {
-        lines = source.utf8
-            .split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
-            .map { line in
-                var bytes = Array(line)
-                if bytes.last == UInt8(ascii: "\r") { bytes.removeLast() }
-                return bytes
+        var lines: [[UInt8]] = []
+        var line: [UInt8] = []
+        var followsCarriageReturn = false
+        for byte in source.utf8 {
+            switch byte {
+            case UInt8(ascii: "\n") where followsCarriageReturn:
+                // The second half of a line end that is counted already.
+                followsCarriageReturn = false
+            case UInt8(ascii: "\n"), UInt8(ascii: "\r"):
+                lines.append(line)
+                line = []
+                followsCarriageReturn = byte == UInt8(ascii: "\r")
+            default:
+                line.append(byte)
+                followsCarriageReturn = false
             }
+        }
+        lines.append(line)
+        self.lines = lines
     }
 
     /// Bytes of one line from `column` up to, not including, `endColumn`; all of the
@@ -116,11 +150,26 @@ private struct StyledTextBuilder: MarkupWalker {
     let theme: Theme
     let contentSize: CGSize
     let baseDirectory: URL?
+    let maximumImagePixels: Int
+    let imageScope: ImageScope
+    let maximumImagePPI: Int?
     let source: SourceLines
 
     private(set) var output = NSMutableAttributedString()
     private(set) var segments: [SourceMap.Segment] = []
     private(set) var warnings: [ConversionWarning] = []
+    /// The images of this document by file, so that a file is read and decoded once
+    /// however often it is referred to.
+    private var loadedImages: [URL: Result<ImageLoader.LoadedImage, ImageLoader.LoadFailure>] = [:]
+
+    /// The images scaled down for `maximumImagePPI`, by file and number of pixels.
+    private var scaledImages: [ScaledImageKey: CGImage] = [:]
+
+    private struct ScaledImageKey: Hashable {
+        let file: URL
+        let width: Int
+        let height: Int
+    }
 
     /// Attributes of the text being emitted.
     private var attributes: Attributes
@@ -156,10 +205,16 @@ private struct StyledTextBuilder: MarkupWalker {
     private static let cellPadding: CGFloat = 4
     private static let cellBorder: CGFloat = 0.5
 
-    init(theme: Theme, contentSize: CGSize, baseDirectory: URL?, source: SourceLines) {
+    init(
+        theme: Theme, contentSize: CGSize, baseDirectory: URL?, maximumImagePixels: Int, imageScope: ImageScope,
+        maximumImagePPI: Int?, source: SourceLines
+    ) {
         self.theme = theme
         self.contentSize = contentSize
         self.baseDirectory = baseDirectory
+        self.maximumImagePixels = maximumImagePixels
+        self.imageScope = imageScope
+        self.maximumImagePPI = maximumImagePPI
         self.source = source
         blockFont = theme.bodyFont()
         attributes = [.font: blockFont, .foregroundColor: Self.textColor]
@@ -300,8 +355,13 @@ private struct StyledTextBuilder: MarkupWalker {
         guard var decoration = output.attribute(key, at: last.location, effectiveRange: nil) as? ParagraphDecoration,
               !decoration.bars.isEmpty else { return }
         let style = output.attribute(.paragraphStyle, at: last.location, effectiveRange: nil) as? NSParagraphStyle
-        // Beside a filled paragraph (a code block) the bars end where the fill ends.
-        decoration.barsGapBelow = decoration.fill == nil ? (style?.paragraphSpacing ?? 0) : decoration.fillGapBelow
+        if let cell = style?.textBlocks.lazy.compactMap({ $0 as? NSTextTableBlock }).first {
+            // What follows a table is kept away by the margin of its last row.
+            decoration.barsGapBelow = cell.width(for: .margin, edge: .maxY)
+        } else {
+            // Beside a filled paragraph (a code block) the bars end where the fill ends.
+            decoration.barsGapBelow = decoration.fill == nil ? (style?.paragraphSpacing ?? 0) : decoration.fillGapBelow
+        }
         output.addAttribute(key, value: decoration, range: last)
     }
 
@@ -397,7 +457,9 @@ private struct StyledTextBuilder: MarkupWalker {
             for: NSRange(location: output.length - 1, length: 0)
         )
         output.enumerateAttribute(.paragraphStyle, in: lastParagraph) { value, range, _ in
-            guard let style = (value as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle else { return }
+            guard let style = (value as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle,
+                  // The margin of a table or a rule is that spacing already.
+                  style.textBlocks.isEmpty else { return }
             style.paragraphSpacing = max(style.paragraphSpacing, spacing)
             output.addAttribute(.paragraphStyle, value: style, range: range)
         }
@@ -437,6 +499,13 @@ private struct StyledTextBuilder: MarkupWalker {
         let columns = max(table.maxColumnCount, 1)
         textTable.numberOfColumns = columns
         textTable.setContentWidth(100, type: .percentageValueType)
+        // Many nested quotes can indent further than the page is wide; a table keeps half of
+        // the width.
+        let tableIndent = min(indent, contentSize.width / 2)
+        if tableIndent > 0 {
+            // The width stays that of the content area less this margin.
+            textTable.setWidth(tableIndent, type: .absoluteValueType, for: .margin, edge: .minX)
+        }
 
         let alignments = table.columnAlignments
         let bodyRows = Array(table.body.rows)
@@ -472,20 +541,21 @@ private struct StyledTextBuilder: MarkupWalker {
                 if rowIndex == 0 {
                     blockFont = Self.heavier(theme.bodyFont())
                 }
-                // A table inside a block quote is not decorated: its cells sit side by
-                // side, and a bar painted per line would be broken at every row.
-                let undecorated = ParagraphDecoration()
-                // Columns share the content width equally; a cell loses its padding and
-                // its borders on every side, the last row the margin below the table too.
+                // Only the bars of the quotes around the table: the engine paints them over
+                // the whole height of its rows.
+                let decoration = ParagraphDecoration(bars: bars)
+                // Columns share the width right of the indent equally; a cell loses its
+                // padding and its borders on every side, the last row the margin below the
+                // table too.
                 // The layout moves a row that does not fit below the rows above it to the
                 // next page, so the height is that of a page.
                 // TextKit gives a border whole points.
                 let frame = 2 * (Self.cellPadding + Self.cellBorder.rounded(.up))
                 cellSize = CGSize(
-                    width: contentSize.width / CGFloat(columns) - frame,
+                    width: (contentSize.width - tableIndent) / CGFloat(columns) - frame,
                     height: contentSize.height - frame - marginBelow
                 )
-                with([.font: blockFont, .paragraphStyle: style, PagedLayoutAttribute.paragraphDecoration: undecorated]) { builder in
+                with([.font: blockFont, .paragraphStyle: style, PagedLayoutAttribute.paragraphDecoration: decoration]) { builder in
                     if column < cells.count {
                         builder.descendInto(cells[column])
                     }
@@ -511,10 +581,10 @@ private struct StyledTextBuilder: MarkupWalker {
         emit("\u{2028}")
     }
 
-    /// The block font with strong and emphasis applied, in that order, so that nesting
-    /// them either way gives the same font.
-    private func inlineFont() -> NSFont {
-        var font = blockFont
+    /// A font with the strong and the emphasis around the current text applied, in that
+    /// order, so that nesting them either way gives the same font.
+    private func emphasized(_ font: NSFont) -> NSFont {
+        var font = font
         if strongDepth > 0 { font = Self.heavier(font) }
         if emphasisDepth > 0 { font = Self.slanted(font) }
         return font
@@ -522,7 +592,7 @@ private struct StyledTextBuilder: MarkupWalker {
 
     mutating func visitStrong(_ strong: Strong) {
         strongDepth += 1
-        with([.font: inlineFont()]) { builder in
+        with([.font: emphasized(blockFont)]) { builder in
             builder.descendInto(strong)
         }
         strongDepth -= 1
@@ -530,7 +600,7 @@ private struct StyledTextBuilder: MarkupWalker {
 
     mutating func visitEmphasis(_ emphasis: Emphasis) {
         emphasisDepth += 1
-        with([.font: inlineFont()]) { builder in
+        with([.font: emphasized(blockFont)]) { builder in
             builder.descendInto(emphasis)
         }
         emphasisDepth -= 1
@@ -547,11 +617,21 @@ private struct StyledTextBuilder: MarkupWalker {
         theme.codeFont(size: currentFont.pointSize * theme.codeSize / max(theme.bodySize, 1))
     }
 
+    /// The inline code font with the strong and the emphasis around it applied, for the
+    /// characters that come from the body font too.
+    private var emphasizedCodeFont: NSFont {
+        let plain = inlineCodeFont
+        guard strongDepth > 0 || emphasisDepth > 0 else { return plain }
+        return Theme.font(
+            emphasized(theme.plainCodeFont(size: plain.pointSize)), fallingBackTo: emphasized(theme.bodyFont())
+        )
+    }
+
     mutating func visitInlineCode(_ inlineCode: InlineCode) {
         emit(
             inlineCode.code,
             origin: fixedOrigin(inlineCode.range),
-            extra: [.font: inlineCodeFont, .backgroundColor: Self.codeBackground]
+            extra: [.font: emphasizedCodeFont, .backgroundColor: Self.codeBackground]
         )
     }
 
@@ -560,12 +640,22 @@ private struct StyledTextBuilder: MarkupWalker {
         emit(inlineHTML.rawHTML, origin: fixedOrigin(inlineHTML.range), extra: [.font: inlineCodeFont])
     }
 
+    /// The schemes a link of the PDF may have. Opening any other one, such as file or
+    /// javascript, can start something on the reader's machine; a destination without a
+    /// scheme is kept.
+    private static let linkSchemes: Set<String> = ["http", "https", "mailto"]
+
     mutating func visitLink(_ link: Markdown.Link) {
-        var extra: Attributes = [.foregroundColor: theme.linkColor]
-        if let destination = link.destination, let url = Self.url(from: destination) {
-            extra[.link] = url
+        let destination = link.destination ?? ""
+        guard let url = Self.url(from: destination),
+              url.scheme.map({ Self.linkSchemes.contains($0.lowercased()) }) ?? true else {
+            // Text that looks like a link but leads nowhere would mislead. An empty
+            // destination loses nothing, so it is not reported.
+            if !destination.isEmpty { warnings.append(.linkNotWritten(url: destination)) }
+            descendInto(link)
+            return
         }
-        with(extra) { builder in
+        with([.foregroundColor: theme.linkColor, .link: url]) { builder in
             builder.descendInto(link)
         }
     }
@@ -587,8 +677,17 @@ private struct StyledTextBuilder: MarkupWalker {
             warnings.append(.imageUnreadable(path: kind))
             emit(alternative.isEmpty ? kind : alternative)
         case .file(let fileURL):
+            // Before looking whether the file exists: the warning is the same either way.
+            if imageScope == .sourceDirectory,
+               !ImageLoader.isInside(fileURL, directory: baseDirectory ?? ImageLoader.currentDirectory) {
+                warnings.append(.imageOutsideDirectory(path: fileURL.path))
+                emit(replacement)
+                return
+            }
             let loaded: ImageLoader.LoadedImage
-            switch ImageLoader.load(fileURL) {
+            let result = loadedImages[fileURL] ?? ImageLoader.load(fileURL, maximumPixels: maximumImagePixels)
+            loadedImages[fileURL] = result
+            switch result {
             case .success(let image):
                 loaded = image
             case .failure(.notFound):
@@ -617,7 +716,7 @@ private struct StyledTextBuilder: MarkupWalker {
             // is released, what it hands back is a copy resampled for the main display of
             // the machine (twice the point size, 16 bits per channel, on the machine this
             // was measured on), and that copy would be what the PDF stores.
-            let representation = NSBitmapImageRep(cgImage: loaded.image)
+            let representation = NSBitmapImageRep(cgImage: pixels(of: loaded, from: fileURL, shownAt: size))
             representation.size = size
             let picture = NSImage(size: size)
             picture.addRepresentation(representation)
@@ -626,8 +725,34 @@ private struct StyledTextBuilder: MarkupWalker {
             attachment.bounds = CGRect(origin: .zero, size: size)
             let piece = NSMutableAttributedString(attachment: attachment)
             piece.addAttributes(attributes, range: NSRange(location: 0, length: piece.length))
+            if loaded.orientation != .up {
+                piece.addAttribute(
+                    PagedLayoutAttribute.imageOrientation, value: NSNumber(value: loaded.orientation.rawValue),
+                    range: NSRange(location: 0, length: piece.length)
+                )
+            }
             output.append(piece)
         }
+    }
+
+    /// The pixels to store for an image shown at a size: those of the file, or fewer when
+    /// there is a limit and the image has more per inch.
+    private mutating func pixels(of loaded: ImageLoader.LoadedImage, from file: URL, shownAt size: CGSize) -> CGImage {
+        guard let maximumImagePPI else { return loaded.image }
+        // The file stores the image before it is turned.
+        let stored = loaded.orientation.swapsSides ? CGSize(width: size.height, height: size.width) : size
+        func limited(_ pixels: Int, _ points: CGFloat) -> Int {
+            // The smaller one is taken first: a huge limit gives a number that no Int holds.
+            max(1, Int(min(CGFloat(pixels), (points / 72 * CGFloat(max(maximumImagePPI, 1))).rounded())))
+        }
+        let key = ScaledImageKey(
+            file: file, width: limited(loaded.image.width, stored.width), height: limited(loaded.image.height, stored.height)
+        )
+        guard key.width < loaded.image.width || key.height < loaded.image.height else { return loaded.image }
+        if let known = scaledImages[key] { return known }
+        let scaled = ImageLoader.scaled(loaded.image, width: key.width, height: key.height) ?? loaded.image
+        scaledImages[key] = scaled
+        return scaled
     }
 
     // MARK: - Fonts and links

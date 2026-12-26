@@ -1,4 +1,5 @@
 import Foundation
+import PDFKit
 import Testing
 
 /// End-to-end tests of the Markdown → PDF convert route, run against the built binary
@@ -103,6 +104,45 @@ struct MarkdownPDFRouteTests {
         #expect(!workspace.exists("note.pdf"))
     }
 
+    /// spec-example: md-to-pdf-conversion / numbers that are no limit
+    @Test("image-ppi takes a positive whole number, and only on this route")
+    func imagePPI() throws {
+        let workspace = try Workspace(markdown: "內文\n")
+        defer { workspace.remove() }
+        for value in ["0", "-3"] {
+            let result = try CLITestHelper.convert(
+                to: "pdf", input: workspace.input.path, flags: ["--image-ppi=\(value)"]
+            )
+            #expect(result.exitCode != 0)
+            #expect(result.stderr.contains("--image-ppi 必須是正整數：\(value)"), "stderr: \(result.stderr)")
+        }
+        #expect(!workspace.exists("note.pdf"))
+
+        let other = try CLITestHelper.convert(to: "docx", input: workspace.input.path, flags: ["--image-ppi", "150"])
+        #expect(other.exitCode != 0)
+        #expect(other.stderr.contains("--image-ppi 只支援 Markdown 轉 PDF"), "stderr: \(other.stderr)")
+        #expect(!workspace.exists("note.docx"))
+
+        let accepted = try CLITestHelper.convert(to: "pdf", input: workspace.input.path, flags: ["--image-ppi", "150"])
+        #expect(accepted.exitCode == 0, "stderr: \(accepted.stderr)")
+        #expect(workspace.beginsWithPDFHeader("note.pdf"))
+    }
+
+    // MARK: Nesting limit
+
+    /// spec-example: md-to-pdf-conversion / ten thousand nested quotes
+    @Test("a file nested too deep ends with a message and writes nothing")
+    func nestingTooDeep() throws {
+        let workspace = try Workspace(markdown: String(repeating: ">", count: 10_000) + " x\n")
+        defer { workspace.remove() }
+        let result = try CLITestHelper.convert(to: "pdf", input: workspace.input.path)
+
+        // A stack overflow would end the process with a signal and no message.
+        #expect(result.exitCode == 1, "stderr: \(result.stderr)")
+        #expect(result.stderr.contains("Markdown 的巢狀超過 256 層，無法轉換"), "stderr: \(result.stderr)")
+        #expect(!workspace.exists("note.pdf"))
+    }
+
     // MARK: Warning on stderr
 
     /// spec-example: md-to-pdf-conversion / network image
@@ -120,7 +160,43 @@ struct MarkdownPDFRouteTests {
         )
     }
 
-    /// Beyond the spec examples: the other three warning lines of the requirement. The
+    /// spec-example: md-to-pdf-conversion / image outside the folder
+    @Test("images-within-folder leaves out an image outside the folder, and is refused on other routes")
+    func imagesWithinFolder() throws {
+        let workspace = try Workspace(markdown: "![圖](../none.png)\n")
+        defer { workspace.remove() }
+        let result = try CLITestHelper.convert(
+            to: "pdf", input: workspace.input.path, flags: ["--images-within-folder"]
+        )
+        #expect(result.exitCode == 0, "stderr: \(result.stderr)")
+        let warnings = result.stderr.components(separatedBy: "\n").filter { $0.hasPrefix("警告：") }
+        #expect(warnings.count == 1, "stderr: \(result.stderr)")
+        #expect(warnings.first?.hasPrefix("警告：圖片在 Markdown 檔的資料夾之外，改顯示替代文字：") == true, "stderr: \(result.stderr)")
+
+        let refused = try CLITestHelper.convert(
+            to: "docx", input: workspace.input.path, flags: ["--images-within-folder"]
+        )
+        #expect(refused.exitCode != 0)
+        #expect(refused.stderr.contains("--images-within-folder 只支援 Markdown 轉 PDF"), "stderr: \(refused.stderr)")
+        #expect(!workspace.exists("note.docx"))
+    }
+
+    /// spec-example: md-to-pdf-conversion / link to a local file
+    @Test("a link with a scheme that is not allowed is reported, and the PDF has no link")
+    func refusedLink() throws {
+        let workspace = try Workspace(markdown: "[甲](file:///etc/hosts)\n")
+        defer { workspace.remove() }
+        let result = try CLITestHelper.convert(to: "pdf", input: workspace.input.path)
+
+        #expect(result.exitCode == 0, "stderr: \(result.stderr)")
+        let warnings = result.stderr.components(separatedBy: "\n").filter { $0.hasPrefix("警告：") }
+        #expect(warnings == ["警告：不寫入這種連結，只保留文字：file:///etc/hosts"], "stderr: \(result.stderr)")
+        let page = try #require(PDFDocument(url: workspace.file("note.pdf"))?.page(at: 0))
+        #expect(page.annotations.isEmpty)
+        #expect(page.string?.contains("甲") == true)
+    }
+
+    /// Beyond the spec examples: three more warning lines of the requirement. The
     /// header row holds the long cell, so the row that cannot fit starts at the top of
     /// the first page and the page named in the warning is known: the engine counts
     /// pages from 0, the message from 1.

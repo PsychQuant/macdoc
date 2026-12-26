@@ -39,7 +39,7 @@ macdoc convert --to <format> [options] <input>
 | `html` | 轉 HTML | SRT→逐字稿網頁、MD→講義網頁 | swift-markdown |
 | `md` | 轉 Markdown | DOCX→MD | ooxml-swift |
 | `docx` | 轉 Word | MD→DOCX | word-builder-swift |
-| `pdf` | 轉 PDF — MD 來源 | MD→PDF（純文字） | textutil |
+| `pdf` | 轉 PDF — MD 來源 | MD→PDF：GFM 排成 A4 分頁，不需要外部工具；本機點陣圖嵌入，網路圖片不下載、改顯示替代文字（需要下一版 CLI） | md-to-pdf-swift（內建） |
 | `pdf` | 轉 PDF — HTML 來源 | HTML（含 CSS / `@page` / page-break / grid）→ PDF，**完整保留排版** | **playwright Chromium** |
 | `json` | 轉 JSON | SRT→結構化 JSON | bib-apa-to-json-swift |
 
@@ -62,6 +62,8 @@ pip install playwright && playwright install chromium
 | `--hard-breaks` | 軟換行視為硬換行 |
 | `--frontmatter` | 包含 YAML frontmatter |
 | `--html-extensions` | MD 中保留 `<u>/<sup>/<sub>/<mark>` |
+| `--images-within-folder` | MD 轉 PDF 只嵌入 Markdown 檔所在資料夾（含子資料夾）裡的圖片，其他的改顯示替代文字並警告（需要下一版 CLI） |
+| `--image-ppi <n>` | MD 轉 PDF 時，擺放後每英寸像素數超過 n 的圖縮到 n，沒有透明部分的存成 JPEG（需要下一版 CLI；不帶時保留全部像素） |
 | `--profile inherit\|official` | 轉 DOCX 時套用的文件格式 profile（CLI 0.9.0+；見下方 `config document`）|
 | `--document-config <path>` | 改用指定的文件設定檔（CLI 0.9.0+）|
 
@@ -77,6 +79,15 @@ macdoc convert --to pdf styled-quote.html --output quote.pdf
 前置需求:`pip install playwright && playwright install chromium`。
 
 **不要繞道**用 `chrome --headless` / `wkhtmltopdf` — macdoc 已內建 playwright 路徑（#69 實作）。
+
+#### Markdown → PDF（需要下一版 CLI）
+
+```bash
+# 不帶 --output 時寫到 notes.pdf；版面固定是 A4、預設主題
+macdoc convert --to pdf --output notes-print.pdf notes.md
+```
+
+不需要外部工具。這條路徑不接受 `--css`、`--full`、`--frontmatter`、`--hard-breaks` 等格式選項，帶了會點名拒絕。沒嵌入的圖片、沒寫入的連結（`http`／`https`／`mailto` 以外的 scheme）與超過一頁的表格列，各在 stderr 印一行警告，轉換仍然成功。要自己控制 CSS 時，先轉 HTML 再走上面的 HTML → PDF。
 
 #### SRT → 可搜尋的逐字稿 HTML
 

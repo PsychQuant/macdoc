@@ -82,8 +82,14 @@ extension MacDoc {
         @Flag(name: .long, help: "Preserve <u>/<sup>/<sub>/<mark> as raw HTML in Markdown (HTML to Markdown only; Markdown to DOCX turns <sup>/<sub> into superscript/subscript without it)")
         var htmlExtensions: Bool = false
 
+        @Flag(name: .long, help: "Embed only images inside the folder of the Markdown file, with symbolic links followed (Markdown to PDF only)")
+        var imagesWithinFolder: Bool = false
+
         @Option(name: .long, help: "Markdown math mode: literal|omath (Markdown to DOCX only; default: literal)")
         private var math: MathOption?
+
+        @Option(name: .customLong("image-ppi"), help: "Scale images with more pixels per inch than this down to it, and store those without transparency as JPEG (Markdown to PDF only; default: keep all pixels)")
+        var imagePPI: Int?
 
         @Argument(help: "Input file")
         var input: String
@@ -99,6 +105,13 @@ extension MacDoc {
             let isMarkdownToPDF = ["md", "markdown"].contains(ext) && target == "pdf"
             if isMarkdownToPDF {
                 try validateMarkdownPDFOptions()
+                if let imagePPI, imagePPI < 1 {
+                    throw ValidationError("--image-ppi 必須是正整數：\(imagePPI)")
+                }
+            } else if imagePPI != nil {
+                throw ValidationError("--image-ppi 只支援 Markdown 轉 PDF")
+            } else if imagesWithinFolder {
+                throw ValidationError("--images-within-folder 只支援 Markdown 轉 PDF")
             }
 
             if (profile != nil || documentConfig != nil) && target != "docx" {
@@ -556,7 +569,10 @@ extension MacDoc {
             let outputURL = try resolveBinaryOutputURL(inputURL: inputURL, ext: "pdf")
             let converted: MarkdownPDFConverter.Output
             do {
-                converted = try MarkdownPDFConverter().convert(input: inputURL)
+                var converter = MarkdownPDFConverter()
+                converter.imageScope = imagesWithinFolder ? .sourceDirectory : .anywhere
+                converter.maximumImagePPI = imagePPI
+                converted = try converter.convert(input: inputURL)
                 try converted.data.write(to: outputURL)
             } catch {
                 throw PrintableError(description: Self.printable(MacDoc.message(for: error)))
@@ -576,6 +592,10 @@ extension MacDoc {
                 return "找不到圖片：\(printable(path))"
             case .imageUnreadable(let path):
                 return "無法讀取圖片：\(printable(path))"
+            case .imageOutsideDirectory(let path):
+                return "圖片在 Markdown 檔的資料夾之外，改顯示替代文字：\(printable(path))"
+            case .linkNotWritten(let url):
+                return "不寫入這種連結，只保留文字：\(printable(url))"
             case .pageOverflow(let page):
                 // 排版引擎的頁碼從 0 起算，給人看的從 1 起算。
                 return "第 \(page + 1) 頁有表格列超過一頁的高度，內容可能沒有完整顯示"

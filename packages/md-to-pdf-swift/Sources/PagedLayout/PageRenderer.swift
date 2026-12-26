@@ -55,6 +55,10 @@ extension TextKit1PagedLayout {
     /// lines of one paragraph, or paragraphs with the same fill or the same bar that
     /// follow each other) are joined before painting; painted one by one, fragments whose
     /// edges fall between pixels would leave hairlines.
+    ///
+    /// Beside a table the bars cover the rows, with their padding, borders and margins, and
+    /// not the lines in the cells, which sit side by side. They are the bars of the first
+    /// cell on the page, and the gap below them is that of the last one.
     private func drawDecorations(onPage page: Int, in context: CGContext) {
         struct Piece {
             let color: NSColor
@@ -75,7 +79,9 @@ extension TextKit1PagedLayout {
         var fills: [Piece] = []
         var bars: [Piece] = []
         let right = containerSize.width
-        for line in lines(onPage: page) {
+        let lines = lines(onPage: page)
+        var paintedTables: Set<ObjectIdentifier> = []
+        for (index, line) in lines.enumerated() {
             let value = storage.attribute(
                 PagedLayoutAttribute.paragraphDecoration, at: line.characterRange.location, effectiveRange: nil
             )
@@ -98,9 +104,14 @@ extension TextKit1PagedLayout {
                 add(fill, x: decoration.fillLeft, width: right - decoration.fillLeft,
                     top: top, bottom: bottom - min(decoration.fillGapBelow, spacing), to: &fills)
             }
+            guard !decoration.bars.isEmpty else { continue }
+            var extent = (top: top, bottom: bottom - min(decoration.barsGapBelow, spacing))
+            if let table = tableBlock(at: line.characterRange.location)?.table {
+                guard paintedTables.insert(ObjectIdentifier(table)).inserted else { continue }
+                extent = barExtent(of: table, in: lines[index...])
+            }
             for bar in decoration.bars {
-                add(bar.color, x: bar.x, width: bar.width,
-                    top: top, bottom: bottom - min(decoration.barsGapBelow, spacing), to: &bars)
+                add(bar.color, x: bar.x, width: bar.width, top: extent.top, bottom: extent.bottom, to: &bars)
             }
         }
 
@@ -110,6 +121,28 @@ extension TextKit1PagedLayout {
             context.fill(piece.rect)
         }
         context.restoreGState()
+    }
+
+    /// The top and the bottom of the bars beside a table: those of its rows among the lines
+    /// of a page, less the gap the last cell asks for, which comes out of the margin of its
+    /// row only.
+    private func barExtent(of table: NSTextTable, in lines: ArraySlice<LaidOutLine>) -> (top: CGFloat, bottom: CGFloat) {
+        var top = containerSize.height
+        var bottom: CGFloat = 0
+        var gap: CGFloat = 0
+        for line in lines {
+            let start = line.characterRange.location
+            guard let cell = tableBlock(at: start), cell.table === table else { continue }
+            let glyphs = layoutManager.glyphRange(forCharacterRange: line.characterRange, actualCharacterRange: nil)
+            let bounds = layoutManager.boundsRect(for: cell, glyphRange: glyphs)
+            top = min(top, bounds.minY)
+            bottom = max(bottom, bounds.maxY)
+            let decoration = storage.attribute(
+                PagedLayoutAttribute.paragraphDecoration, at: start, effectiveRange: nil
+            ) as? ParagraphDecoration
+            gap = min(decoration?.barsGapBelow ?? 0, cell.width(for: .margin, edge: .maxY))
+        }
+        return (max(top, 0), min(bottom - gap, containerSize.height))
     }
 
     /// Whether a UTF-16 unit ends a paragraph (a line separator, U+2028, does not).
@@ -200,11 +233,32 @@ extension TextKit1PagedLayout {
                 context.saveGState()
                 context.translateBy(x: x, y: bottom)
                 context.scaleBy(x: 1, y: -1)
-                context.draw(image, in: CGRect(origin: .zero, size: size))
+                let orientation = (self.storage.attribute(
+                    PagedLayoutAttribute.imageOrientation, at: index, effectiveRange: nil
+                ) as? NSNumber)?.intValue ?? 1
+                if let upright = Self.uprightTransforms[orientation] {
+                    context.scaleBy(x: size.width, y: size.height)
+                    context.concatenate(upright)
+                    context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+                } else {
+                    context.draw(image, in: CGRect(origin: .zero, size: size))
+                }
                 context.restoreGState()
             }
         }
     }
+
+    /// For each orientation but 1 (upright), the map of the unit square that puts a stored
+    /// image the right way up, y upward.
+    private static let uprightTransforms: [Int: CGAffineTransform] = [
+        2: CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 1, ty: 0),
+        3: CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: 1, ty: 1),
+        4: CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: 1),
+        5: CGAffineTransform(a: 0, b: -1, c: -1, d: 0, tx: 1, ty: 1),
+        6: CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: 1),
+        7: CGAffineTransform(a: 0, b: 1, c: 1, d: 0, tx: 0, ty: 0),
+        8: CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 1, ty: 0),
+    ]
 
     /// The pixels of an attachment's image.
     ///

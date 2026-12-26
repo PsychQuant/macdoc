@@ -235,6 +235,38 @@ struct MarkdownStylerTests {
         #expect((link.attribute(.link, of: "連") as? URL)?.absoluteString == "https://example.com")
     }
 
+    /// spec-example: md-to-pdf-conversion / schemes of links
+    @Test("only http, https, mailto and destinations without a scheme become links")
+    func linkSchemes() throws {
+        for source in [
+            "[甲](https://example.com)", "[甲](HTTPS://EXAMPLE.COM)", "[甲](http://example.com)",
+            "[甲](mailto:a@example.com)", "[甲](other.md)", "[甲](#section)", "[甲](//example.com/x)",
+        ] {
+            let styled = styler.style(source + "\n")
+            #expect(styled.text.attribute(.link, of: "甲") is URL, "\(source)")
+            #expect(styled.warnings.isEmpty, "\(source)")
+        }
+        #expect(styler.style("<https://example.com>\n").text.attribute(.link, of: "https") is URL)
+
+        let plain = styler.style("甲\n").text.attribute(.foregroundColor, of: "甲") as? NSColor
+        for destination in ["javascript:alert(1)", "JavaScript:x", "file:///etc/hosts", "smb://h/s"] {
+            let styled = styler.style("[甲**粗**](\(destination))\n")
+            #expect(styled.text.string == "甲粗\n")
+            #expect(styled.text.attribute(.link, of: "甲") == nil, "\(destination)")
+            #expect(styled.text.attribute(.foregroundColor, of: "甲") as? NSColor == plain, "\(destination)")
+            #expect(styled.warnings == [.linkNotWritten(url: destination)])
+            let regular = try #require(styled.text.font(of: "甲"))
+            let strong = try #require(styled.text.font(of: "粗"))
+            #expect(weightTrait(of: strong) > weightTrait(of: regular))
+        }
+
+        // An empty destination leads nowhere: no link, and nothing to report.
+        let empty = styler.style("[甲]()\n")
+        #expect(empty.text.attribute(.link, of: "甲") == nil)
+        #expect(empty.text.attribute(.foregroundColor, of: "甲") as? NSColor == plain)
+        #expect(empty.warnings.isEmpty)
+    }
+
     // MARK: Image handling
 
     /// spec-example: md-to-pdf-conversion / wide and small images

@@ -38,8 +38,7 @@ enum ImageLoader {
         if scheme == "data" {
             return .data(String(destination.prefix { $0 != ";" && $0 != "," }.prefix(64)))
         }
-        let base = baseDirectory
-            ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+        let base = baseDirectory ?? currentDirectory
         func fileURL(_ path: String) -> URL {
             path.hasPrefix("/")
                 ? URL(fileURLWithPath: path).standardizedFileURL
@@ -61,21 +60,66 @@ enum ImageLoader {
         return .file(fileURL(destination.removingPercentEncoding ?? destination))
     }
 
-    /// An image and its size in points: the pixel size times 72 divided by the resolution
-    /// the file states, 72 when it states none.
+    static var currentDirectory: URL {
+        URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+    }
+
+    /// Whether a file is in a directory or below it, once symbolic links are followed. A
+    /// file that does not exist is where the links and the existing part of its path lead.
+    static func isInside(_ file: URL, directory: URL) -> Bool {
+        guard directory.path.hasPrefix("/"), file.path.hasPrefix("/"),
+              let container = realComponents(of: directory.path),
+              let components = realComponents(of: file.path) else { return false }
+        // Component by component: /a/doc2 is not in /a/doc.
+        return components.count > container.count && components.starts(with: container)
+    }
+
+    /// The components of an absolute path without symbolic links; nil when its links lead
+    /// in a circle. `realpath` gives nothing for a path that does not exist, so a link to a
+    /// missing file is followed here.
+    private static func realComponents(of path: String, followedLinks: Int = 0) -> [String]? {
+        var existing = path.split(separator: "/").map(String.init)
+        var missing: [String] = []
+        while true {
+            let current = "/" + existing.joined(separator: "/")
+            if let real = realpath(current, nil) {
+                defer { free(real) }
+                var result = String(cString: real).split(separator: "/").map(String.init)
+                for component in missing.reversed() where component != "." {
+                    if component == ".." { _ = result.popLast() } else { result.append(component) }
+                }
+                return result
+            }
+            guard let last = existing.popLast() else { return missing.reversed() }
+            if let target = try? FileManager.default.destinationOfSymbolicLink(atPath: current) {
+                guard followedLinks < 32 else { return nil }
+                let start = target.hasPrefix("/") ? [target] : existing + [target]
+                return realComponents(
+                    of: "/" + (start + missing.reversed()).joined(separator: "/"), followedLinks: followedLinks + 1
+                )
+            }
+            missing.append(last)
+        }
+    }
+
+    /// An image as the file stores it, the way it has to be turned to be upright, and the
+    /// size of the upright image in points: the pixel size times 72 divided by the
+    /// resolution the file states, 72 when it states none.
     struct LoadedImage {
         let image: CGImage
         let size: CGSize
+        let orientation: CGImagePropertyOrientation
     }
 
     enum LoadFailure: Error {
         case notFound
-        /// Not a regular file, not readable, or not decodable as an image.
+        /// Not a regular file, not readable, not decodable as an image, or an image of
+        /// more pixels than `maximumPixels`.
         case unreadable
     }
 
     /// The first image of a file.
-    static func load(_ url: URL) -> Result<LoadedImage, LoadFailure> {
+    static func load(_ url: URL, maximumPixels: Int) -> Result<LoadedImage, LoadFailure> {
         guard FileManager.default.fileExists(atPath: url.path) else { return .failure(.notFound) }
         guard let data = contents(ofRegularFile: url.path) else { return .failure(.unreadable) }
         // The decoder no longer sees the name of the file; its extension is a hint for
@@ -84,18 +128,87 @@ enum ImageLoader {
             [kCGImageSourceTypeIdentifierHint: $0.identifier] as CFDictionary
         }
         guard let source = CGImageSourceCreateWithData(data as CFData, hint),
-              CGImageSourceGetCount(source) > 0,
+              CGImageSourceGetCount(source) > 0 else { return .failure(.unreadable) }
+        // The size is known from the header, before any pixel is decoded.
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        guard let width = (properties?[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue, width > 0,
+              let height = (properties?[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue, height > 0,
+              case let (pixels, overflow) = width.multipliedReportingOverflow(by: height),
+              !overflow, pixels <= maximumPixels,
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
               image.width > 0, image.height > 0 else { return .failure(.unreadable) }
-        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
         func resolution(_ key: CFString) -> CGFloat {
             guard let value = (properties?[key] as? NSNumber)?.doubleValue, value > 0 else { return 72 }
             return CGFloat(value)
         }
-        return .success(LoadedImage(image: image, size: CGSize(
+        let stored = CGSize(
             width: CGFloat(image.width) * 72 / resolution(kCGImagePropertyDPIWidth),
             height: CGFloat(image.height) * 72 / resolution(kCGImagePropertyDPIHeight)
-        )))
+        )
+        let orientation = (properties?[kCGImagePropertyOrientation] as? NSNumber)
+            .flatMap { CGImagePropertyOrientation(rawValue: $0.uint32Value) } ?? .up
+        return .success(LoadedImage(
+            image: image,
+            size: orientation.swapsSides ? CGSize(width: stored.height, height: stored.width) : stored,
+            orientation: orientation
+        ))
+    }
+
+    /// The quality an image without transparency is encoded with after scaling it down.
+    private static let jpegQuality = 0.85
+
+    /// The image scaled to a number of pixels: a JPEG when every pixel is opaque, which a
+    /// PDF stores as it is, and otherwise a bitmap, which a PDF stores without loss. Nil
+    /// when it cannot be made.
+    static func scaled(_ image: CGImage, width: Int, height: Int) -> CGImage? {
+        // In the color space of the image when a bitmap can have it, and in sRGB otherwise
+        // (gray, CMYK, extended range).
+        let spaces = [image.colorSpace.flatMap { $0.model == .rgb ? $0 : nil }, CGColorSpace(name: CGColorSpace.sRGB)]
+        let contexts = spaces.lazy.compactMap { $0 }.compactMap { space in
+            CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+        }
+        guard let context = contexts.first, let space = context.colorSpace else { return nil }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let result = context.makeImage() else { return nil }
+        // The pixels decide, not the file: a screenshot has an alpha channel and is opaque.
+        guard isOpaque(context), let provider = result.dataProvider,
+              let opaque = CGImage(
+                  width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                  bytesPerRow: result.bytesPerRow, space: space,
+                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                  provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent
+              ) else { return result }
+        return jpeg(of: opaque) ?? result
+    }
+
+    /// Whether the alpha of every pixel of a context of four bytes per pixel, alpha last,
+    /// is full.
+    private static func isOpaque(_ context: CGContext) -> Bool {
+        guard let data = context.data else { return false }
+        let bytes = data.assumingMemoryBound(to: UInt8.self)
+        for row in 0..<context.height {
+            let start = row * context.bytesPerRow
+            for column in 0..<context.width where bytes[start + column * 4 + 3] != 255 {
+                return false
+            }
+        }
+        return true
+    }
+
+    private static func jpeg(of image: CGImage) -> CGImage? {
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil)
+        else { return nil }
+        CGImageDestinationAddImage(
+            destination, image, [kCGImageDestinationLossyCompressionQuality: jpegQuality] as CFDictionary
+        )
+        guard CGImageDestinationFinalize(destination),
+              let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
 
     /// The bytes of a path that leads, through any symbolic links, to a regular file; nil
@@ -114,5 +227,15 @@ enum ImageLoader {
         let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         guard fstat(descriptor, &status) == 0, isRegular(status) else { return nil }
         return try? file.readToEnd()
+    }
+}
+
+extension CGImagePropertyOrientation {
+    /// Whether the upright image is as wide as the stored one is high.
+    var swapsSides: Bool {
+        switch self {
+        case .leftMirrored, .right, .rightMirrored, .left: return true
+        default: return false
+        }
     }
 }
