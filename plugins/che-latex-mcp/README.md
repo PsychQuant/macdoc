@@ -86,9 +86,9 @@ AI call extract_annotations(pdf) → 拿到所有 reviewer comment + 位置 + su
 - `compare_pdfs` — 兩 PDF 像素級 diff，紅色高亮變動 region
 
 ### Pillar 3：抓 bug（explicit detector）
-- `detect_layout_issues` — 綜合 audit：widow / empty page / overlap
+- `detect_layout_issues` — 綜合 audit：留在頁底的標題（widow heading）/ empty page / bottom gap / overlap；判斷不了的頁面另列並寫原因
 - `find_overlaps` — block 重疊（字疊／box 重疊 bug）
-- `get_page_metrics` — 單頁 layout 數據（留白比例、block 數、widow 風險）
+- `get_page_metrics` — 單頁 layout 數據（留白比例、block 數、頁首短行）
 - `extract_blocks` — 抽頁面所有 text block（bbox + text + 字數）
 - `fonts_check` — `.log` 字型缺字（U+22EF ⋯ / U+2192 → 等 fallback 成 □）
 - `box_warnings` — `.log` overfull / underfull box
