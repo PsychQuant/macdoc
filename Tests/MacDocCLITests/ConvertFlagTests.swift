@@ -81,6 +81,98 @@ struct ConvertFlagTests {
                 "should preserve HTML tags")
     }
 
+    // MARK: --article (#346)
+
+    private static let articlePage = """
+        <html><body>
+        <header><p>Site header</p></header><nav><ul><li>Menu item</li></ul></nav>
+        <article>
+        <h1>Paper</h1><p>Ratio <math><mfrac><mi>a</mi><mi>b</mi></mfrac></math> is 10<sup>-3</sup>.</p>
+        <h2>Methods</h2><p><math><menclose><mi>x</mi></menclose></math></p>
+        </article>
+        <footer><p>Site footer</p></footer>
+        </body></html>
+        """
+
+    /// Runs `body` with `html` in a directory of its own.
+    private func withPage(_ html: String, _ body: (URL) throws -> Void) throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("article-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let page = directory.appendingPathComponent("page.html")
+        try html.write(to: page, atomically: true, encoding: .utf8)
+        try body(page)
+    }
+
+    @Test("--article outputs only the article and names each formula it could not convert")
+    func articleOnly() throws {
+        try withPage(Self.articlePage) { page in
+            let result = try CLITestHelper.convert(to: "md", input: page.path, flags: ["--article"])
+            #expect(result.succeeded, "stderr: \(result.stderr)")
+            #expect(result.stdout.contains("# Paper"))
+            #expect(result.stdout.contains(#"Ratio $\frac{a}{b}$ is 10<sup>-3</sup>."#), "stdout: \(result.stdout)")
+            #expect(result.stdout.contains("<menclose>"))
+            for text in ["Site header", "Menu item", "Site footer"] {
+                #expect(!result.stdout.contains(text), "should leave out \(text)")
+            }
+            let warnings = result.stderr.split(separator: "\n").filter { $0.hasPrefix("警告：") }
+            #expect(warnings.count == 1, "stderr: \(result.stderr)")
+            let warning = warnings.first.map(String.init) ?? ""
+            for text in ["第 2 個公式", "Methods", "menclose"] {
+                #expect(warning.contains(text), "should name \(text): \(warning)")
+            }
+        }
+    }
+
+    @Test("without --article the same page keeps its menu and reports nothing")
+    func pageWithoutArticleFlag() throws {
+        try withPage(Self.articlePage) { page in
+            let result = try CLITestHelper.convert(to: "md", input: page.path)
+            #expect(result.succeeded, "stderr: \(result.stderr)")
+            #expect(result.stdout.contains("Menu item"))
+            #expect(!result.stdout.contains("$"))
+            #expect(!result.stderr.contains("警告："))
+        }
+    }
+
+    /// The package tests resolve a newer SwiftSoup than the CLI, and only the CLI's version got this wrong.
+    @Test("--article keeps the footnotes of a footer that also holds a menu", arguments: [
+        #"<nav>menu</nav><p role="doc-footnote">NOTE</p><p role="doc-footnote">NOTE2</p>"#,
+        #"<p>x</p><p role="doc-footnote">NOTE</p><p role="doc-footnote">NOTE2</p><nav>menu</nav>"#,
+    ])
+    func articleKeepsFootnotesBesideMenu(footer: String) throws {
+        try withPage("<html><body><article><p>Body</p><footer>\(footer)</footer></article></body></html>") { page in
+            let result = try CLITestHelper.convert(to: "md", input: page.path, flags: ["--article"])
+            #expect(result.succeeded, "stderr: \(result.stderr)")
+            let lines = result.stdout.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+            #expect(lines.filter { !$0.isEmpty } == ["Body", "NOTE", "NOTE2"], "stdout: \(result.stdout)")
+        }
+    }
+
+    @Test("--article fails without an output file when the page has no article")
+    func articleNotFound() throws {
+        try withPage("<html><body><div><p>Text</p></div></body></html>") { page in
+            let output = page.deletingLastPathComponent().appendingPathComponent("out.md")
+            let result = try CLITestHelper.convert(
+                to: "md", input: page.path, flags: ["--article", "--output", output.path])
+            #expect(!result.succeeded)
+            #expect(result.stderr.contains("找不到文章正文"), "stderr: \(result.stderr)")
+            #expect(!FileManager.default.fileExists(atPath: output.path))
+        }
+    }
+
+    @Test("--article is refused on other routes")
+    func articleOnOtherRoutes() throws {
+        try withPage(Self.articlePage) { page in
+            let result = try CLITestHelper.convert(to: "docx", input: page.path, flags: ["--article"])
+            #expect(!result.succeeded)
+            #expect(result.stderr.contains("--article"), "stderr: \(result.stderr)")
+        }
+        let result = try CLITestHelper.convert(to: "md", input: FixtureManager.docxFile(), flags: ["--article"])
+        #expect(!result.succeeded)
+        #expect(result.stderr.contains("--article"), "stderr: \(result.stderr)")
+    }
+
     @Test("bib → html without --css succeeds and actually renders the web style (#216)")
     func bibToHtmlWithoutCSSSucceeds() throws {
         // Bib → HTML's fallback (web) happens to match the old global

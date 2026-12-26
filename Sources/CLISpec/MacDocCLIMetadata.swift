@@ -187,7 +187,10 @@ public enum MacDocCLIMetadata {
         CLISpecMetadata.Conversion(
             label: "HTML → Markdown", command: convert, from: ["html", "htm"], to: "md",
             converter: "html-to-md-swift", output: .stdoutOrFile,
-            options: ["--frontmatter", "--hard-breaks", "--html-extensions"]
+            options: ["--frontmatter", "--hard-breaks", "--html-extensions", "--article"],
+            notes: [
+                "--article outputs only the first article, main or role=main element that has text and fails without writing anything when there is none; formulas become $…$ or $$…$$, and each one that cannot be converted keeps its source and gets one line on stderr.",
+            ]
         ),
         CLISpecMetadata.Conversion(
             label: "HTML → PDF", command: convert, from: ["html", "htm"], to: "pdf",

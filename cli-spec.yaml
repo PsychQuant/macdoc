@@ -74,6 +74,9 @@ commands:
       - names: ["--html-extensions"]
         required: false
         help: "Preserve <u>/<sup>/<sub>/<mark> as raw HTML in Markdown (HTML to Markdown only; Markdown to DOCX turns <sup>/<sub> into superscript/subscript without it)"
+      - names: ["--article"]
+        required: false
+        help: "Convert only the article of a web page, with its formulas as TeX (HTML to Markdown only)"
     project:
       status: active
       notes:
@@ -1177,7 +1180,9 @@ conversions:
     to: md
     converter: html-to-md-swift
     output: stdout_or_file
-    options: ["--frontmatter", "--hard-breaks", "--html-extensions"]
+    options: ["--frontmatter", "--hard-breaks", "--html-extensions", "--article"]
+    notes:
+      - "--article outputs only the first article, main or role=main element that has text and fails without writing anything when there is none; formulas become $…$ or $$…$$, and each one that cannot be converted keeps its source and gets one line on stderr."
   - label: "HTML → PDF"
     command: "macdoc convert"
     from: [html, htm]
