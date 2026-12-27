@@ -11,6 +11,10 @@
 # plugin-scoped .bin-cache, #117): the CLI is a user-facing PATH tool and
 # ~/bin IS its destination; the cross-marketplace binary collision problem
 # does not apply to a CLI the user invokes by name.
+#
+# hooks.json runs this with "async": true: the session does not wait for the
+# download (#387), and there is no time limit. The CLI may therefore still be
+# missing or old in the first minutes of a session.
 
 set -u
 
@@ -51,14 +55,6 @@ WANT_SHA=$(grep -oE '"binary_sha256"[[:space:]]*:[[:space:]]*"[^"]+"' "$PLUGIN_J
 # Exec-time re-verification happens before even asking the resident binary for
 # its version. A binary that merely prints WANT must never reach a fast path
 # unless its Developer ID chain + Team requirement is valid (#161).
-RESIDENT_VERIFIED=false
-if [ -x "$BINARY" ]; then
-    if macdoc_verify_binary "$BINARY" "$REQUIREMENT"; then
-        RESIDENT_SHA=$(macdoc_sha256_file "$BINARY")
-        [ "$RESIDENT_SHA" = "$WANT_SHA" ] && RESIDENT_VERIFIED=true
-    fi
-fi
-
 # SessionStart never executes the resident binary. Its version comes only from
 # the installer-written sidecar, after the resident bytes pass codesign. This
 # removes the verify-then-exec path-swap window; missing/stale sidecars cause a
@@ -66,8 +62,14 @@ fi
 GUARD="$INSTALL_DIR/.${BINARY_NAME}.installed_version"
 # 2>/dev/null must precede the < redirection: redirections apply left to
 # right, so a missing sidecar (first install) otherwise prints an error.
-HAVE=$(tr -d '[:space:]' 2>/dev/null < "$GUARD" || true)
-$RESIDENT_VERIFIED && [ "$HAVE" = "$WANT" ] && exit 0
+exit_if_installed() {
+    [ -x "$BINARY" ] || return 0
+    [ "$(tr -d '[:space:]' 2>/dev/null < "$GUARD" || true)" = "$WANT" ] || return 0
+    macdoc_verify_binary "$BINARY" "$REQUIREMENT" || return 0
+    [ "$(macdoc_sha256_file "$BINARY")" = "$WANT_SHA" ] || return 0
+    exit 0
+}
+exit_if_installed
 
 # ~/bin is shared by every open session, and a session that was open before a
 # plugin update still runs the older hook on resume and compact. Keep a newer
@@ -83,18 +85,38 @@ keep_newer_resident() {
 keep_newer_resident
 
 mkdir -p "$INSTALL_DIR" 2>/dev/null || soft_exit "cannot create $INSTALL_DIR — skipping auto-install"
-TMP=$(mktemp "$INSTALL_DIR/.${BINARY_NAME}.download.XXXXXX" 2>/dev/null) || soft_exit "mktemp failed — skipping auto-install"
-trap 'rm -f "$TMP"' EXIT
 
+# One session at a time from here on. The others wait, which costs them nothing
+# in the background, and mostly find the work done.
+umask 077
+{ exec 9>>"$INSTALL_DIR/.${BINARY_NAME}.install.lock"; } 2>/dev/null || soft_exit "cannot open the install lock — skipping auto-install"
+macdoc_wait_for_lock 9 || soft_exit "cannot take the install lock — skipping auto-install"
+exit_if_installed
+keep_newer_resident
+
+# The part that was downloaded stays when this hook ends early, and the next one
+# goes on from there. It is named after the pinned bytes, so parts of different
+# releases never mix.
+TMP="$INSTALL_DIR/.${BINARY_NAME}.partial.$WANT_SHA"
+[ ! -L "$TMP" ] || rm -f "$TMP"   # never write through a link into another file
 URL="https://github.com/$REPO/releases/download/v$WANT/$BINARY_NAME"
-/usr/bin/curl -fsSL --proto '=https' --tlsv1.2 --max-time 300 "$URL" -o "$TMP" 2>/dev/null \
-    || soft_exit "download failed for v$WANT; resident binary was not executed. Manual: https://github.com/$REPO/releases"
+if [ "$(macdoc_sha256_file "$TMP")" != "$WANT_SHA" ]; then
+    /usr/bin/curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --speed-limit 1024 --speed-time 120 \
+        -C - "$URL" -o "$TMP" 2>/dev/null
+    CURL_RC=$?
+    # 33: the server cannot continue a download. It would say so every time.
+    [ "$CURL_RC" -ne 33 ] || rm -f "$TMP"
+    [ "$CURL_RC" -eq 0 ] \
+        || soft_exit "download failed for v$WANT; resident binary was not executed. Manual: https://github.com/$REPO/releases"
+fi
 
 EXPECTED=$(/usr/bin/curl -fsSL --proto '=https' --tlsv1.2 --max-time 30 "$URL.sha256" 2>/dev/null | /usr/bin/head -1 | /usr/bin/awk '{print $1}')
 [[ "$EXPECTED" =~ ^[0-9a-fA-F]{64}$ ]] \
     || soft_exit "missing/malformed .sha256 asset — refusing to install unverified binary"
 macdoc_verify_candidate "$TMP" "$EXPECTED" "$WANT_SHA" "$REQUIREMENT"
 CANDIDATE_RC=$?
+# Bytes that are not the pinned ones must not be the start of the next download.
+case "$CANDIDATE_RC" in 11|12) rm -f "$TMP" ;; esac
 case "$CANDIDATE_RC" in
     0) ;;
     10) soft_exit "release sha256 asset does not match pinned binary_sha256 — refusing to install" ;;
@@ -107,7 +129,8 @@ chmod +x "$TMP" || soft_exit "chmod failed"
 # Another session may have installed a newer release during the download.
 keep_newer_resident
 mv "$TMP" "$BINARY" || soft_exit "install mv failed"
-trap - EXIT
+# Parts of other releases that nobody went on with. A recent one may be wanted.
+/usr/bin/find "$INSTALL_DIR" -maxdepth 1 -name ".${BINARY_NAME}.partial.*" -mtime +7 -delete 2>/dev/null
 echo "$WANT" > "$GUARD" 2>/dev/null || true
 note "installed macdoc v$WANT to $INSTALL_DIR (sha256 + Developer ID verified)"
 exit 0

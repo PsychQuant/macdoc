@@ -35,6 +35,14 @@ macdoc_newer_resident() {
     echo "$have"
 }
 
+# macdoc_wait_for_lock <fd>: waits until this process holds the lock on the open
+# file <fd>. The kernel drops the lock when the holders are gone, however they
+# end. perl, because lockf(1) cannot be counted on in every supported macOS.
+macdoc_wait_for_lock() {
+    /usr/bin/env -i /usr/bin/perl -e \
+        'use Fcntl ":flock"; open(my $f, ">>&=", $ARGV[0]) or exit 1; exit(flock($f, LOCK_EX) ? 0 : 1)' "$1" 2>/dev/null
+}
+
 # Return codes identify the failed gate without parsing prose:
 # 10 = release asset digest differs from plugin pin
 # 11 = downloaded bytes differ from plugin pin
