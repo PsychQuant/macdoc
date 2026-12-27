@@ -32,6 +32,7 @@ SERVER=
 trap '[ -z "$SERVER" ] || kill "$SERVER" 2>/dev/null || true; rm -rf "$T"' EXIT
 
 cp "$SIGNED_FIXTURE" "$T/asset"   # ~/bin may change while this runs
+cp "$SIGNED_FIXTURE" "$T/newer"; chmod 755 "$T/newer"   # a release fetched with gh is not executable
 SHA=$(/usr/bin/shasum -a 256 "$T/asset" | /usr/bin/awk '{print $1}')
 SIZE=$(/usr/bin/stat -f %z "$T/asset")
 PART=$((SIZE / 3))   # how much of it a broken download has
@@ -93,6 +94,7 @@ class Proxy(socketserver.BaseRequestHandler):
             s.sendall(body[start:half])
             open(T + "/half", "w").close()
             time.sleep(float(option("pause") or 0))
+            while os.path.exists(T + "/hold"): time.sleep(0.05)
             s.sendall(body[half:end])
             s.close()
         except OSError: pass
@@ -113,7 +115,7 @@ wait_for "$T/port"
 PORT=$(cat "$T/port")
 
 BIN="$T/bin"
-fresh() { rm -rf "$BIN"; mkdir "$BIN"; rm -f "$T/requests" "$T/half" "$T/stop_at" "$T/pause" "$T/no_range" "$T/refuse"; : > "$T/requests"; }
+fresh() { rm -rf "$BIN"; mkdir "$BIN"; rm -f "$T/requests" "$T/half" "$T/stop_at" "$T/pause" "$T/no_range" "$T/refuse" "$T/hold"; : > "$T/requests"; }
 run_hook() {   # <stderr file>
     MACDOC_INSTALL_DIR="$BIN" https_proxy="http://127.0.0.1:$PORT" CURL_CA_BUNDLE="$T/cert.pem" NO_PROXY="" no_proxy="" \
         /bin/bash "$T/plugin/hooks/session-start.sh" 2>"$1"
@@ -182,11 +184,13 @@ run_hook "$T/e1"
 installed && [ ! -L "$BIN/macdoc" ] || fail "not installed where the part was a link: $(cat "$T/e1")"
 [ "$(partials)" = "$BIN/.macdoc.partial.newer" ] || fail "parts of other releases after an install: $(partials)"
 
-# A newer release that arrives during the download stays (#385).
-fresh; echo 1 > "$T/pause"
+# A newer release that arrives during the download stays (#385). The server holds
+# the rest back until that release is in place, however long the copy takes.
+fresh; touch "$T/hold"
 run_hook "$T/e1" & p1=$!
 wait_for "$T/half"
-cp "$SIGNED_FIXTURE" "$BIN/macdoc"; echo 9.0.0 > "$BIN/.macdoc.installed_version"
+cp "$T/newer" "$BIN/macdoc"; echo 9.0.0 > "$BIN/.macdoc.installed_version"
+rm "$T/hold"
 wait "$p1"
 [ "$(cat "$BIN/.macdoc.installed_version")" = 9.0.0 ] && grep -q 'keeping macdoc v9.0.0' "$T/e1" \
     || fail "a newer release was replaced after the download: $(cat "$T/e1")"
