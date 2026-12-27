@@ -20,15 +20,15 @@
     },
     {
       "name": "macdoc",
-      "version": "1.15.0",
+      "version": "1.15.1",
       "description": "macOS 原生文件處理 CLI — 格式轉換、VLM OCR（含 host profile 設定）、SRT 處理。v1.2.0: session-start hook 自動安裝 signed CLI binary（arm64）。",
       "author": {
         "name": "Che Cheng"
       },
       "source": "./plugins/macdoc",
       "category": "productivity",
-      "binary_version": "1.15.0",
-      "binary_sha256": "1a88164aac4c70f53f0a05b93f34dc15b26d9d64a374238d29492a3010598a15"
+      "binary_version": "1.15.1",
+      "binary_sha256": "63e4bde52f96e6342d76cfa94d7a7c5a20fcbbcc4b9853286d9e806d233a54bc"
     },
     {
       "name": "che-pdf-mcp",
