@@ -11,6 +11,20 @@ macdoc_sha256_file() {
     /usr/bin/shasum -a 256 "$1" 2>/dev/null | /usr/bin/awk '{print $1}'
 }
 
+# macdoc_version_newer <recorded> <pinned>: true when both are plain X.Y.Z and
+# <recorded> is the higher one. Anything else is "not newer": a sidecar that
+# cannot be read never keeps a binary in place (#385).
+macdoc_version_newer() {
+    local re='^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$'
+    local a1 a2 a3
+    [[ "$1" =~ $re ]] || return 1
+    a1=${BASH_REMATCH[1]}; a2=${BASH_REMATCH[2]}; a3=${BASH_REMATCH[3]}
+    [[ "$2" =~ $re ]] || return 1
+    [ "$a1" -eq "${BASH_REMATCH[1]}" ] || { [ "$a1" -gt "${BASH_REMATCH[1]}" ]; return; }
+    [ "$a2" -eq "${BASH_REMATCH[2]}" ] || { [ "$a2" -gt "${BASH_REMATCH[2]}" ]; return; }
+    [ "$a3" -gt "${BASH_REMATCH[3]}" ]
+}
+
 # Return codes identify the failed gate without parsing prose:
 # 10 = release asset digest differs from plugin pin
 # 11 = downloaded bytes differ from plugin pin
