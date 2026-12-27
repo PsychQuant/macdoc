@@ -25,6 +25,16 @@ macdoc_version_newer() {
     [ "$a3" -gt "${BASH_REMATCH[3]}" ]
 }
 
+# macdoc_newer_resident <binary> <sidecar> <pinned> <requirement>: prints the
+# recorded version when <binary> is validly signed and recorded as newer.
+macdoc_newer_resident() {
+    local have
+    have=$(/usr/bin/tr -d '[:space:]' 2>/dev/null < "$2") || return 1
+    macdoc_version_newer "$have" "$3" || return 1
+    [ -x "$1" ] && macdoc_verify_binary "$1" "$4" || return 1
+    echo "$have"
+}
+
 # Return codes identify the failed gate without parsing prose:
 # 10 = release asset digest differs from plugin pin
 # 11 = downloaded bytes differ from plugin pin

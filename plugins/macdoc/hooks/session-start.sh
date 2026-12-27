@@ -51,11 +51,9 @@ WANT_SHA=$(grep -oE '"binary_sha256"[[:space:]]*:[[:space:]]*"[^"]+"' "$PLUGIN_J
 # Exec-time re-verification happens before even asking the resident binary for
 # its version. A binary that merely prints WANT must never reach a fast path
 # unless its Developer ID chain + Team requirement is valid (#161).
-RESIDENT_SIGNED=false
 RESIDENT_VERIFIED=false
 if [ -x "$BINARY" ]; then
     if macdoc_verify_binary "$BINARY" "$REQUIREMENT"; then
-        RESIDENT_SIGNED=true
         RESIDENT_SHA=$(macdoc_sha256_file "$BINARY")
         [ "$RESIDENT_SHA" = "$WANT_SHA" ] && RESIDENT_VERIFIED=true
     fi
@@ -77,9 +75,12 @@ $RESIDENT_VERIFIED && [ "$HAVE" = "$WANT" ] && exit 0
 # signature and the sidecar vouch for it here. If the sidecar is wrong, a
 # session with the newer plugin sees that the bytes differ and reinstalls.
 # To go back on purpose: remove the sidecar, then start a session.
-if $RESIDENT_SIGNED && macdoc_version_newer "$HAVE" "$WANT"; then
-    soft_exit "keeping macdoc v$HAVE, which is newer than this plugin's v$WANT"
-fi
+keep_newer_resident() {
+    local newer
+    newer=$(macdoc_newer_resident "$BINARY" "$GUARD" "$WANT" "$REQUIREMENT") || return 0
+    soft_exit "keeping macdoc v$newer, which is newer than this plugin's v$WANT"
+}
+keep_newer_resident
 
 mkdir -p "$INSTALL_DIR" 2>/dev/null || soft_exit "cannot create $INSTALL_DIR — skipping auto-install"
 TMP=$(mktemp "$INSTALL_DIR/.${BINARY_NAME}.download.XXXXXX" 2>/dev/null) || soft_exit "mktemp failed — skipping auto-install"
@@ -103,6 +104,8 @@ case "$CANDIDATE_RC" in
 esac
 
 chmod +x "$TMP" || soft_exit "chmod failed"
+# Another session may have installed a newer release during the download.
+keep_newer_resident
 mv "$TMP" "$BINARY" || soft_exit "install mv failed"
 trap - EXIT
 echo "$WANT" > "$GUARD" 2>/dev/null || true

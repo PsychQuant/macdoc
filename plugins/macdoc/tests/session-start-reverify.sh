@@ -148,6 +148,22 @@ grep -q 'keeping macdoc v99.0.0' "$HOOK_STDERR" \
 cmp -s "$SIGNED_FIXTURE" "$RESIDENT" && [ "$(cat "$GUARD")" = 99.0.0 ] \
     || { echo "FAIL: a newer signed resident or its sidecar was changed" >&2; exit 1; }
 
+# The hook asks this again right before it installs, because another session may
+# have installed a newer release while this one was downloading.
+[ "$(macdoc_newer_resident "$RESIDENT" "$GUARD" "$WANT_VERSION" "$REQUIREMENT")" = 99.0.0 ] \
+    || { echo "FAIL: macdoc_newer_resident does not report a newer signed resident" >&2; exit 1; }
+for case in "$UNSIGNED_CANDIDATE|$GUARD|$WANT_VERSION" "$TEST_ROOT/none|$GUARD|$WANT_VERSION" \
+            "$RESIDENT|$TEST_ROOT/none|$WANT_VERSION" "$RESIDENT|$GUARD|99.0.0"; do
+    IFS='|' read -r bin guard want <<< "$case"
+    out=$(macdoc_newer_resident "$bin" "$guard" "$want" "$REQUIREMENT") \
+        && { echo "FAIL: macdoc_newer_resident accepted $case" >&2; exit 1; }
+    [ -z "$out" ] || { echo "FAIL: macdoc_newer_resident printed '$out' for $case" >&2; exit 1; }
+done
+last_check=$(grep -n 'keep_newer_resident$' "$HOOK" | tail -1 | cut -d: -f1)
+install_line=$(grep -n '^mv "$TMP" "$BINARY"' "$HOOK" | cut -d: -f1)
+[ "$((install_line - last_check))" -eq 1 ] \
+    || { echo "FAIL: the hook does not check for a newer resident right before it installs" >&2; exit 1; }
+
 # An older one, or one without a sidecar, is still replaced: the hook tries to download.
 for recorded in 0.0.1 ''; do
     if [ -n "$recorded" ]; then echo "$recorded" > "$GUARD"; else rm -f "$GUARD"; fi
