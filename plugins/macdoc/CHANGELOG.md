@@ -11,10 +11,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.15.1] - 2026-12-27
+
 ### Fixed
 
 - session-start hook 改在背景下載 CLI，不再擋住 session 啟動（PsychQuant/macdoc#387）。原本網路慢時，每個新 session 都要等滿 300 秒，而且失敗後從頭再來。現在同一時間只有一個 session 下載，其他的等它做完再檢查；下載中斷時保留已經抓到的部分，下次接續。sha256 與 Developer ID 驗證不變。剛更新 plugin 的 session，前幾分鐘可能還在用舊的 CLI。
 - session-start hook 不再把較新的 `~/bin/macdoc` 換回舊版（PsychQuant/macdoc#385）。plugin 更新後，還開著的舊 session 會執行舊版的 hook；現在簽章有效、而且記錄的版本比 plugin 釘選的新時，保留現有的 CLI。1.15.0 以前的 hook 沒有這項保護，那些 session 要重開。要刻意裝回舊版：刪掉 `~/bin/.macdoc.installed_version`，再開新的 session。
+
+### Changed
+
+- CLI binary 1.15.0 → 1.15.1，程式內容不變（與 plugin 同號）。
 
 ## [1.15.0] - 2026-12-27
 

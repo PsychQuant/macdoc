@@ -11,7 +11,7 @@ description: |
 
 # macdoc — macOS 原生文件處理 CLI
 
-安裝位置：`~/bin/macdoc` — **plugin 自動安裝**（session-start hook 下載 signed release 並驗證 sha256 + Developer ID；arm64。Intel 從原始碼建置）
+安裝位置：`~/bin/macdoc` — **plugin 自動安裝**（session-start hook 在背景下載 signed release 並驗證 sha256 + Developer ID，剛更新 plugin 的前幾分鐘可能還是舊版，用 `macdoc --version` 確認；arm64。Intel 從原始碼建置）
 原始碼：https://github.com/PsychQuant/macdoc
 
 ## 子命令總覽
@@ -357,6 +357,7 @@ macdoc config document gc --force                             # 實際刪除；�
 
 - **1.10.0**：`word reverse --paragraphs-only` 改用 ooxml-swift 的共用實作（與 che-word-mcp 一致）；讀寫 Word 文件時保留未建模的段落屬性（`w:kinsoku`、`w:snapToGrid` 等）、非 UTF-8 宣告的 part 正確轉碼、依 relationship 找格式 part（需要 CLI 0.13.0）
 - **1.10.1**：typed 編輯後段落框線與網底不再消失、段落屬性依 schema 順序寫出；CLI 與 che-word-mcp 4.4.0 用同一版 ooxml-swift（需要 CLI 0.13.1）
+- **1.15.1**：CLI 改在背景下載，不再擋住 session 啟動；還開著的舊 session 不會再把較新的 CLI 換回舊版（1.15.0 以前的 session 要重開）
 - **1.15.0**：新增 `bib validate|fix|diff-zotero`，檢查與修正 `.bib` 檔，取代 `che-biblatex-mcp`；`word form` 新增 `--table-defaults`、`--remove-table` 與 `classify --grid`；plugin 與 CLI 從這一版起同號（需要 CLI 1.15.0）
 - **1.14.0**：新增 `word form classify|apply`，render 之後整理填好的表單（統一填寫欄字級、靠左、垂直置中，方框同一字型，勾選以方框為清單符號的選項，插入、移除段落與截斷）；`word reverse --slot` 為需要整理的 slot 印出對應選項（需要 CLI 0.17.0）
 - **1.13.0**：安全修正——讀入 .docx 時的圖片路徑穿越，惡意文件不能再經 marker 轉換寫出本機檔案；同時帶進解壓大小上限與多項 typed 重寫修正（需要 CLI 0.16.0）
