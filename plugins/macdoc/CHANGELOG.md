@@ -11,10 +11,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.15.2] - 2026-12-27
+
 ### Fixed
 
 - `macdoc bib fix --apply` 改的是連結指向的檔案，連結本身保留；原本連結會變成一般檔案，真正的 `.bib` 沒有改，卻回報成功。有兩個名字的檔案（硬連結）也一樣（PsychQuant/macdoc#391）。
 - 同時對同一個檔案執行幾次 `macdoc bib fix --apply`，不再遺失其中幾次的修正。檔案在執行期間被別的程式改過，或被鎖住超過 10 秒時，不寫入並以錯誤結束（PsychQuant/macdoc#391）。
+
+### Changed
+
+- CLI binary 1.15.1 → 1.15.2（與 plugin 同號）。
 
 ## [1.15.1] - 2026-12-27
 
