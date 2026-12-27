@@ -120,6 +120,7 @@ macdoc bib diff-zotero refs.bib [--database <zotero.sqlite>]   # 與本機 Zoter
 - **把 APA 純文字文獻變成條目**也是自己寫，寫完同樣跑 `validate --key`。
 - `fix` 會把作者的名字縮成字首（`Jane Doe` → `Doe, J.`）。要保留全名的檔案，先看過不帶 `--apply` 的結果。
 - 條目裡有註解、縮寫（`month = jan`）、重複的欄位或以 `#` 相接的值時，`fix` 不改那一筆並會說明，請手動修改。
+- `.bib` 是連結時，`fix --apply` 改的是它指向的檔案（CLI 1.15.2+；更早的版本會把連結換成一般檔案，真正的檔案沒有改）。
 - 這些子命令取代 `che-biblatex-mcp`（PsychQuant/macdoc#379）。
 
 ---
@@ -357,6 +358,7 @@ macdoc config document gc --force                             # 實際刪除；�
 
 - **1.10.0**：`word reverse --paragraphs-only` 改用 ooxml-swift 的共用實作（與 che-word-mcp 一致）；讀寫 Word 文件時保留未建模的段落屬性（`w:kinsoku`、`w:snapToGrid` 等）、非 UTF-8 宣告的 part 正確轉碼、依 relationship 找格式 part（需要 CLI 0.13.0）
 - **1.10.1**：typed 編輯後段落框線與網底不再消失、段落屬性依 schema 順序寫出；CLI 與 che-word-mcp 4.4.0 用同一版 ooxml-swift（需要 CLI 0.13.1）
+- **1.15.2**：`bib fix --apply` 改的是連結指向的檔案，不再把連結換成一般檔案；同時執行幾次也不會互相蓋掉
 - **1.15.1**：CLI 改在背景下載，不再擋住 session 啟動；還開著的舊 session 不會再把較新的 CLI 換回舊版（1.15.0 以前的 session 要重開）
 - **1.15.0**：新增 `bib validate|fix|diff-zotero`，檢查與修正 `.bib` 檔，取代 `che-biblatex-mcp`；`word form` 新增 `--table-defaults`、`--remove-table` 與 `classify --grid`；plugin 與 CLI 從這一版起同號（需要 CLI 1.15.0）
 - **1.14.0**：新增 `word form classify|apply`，render 之後整理填好的表單（統一填寫欄字級、靠左、垂直置中，方框同一字型，勾選以方框為清單符號的選項，插入、移除段落與截斷）；`word reverse --slot` 為需要整理的 slot 印出對應選項（需要 CLI 0.17.0）
