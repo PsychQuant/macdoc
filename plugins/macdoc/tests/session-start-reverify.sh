@@ -96,6 +96,38 @@ set -e
 [[ "$rc_bytes" -eq 11 ]]
 [[ "$rc_signature" -eq 12 ]]
 
+# An older session still runs the hook of an older plugin, and must not put its
+# older binary over a newer one (#385). Only a plain X.Y.Z counts as newer.
+expect_newer() {   # <expected rc> <recorded version> <pinned version>
+    local rc=0
+    macdoc_version_newer "$2" "$3" || rc=$?
+    [ "$rc" -eq "$1" ] || { echo "FAIL: macdoc_version_newer '$2' '$3' returned $rc, expected $1" >&2; exit 1; }
+}
+expect_newer 0 1.15.1 1.15.0
+expect_newer 0 1.15.0 0.17.0
+expect_newer 0 1.10.0 1.9.9
+expect_newer 0 2.0.0 1.99.99
+expect_newer 1 1.15.0 1.15.0
+expect_newer 1 0.17.0 1.15.0
+expect_newer 1 1.9.9 1.10.0
+expect_newer 1 '' 1.15.0
+expect_newer 1 99 1.15.0
+expect_newer 1 v2.0.0 1.15.0
+expect_newer 1 2.0.0-beta 1.15.0
+expect_newer 1 02.0.0 1.15.0
+expect_newer 1 2.0.0.0 1.15.0
+expect_newer 1 99999999999999999999.0.0 1.15.0
+expect_newer 1 "2.0.0
+1.0.0" 1.15.0
+expect_newer 1 2.0.0 ''
+
+# A newer version in the sidecar protects nothing without a valid signature.
+echo 99.0.0 > "$GUARD"
+run_hook
+assert_no_hostile_tool_or_binary
+grep -q 'resident binary was not executed' "$HOOK_STDERR" \
+    || { echo "FAIL: an unsigned resident was kept because its sidecar names a newer version" >&2; exit 1; }
+
 # Full positive coverage needs a real Team-signed fixture. Mandatory hostile
 # cases above still run on CI machines without one.
 if ! /usr/bin/codesign --verify --strict -R "$REQUIREMENT" "$SIGNED_FIXTURE" 2>/dev/null; then
@@ -103,6 +135,43 @@ if ! /usr/bin/codesign --verify --strict -R "$REQUIREMENT" "$SIGNED_FIXTURE" 2>/
     echo "PASS: hostile resident/candidate paths were rejected"
     exit 0
 fi
+
+# A signed resident that is newer than the pin stays, without a download (#385).
+# Any release will do as the fixture: a newer binary never has the pinned bytes.
+cp "$SIGNED_FIXTURE" "$RESIDENT"
+chmod +x "$RESIDENT"
+echo 99.0.0 > "$GUARD"
+run_hook
+assert_no_hostile_tool_or_binary
+grep -q 'keeping macdoc v99.0.0' "$HOOK_STDERR" \
+    || { echo "FAIL: a newer signed resident was not kept: $(cat "$HOOK_STDERR")" >&2; exit 1; }
+cmp -s "$SIGNED_FIXTURE" "$RESIDENT" && [ "$(cat "$GUARD")" = 99.0.0 ] \
+    || { echo "FAIL: a newer signed resident or its sidecar was changed" >&2; exit 1; }
+
+# The hook asks this again right before it installs, because another session may
+# have installed a newer release while this one was downloading.
+[ "$(macdoc_newer_resident "$RESIDENT" "$GUARD" "$WANT_VERSION" "$REQUIREMENT")" = 99.0.0 ] \
+    || { echo "FAIL: macdoc_newer_resident does not report a newer signed resident" >&2; exit 1; }
+for case in "$UNSIGNED_CANDIDATE|$GUARD|$WANT_VERSION" "$TEST_ROOT/none|$GUARD|$WANT_VERSION" \
+            "$RESIDENT|$TEST_ROOT/none|$WANT_VERSION" "$RESIDENT|$GUARD|99.0.0"; do
+    IFS='|' read -r bin guard want <<< "$case"
+    out=$(macdoc_newer_resident "$bin" "$guard" "$want" "$REQUIREMENT") \
+        && { echo "FAIL: macdoc_newer_resident accepted $case" >&2; exit 1; }
+    [ -z "$out" ] || { echo "FAIL: macdoc_newer_resident printed '$out' for $case" >&2; exit 1; }
+done
+last_check=$(grep -n 'keep_newer_resident$' "$HOOK" | tail -1 | cut -d: -f1)
+install_line=$(grep -n '^mv "$TMP" "$BINARY"' "$HOOK" | cut -d: -f1)
+[ "$((install_line - last_check))" -eq 1 ] \
+    || { echo "FAIL: the hook does not check for a newer resident right before it installs" >&2; exit 1; }
+
+# An older one, or one without a sidecar, is still replaced: the hook tries to download.
+for recorded in 0.0.1 ''; do
+    if [ -n "$recorded" ]; then echo "$recorded" > "$GUARD"; else rm -f "$GUARD"; fi
+    run_hook
+    assert_no_hostile_tool_or_binary
+    grep -q "download failed for v$WANT_VERSION" "$HOOK_STDERR" \
+        || { echo "FAIL: a resident recorded as '${recorded:-nothing}' was not replaced: $(cat "$HOOK_STDERR")" >&2; exit 1; }
+done
 
 signed_sha=$(/usr/bin/shasum -a 256 "$SIGNED_FIXTURE" | /usr/bin/awk '{print $1}')
 if [[ "$signed_sha" != "$PINNED_SHA" ]]; then

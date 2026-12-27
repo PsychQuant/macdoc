@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- session-start hook 不再把較新的 `~/bin/macdoc` 換回舊版（PsychQuant/macdoc#385）。plugin 更新後，還開著的舊 session 會執行舊版的 hook；現在簽章有效、而且記錄的版本比 plugin 釘選的新時，保留現有的 CLI。1.15.0 以前的 hook 沒有這項保護，那些 session 要重開。要刻意裝回舊版：刪掉 `~/bin/.macdoc.installed_version`，再開新的 session。
+
 ## [1.15.0] - 2026-12-27
 
 ### Added
