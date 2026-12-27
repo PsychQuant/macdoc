@@ -98,6 +98,7 @@ keep_newer_resident
 # goes on from there. It is named after the pinned bytes, so parts of different
 # releases never mix.
 TMP="$INSTALL_DIR/.${BINARY_NAME}.partial.$WANT_SHA"
+[ ! -L "$TMP" ] || rm -f "$TMP"   # never write through a link into another file
 URL="https://github.com/$REPO/releases/download/v$WANT/$BINARY_NAME"
 if [ "$(macdoc_sha256_file "$TMP")" != "$WANT_SHA" ]; then
     /usr/bin/curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --speed-limit 1024 --speed-time 120 \
@@ -128,7 +129,8 @@ chmod +x "$TMP" || soft_exit "chmod failed"
 # Another session may have installed a newer release during the download.
 keep_newer_resident
 mv "$TMP" "$BINARY" || soft_exit "install mv failed"
-rm -f "$INSTALL_DIR/.${BINARY_NAME}.partial."*   # parts of other releases
+# Parts of other releases that nobody went on with. A recent one may be wanted.
+/usr/bin/find "$INSTALL_DIR" -maxdepth 1 -name ".${BINARY_NAME}.partial.*" -mtime +7 -delete 2>/dev/null
 echo "$WANT" > "$GUARD" 2>/dev/null || true
 note "installed macdoc v$WANT to $INSTALL_DIR (sha256 + Developer ID verified)"
 exit 0

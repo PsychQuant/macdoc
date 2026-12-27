@@ -34,6 +34,7 @@ trap '[ -z "$SERVER" ] || kill "$SERVER" 2>/dev/null || true; rm -rf "$T"' EXIT
 cp "$SIGNED_FIXTURE" "$T/asset"   # ~/bin may change while this runs
 SHA=$(/usr/bin/shasum -a 256 "$T/asset" | /usr/bin/awk '{print $1}')
 SIZE=$(/usr/bin/stat -f %z "$T/asset")
+PART=$((SIZE / 3))   # how much of it a broken download has
 echo "$SHA  macdoc" > "$T/asset.sha256"
 
 # A copy of the plugin whose pin is the fixture.
@@ -114,7 +115,7 @@ PORT=$(cat "$T/port")
 BIN="$T/bin"
 fresh() { rm -rf "$BIN"; mkdir "$BIN"; rm -f "$T/requests" "$T/half" "$T/stop_at" "$T/pause" "$T/no_range" "$T/refuse"; : > "$T/requests"; }
 run_hook() {   # <stderr file>
-    MACDOC_INSTALL_DIR="$BIN" HTTPS_PROXY="http://127.0.0.1:$PORT" CURL_CA_BUNDLE="$T/cert.pem" NO_PROXY="" \
+    MACDOC_INSTALL_DIR="$BIN" https_proxy="http://127.0.0.1:$PORT" CURL_CA_BUNDLE="$T/cert.pem" NO_PROXY="" no_proxy="" \
         /bin/bash "$T/plugin/hooks/session-start.sh" 2>"$1"
 }
 requests() { /usr/bin/tr '\n' ' ' < "$T/requests"; }
@@ -132,21 +133,21 @@ installed || fail "the release was not installed: $(cat "$T"/e?)"
 [ -z "$(partials)" ] || fail "left over after an install: $(partials)"
 
 # The connection breaks: the hook ends softly, installs nothing and keeps what it has.
-fresh; echo 5000000 > "$T/stop_at"
+fresh; echo "$PART" > "$T/stop_at"
 run_hook "$T/e1" || fail "a broken download made the hook fail"
 [ ! -e "$BIN/macdoc" ] || fail "a broken download was installed"
 part=$(partials)
-[ -n "$part" ] && [ "$(/usr/bin/stat -f %z "$part")" = 5000000 ] || fail "the broken download was not kept: ${part:-nothing}"
+[ -n "$part" ] && [ "$(/usr/bin/stat -f %z "$part")" = "$PART" ] || fail "the broken download was not kept: ${part:-nothing}"
 # The next session asks for the rest only.
 rm "$T/stop_at"; : > "$T/requests"
 run_hook "$T/e1"
-[ "$(requests)" = "5000000 " ] || fail "the next session did not go on where the last one stopped: $(requests)"
+[ "$(requests)" = "$PART " ] || fail "the next session did not go on where the last one stopped: $(requests)"
 installed || fail "a resumed download was not installed: $(cat "$T/e1")"
 
 # A server that is out of order for a while costs none of what is there.
-fresh; /usr/bin/head -c 5000000 "$T/asset" > "$BIN/.macdoc.partial.$SHA"; echo yes > "$T/refuse"
+fresh; /usr/bin/head -c "$PART" "$T/asset" > "$BIN/.macdoc.partial.$SHA"; echo yes > "$T/refuse"
 run_hook "$T/e1"
-[ "$(/usr/bin/stat -f %z "$BIN/.macdoc.partial.$SHA")" = 5000000 ] || fail "an error of the server lost the part"
+[ "$(/usr/bin/stat -f %z "$BIN/.macdoc.partial.$SHA")" = "$PART" ] || fail "an error of the server lost the part"
 # One that cannot continue a download gets a new start the next time.
 rm "$T/refuse"; echo yes > "$T/no_range"
 run_hook "$T/e1"; run_hook "$T/e1"
@@ -154,7 +155,7 @@ installed || fail "no recovery where a download cannot be continued: $(cat "$T/e
 
 # A hook that is ended in the middle leaves its part, and nobody is locked out.
 fresh; echo 30 > "$T/pause"
-MACDOC_INSTALL_DIR="$BIN" HTTPS_PROXY="http://127.0.0.1:$PORT" CURL_CA_BUNDLE="$T/cert.pem" NO_PROXY="" \
+MACDOC_INSTALL_DIR="$BIN" https_proxy="http://127.0.0.1:$PORT" CURL_CA_BUNDLE="$T/cert.pem" NO_PROXY="" no_proxy="" \
     /bin/bash -c 'set -m; /bin/bash "$1" 2>/dev/null & echo $! > "$2"; wait 2>/dev/null' _ "$T/plugin/hooks/session-start.sh" "$T/group" & killer=$!
 wait_for "$T/half"; sleep 0.5
 kill -9 -- "-$(cat "$T/group")"; { wait "$killer" || true; } 2>/dev/null
@@ -171,6 +172,15 @@ for bytes in "$SIZE" 1000; do
     run_hook "$T/e1"
     installed || fail "no recovery from a bad partial download of $bytes bytes: $(cat "$T/e1")"
 done
+
+# A link in the place of the part is not followed, and the part of another
+# release stays until it is old.
+fresh; echo untouched > "$T/victim"; ln -s "$T/victim" "$BIN/.macdoc.partial.$SHA"
+echo new > "$BIN/.macdoc.partial.newer"; echo old > "$BIN/.macdoc.partial.older"; touch -t 202001010000 "$BIN/.macdoc.partial.older"
+run_hook "$T/e1"
+[ "$(cat "$T/victim")" = untouched ] || fail "the download was written through a link"
+installed && [ ! -L "$BIN/macdoc" ] || fail "not installed where the part was a link: $(cat "$T/e1")"
+[ "$(partials)" = "$BIN/.macdoc.partial.newer" ] || fail "parts of other releases after an install: $(partials)"
 
 # A newer release that arrives during the download stays (#385).
 fresh; echo 1 > "$T/pause"
