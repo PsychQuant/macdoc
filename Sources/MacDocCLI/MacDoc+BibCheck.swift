@@ -24,6 +24,27 @@ private func entriesToCheck(_ path: String, keys: [String]) throws -> [BibEntry]
     return keys.isEmpty ? entries : entries.filter { keys.contains($0.key) }
 }
 
+/// Runs `body` while no other macdoc writes to the file, so that two runs do not take back each other's changes.
+/// Programs that take no lock, such as editors, are not kept out. A volume without locks does not stop the work.
+private func whileLocked(_ path: String, _ body: () throws -> Void) throws {
+    let deadline = Date() + 10
+    while Date() < deadline {
+        let descriptor = open(path, O_RDONLY)
+        guard descriptor >= 0 else { throw ValidationError("檔案打不開，沒有寫入: \(path)") }
+        defer { close(descriptor) }
+        if flock(descriptor, LOCK_EX | LOCK_NB) != 0, [EWOULDBLOCK, EINTR].contains(errno) {
+            usleep(50_000)
+            continue
+        }
+        // The run before this one has put a new file in this place: then this is the lock of the old one.
+        var locked = stat(), current = stat()
+        guard fstat(descriptor, &locked) == 0, stat(path, &current) == 0,
+              locked.st_ino == current.st_ino, locked.st_dev == current.st_dev else { continue }
+        return try body()
+    }
+    throw ValidationError("另一個程式一直鎖著這個檔案，沒有寫入: \(path)")
+}
+
 extension MacDoc.Bib {
     struct Validate: ParsableCommand {
         static let configuration = CommandConfiguration(
@@ -63,9 +84,15 @@ extension MacDoc.Bib {
         var apply: Bool = false
 
         mutating func run() throws {
-            let entries = try entriesToCheck(input, keys: key)
-            let path = try validatedInputURL(input).path
-            var lines = try String(contentsOfFile: path, encoding: .utf8).components(separatedBy: "\n")
+            // The file itself and not a link to it, because a write puts a new file in the place of the path.
+            let path = try validatedInputURL(input).resolvingSymlinksInPath().path
+            if apply { try whileLocked(path) { try fix(path) } } else { try fix(path) }
+        }
+
+        private func fix(_ path: String) throws {
+            let entries = try entriesToCheck(path, keys: key)
+            let text = try String(contentsOfFile: path, encoding: .utf8)
+            var lines = text.components(separatedBy: "\n")
             var edits: [(entry: BibEntry, text: String)] = [], skipped = 0
             for entry in entries {
                 let result = APARuleEngine.fix(entry: entry)
@@ -84,12 +111,17 @@ extension MacDoc.Bib {
             }
             let changed = edits.count
             // From the end, so that the line numbers of the others stay right.
-            for (entry, text) in edits.reversed() {
+            for (entry, fixed) in edits.reversed() {
                 let first = entry.lineNumber - 1, old = entry.rawText.components(separatedBy: "\n")
                 guard lines[first...].starts(with: old) else { throw ValidationError("檔案在執行期間改變了，沒有寫入") }
-                lines.replaceSubrange(first..<(first + old.count), with: [text])
+                lines.replaceSubrange(first..<(first + old.count), with: [fixed])
             }
-            if apply && changed > 0 { try lines.joined(separator: "\n").write(toFile: path, atomically: true, encoding: .utf8) }
+            if apply && changed > 0 {
+                guard try String(contentsOfFile: path, encoding: .utf8) == text else { throw ValidationError("檔案在執行期間改變了，沒有寫入") }
+                // A file with a second name (a hard link) is written in place, or the names would lead to two files.
+                let names = try FileManager.default.attributesOfItem(atPath: path)[.referenceCount] as? Int ?? 1
+                try lines.joined(separator: "\n").write(toFile: path, atomically: names < 2, encoding: .utf8)
+            }
             let left = skipped > 0 ? "，\(skipped) 筆需要手動修改" : ""
             print("\(entries.count) 筆 entries：\(changed) 筆\(apply ? "已修正" : "可以修正")\(left)" + (apply || changed == 0 ? "" : "（尚未寫入，加上 --apply 才會寫回）"))
         }
