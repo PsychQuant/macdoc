@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `macdoc bib validate`、`fix`、`diff-zotero`（需要下一版 CLI，PsychQuant/macdoc#379）：檢查與修正 `.bib` 檔，取代 `che-biblatex-mcp` 的 server，用同一份函式庫。`validate` 有錯誤時結束碼 1，只有警告時 0；檔案沒有任何條目、或指定的 key 不存在時算失敗。`fix` 預設只顯示，`--apply` 才寫回；條目裡有註解、縮寫（`month = jan`）或以 `#` 相接的值時不改那一筆並說明，因為重寫會遺失（原本的 server 會直接改掉）。查詢、新增、修改、刪除與純文字匯入沒有子命令：直接編輯檔案，再用 `validate` 檢查。
+- `macdoc bib validate`、`fix`、`diff-zotero`（需要下一版 CLI，PsychQuant/macdoc#379）：檢查與修正 `.bib` 檔，取代 `che-biblatex-mcp` 的 server，用同一份函式庫。`validate` 有錯誤時結束碼 1，只有警告時 0；檔案沒有任何條目、或指定的 key 不存在時算失敗。`fix` 預設只顯示，`--apply` 才寫回；引號或大括號不成對而讀不出某一筆時，`validate` 與 `fix` 都失敗並指出行號，不寫入。條目裡有註解、縮寫（`month = jan`）、重複的欄位或以 `#` 相接的值時不改那一筆並說明，因為重寫會遺失（原本的 server 會直接改掉）。查詢、新增、修改、刪除與純文字匯入沒有子命令：直接編輯檔案，再用 `validate` 檢查。
 - `macdoc word form apply --table-defaults <paraId>=col:<欄>/row:<列>`（需要下一版 CLI，PsychQuant/macdoc#250）：以表格裡任一段落點名表格，用格線欄列號點名填寫欄，整格落在範圍內的儲存格一次照 `--field` 處理（字級、靠左、垂直置中、清空段落），和 `--field` 共用字級與衝突檢查；標籤欄與只有一部分在範圍內的儲存格不動，後者列在 stderr；同一張表點名多次取聯集。格線無法判讀、欄列號超出表格、沒有選到任何填寫欄、有內容的填寫格段落沒有 `w14:paraId` 時拒絕；全空且沒有 paraId 的格與沒有段落的格不動並列在 stderr，選取的填寫格全是這種格時拒絕。`--field-size` 現在也可以只搭配 `--table-defaults`。
 - `macdoc word form classify --grid`（需要下一版 CLI，PsychQuant/macdoc#250）：在類型與文字之間多印一欄儲存格的格線位置（`t1:r2c3`，合併儲存格寫範圍，不在儲存格裡印 `-`，格線讀不懂的表格印 `t<n>:?` 並在 stderr 註明）；不加 `--grid` 時輸出不變。
 - `macdoc docx apply` 的 `insert_paragraph` 可加 `"inherit_anchor_format": true`（需要下一版 CLI）：新段落沿用錨點的段落與文字格式，規則與 `word form apply --insert-after` 相同；插在錨點之後時，錨點的分節符移到新段落。沒寫這個欄位時輸出不變。CLI 依賴的 ooxml-swift 下限升到 3.20.0（PsychQuant/macdoc#251）。

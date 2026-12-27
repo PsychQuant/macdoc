@@ -119,7 +119,7 @@ macdoc bib diff-zotero refs.bib [--database <zotero.sqlite>]   # 與本機 Zoter
 - **新增、修改、刪除、查詢沒有子命令**：`.bib` 是純文字，直接讀寫檔案，改完跑 `validate --key`。
 - **把 APA 純文字文獻變成條目**也是自己寫，寫完同樣跑 `validate --key`。
 - `fix` 會把作者的名字縮成字首（`Jane Doe` → `Doe, J.`）。要保留全名的檔案，先看過不帶 `--apply` 的結果。
-- 條目裡有註解、縮寫（`month = jan`）或以 `#` 相接的值時，`fix` 不改那一筆並會說明，請手動修改。
+- 條目裡有註解、縮寫（`month = jan`）、重複的欄位或以 `#` 相接的值時，`fix` 不改那一筆並會說明，請手動修改。
 - 這些子命令取代 `che-biblatex-mcp`（PsychQuant/macdoc#379）。
 
 ---

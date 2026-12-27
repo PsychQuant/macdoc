@@ -9,7 +9,15 @@ import Foundation
 /// The entries of a file, or those with the given keys. A key that is not there, or a file without entries, is an error:
 /// otherwise "nothing found" would read as "nothing wrong".
 private func entriesToCheck(_ path: String, keys: [String]) throws -> [BibEntry] {
-    let entries = try BibParser.parse(filePath: validatedInputURL(path).path).entries
+    let file = try BibParser.parse(filePath: validatedInputURL(path).path), entries = file.entries
+    // The parser leaves out an entry that it cannot read, and takes those after a quote or brace without its pair for a
+    // part of the entry before. Then the rest cannot be trusted either.
+    let start = #"^\s*@(?!(?i:comment|string|preamble)\b)\w+\s*[{(]"#, read = Set(entries.map(\.lineNumber))
+    let unread = file.rawContent.components(separatedBy: "\n").enumerated()
+        .filter { !read.contains($0.offset + 1) && $0.element.range(of: start, options: .regularExpression) != nil }
+    if let first = unread.first {
+        throw ValidationError("第 \(first.offset + 1) 行的 entry 讀不出來（共 \(unread.count) 筆），請檢查它和前一筆的引號與大括號是否成對")
+    }
     guard !entries.isEmpty else { throw ValidationError("檔案裡沒有任何 entry: \(path)") }
     let missing = keys.filter { key in !entries.contains { $0.key == key } }
     guard missing.isEmpty else { throw ValidationError("找不到指定的 entry keys: \(missing.joined(separator: ", "))") }
@@ -57,8 +65,8 @@ extension MacDoc.Bib {
         mutating func run() throws {
             let entries = try entriesToCheck(input, keys: key)
             let path = try validatedInputURL(input).path
-            var content = try String(contentsOfFile: path, encoding: .utf8)
-            var changed = 0, skipped = 0
+            var lines = try String(contentsOfFile: path, encoding: .utf8).components(separatedBy: "\n")
+            var edits: [(entry: BibEntry, text: String)] = [], skipped = 0
             for entry in entries {
                 let result = APARuleEngine.fix(entry: entry)
                 guard result.hasChanges else { continue }
@@ -67,23 +75,32 @@ extension MacDoc.Bib {
                 guard result.actions.contains(where: { $0.kind != .warning }) else { continue }
                 if Self.wouldLoseText(entry) {
                     skipped += 1
-                    print("  未修正：這筆有註解、縮寫或以 # 相接的值，重寫會遺失，請手動修改")
+                    print("  未修正：這筆有註解、縮寫、重複的欄位或以 # 相接的值，重寫會遺失，請手動修改")
                     continue
                 }
-                changed += 1
                 let fixed = BibWriter.serialize(result.fixedEntry)
                 print(fixed)
-                content = content.replacingOccurrences(of: entry.rawText, with: fixed)
+                edits.append((entry, fixed))
             }
-            if apply && changed > 0 { try content.write(toFile: path, atomically: true, encoding: .utf8) }
+            let changed = edits.count
+            // From the end, so that the line numbers of the others stay right.
+            for (entry, text) in edits.reversed() {
+                let first = entry.lineNumber - 1, old = entry.rawText.components(separatedBy: "\n")
+                guard lines[first...].starts(with: old) else { throw ValidationError("檔案在執行期間改變了，沒有寫入") }
+                lines.replaceSubrange(first..<(first + old.count), with: [text])
+            }
+            if apply && changed > 0 { try lines.joined(separator: "\n").write(toFile: path, atomically: true, encoding: .utf8) }
             let left = skipped > 0 ? "，\(skipped) 筆需要手動修改" : ""
             print("\(entries.count) 筆 entries：\(changed) 筆\(apply ? "已修正" : "可以修正")\(left)" + (apply || changed == 0 ? "" : "（尚未寫入，加上 --apply 才會寫回）"))
         }
 
-        /// The writer puts every value in braces and knows no comments. So `month = jan` would become the text "jan".
+        /// The writer puts every value in braces, so `month = jan` would become the text "jan". It knows no comments, joined
+        /// values or repeated fields: written as it was read, the entry must still have all its characters.
         static func wouldLoseText(_ entry: BibEntry) -> Bool {
-            [#"(?m)^\s*%"#, #"(?m)(^|,)\s*[\w-]+\s*=\s*[A-Za-z]"#, #"["}\w]\s*#\s*["{\w]"#]
-                .contains { entry.rawText.range(of: $0, options: .regularExpression) != nil }
+            func characters(_ text: String) -> String { text.lowercased().filter { !$0.isWhitespace && !"{}\",".contains($0) } }
+            return characters(entry.rawText) != characters(BibWriter.serialize(entry))
+                || entry.fields.keys.contains { $0.range(of: #"^[\w:+-]+$"#, options: .regularExpression) == nil }
+                || entry.rawText.range(of: #"(?m)(^|,)\s*[\w-]+\s*=\s*[A-Za-z]"#, options: .regularExpression) != nil
         }
     }
 

@@ -78,7 +78,8 @@ final class BibCheckCommandTests: XCTestCase {
     }
 
     func testFixLeavesWhatItWouldDamage() throws {
-        for line in ["month = jan", "% a note", "note = \"a\" # \"b\"", "publisher = acm # { Press}"] {
+        for line in ["month = jan", "% a note", "note = \"a\" # \"b\"", "publisher = acm # { Press}",
+                     "volume = {1}, % a note", "note = {a},\n  note = {b}"] {
             let text = old.replacingOccurrences(of: "  title = {T},", with: "  title = {T},\n  \(line),")
             let path = try file(text)
             let result = try bib("fix", path, "--apply")
@@ -86,6 +87,28 @@ final class BibCheckCommandTests: XCTestCase {
             XCTAssertTrue(result.stdout.contains("1 筆需要手動修改"), line)
             XCTAssertEqual(try String(contentsOfFile: path, encoding: .utf8), text, line)
         }
+    }
+
+    /// The parser takes the entries after a single quote mark for a part of the entry before them.
+    func testEntriesThatCannotBeReadAreNotLost() throws {
+        for title in ["A 5\" disk", "An { open brace"] {
+            let text = old.replacingOccurrences(of: "{T}", with: "{\(title)}") + "\n\n" + good + "\n"
+            let path = try file(text)
+            for arguments in [["validate", path], ["fix", path, "--apply"], ["fix", path, "--apply", "--key", "old"]] {
+                let result = try CLITestHelper.run(["bib"] + arguments)
+                XCTAssertNotEqual(result.exitCode, 0, result.stdout)
+                XCTAssertTrue(result.stderr.contains("第 8 行"), result.stderr)
+            }
+            XCTAssertEqual(try String(contentsOfFile: path, encoding: .utf8), text)
+        }
+    }
+
+    func testFixChangesOnlyTheEntryItself() throws {
+        let line = "@article{old, author = {Jane Doe}, title = {T}, journal = {J}, year = {2020}}"
+        let path = try file("% \(line)\n\(line)\n")
+        XCTAssertEqual(try bib("fix", path, "--apply").exitCode, 0)
+        let written = try String(contentsOfFile: path, encoding: .utf8)
+        XCTAssertTrue(written.hasPrefix("% \(line)\n@ARTICLE{old,\n"), written)
     }
 
     func testDiffZotero() throws {
