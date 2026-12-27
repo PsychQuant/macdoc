@@ -165,6 +165,9 @@ swift run macdoc pdf consolidate --project /path/to/project [--dry-run] [--agent
 
 # 執行 CLI — Bib（APA 7 格式轉換）
 swift run macdoc bib list paper.bib [--show-type]
+swift run macdoc bib validate paper.bib [--key cheng2025]   # APA 7 欄位檢查；有錯誤時結束碼 1（#379）
+swift run macdoc bib fix paper.bib [--key …] [--apply]      # 預設只顯示，--apply 才寫回
+swift run macdoc bib diff-zotero paper.bib [--database …]   # 比對本機 Zotero，只讀取
 swift run macdoc bib to-html paper.bib -o refs.html [--full] [--css minimal|web]
 swift run macdoc bib to-md paper.bib -o refs.md [--heading]
 swift run macdoc bib to-html paper.bib --key cheng2025 --key yang2024
@@ -280,7 +283,7 @@ swift package clean && swift build
 - **用途**：CLI 工具，整合各套件功能
 - **Convert**：統一轉換入口（`macdoc convert --to <format> <file>`），textutil-compatible 語法，18 種轉換
 - **PDF**：簡化 pipeline（init → render → ocr → chapters → assemble）+ Phase 2（normalize → fix-envs → compile-check → consolidate）。舊的 block-level transcribe 已 deprecated，改用整頁 GLM-OCR。另有表單疊印與逐像素比對（form-skeleton → form-fill，visual-diff；#240），compare 會列頁面幾何。
-- **Bib**：BibLaTeX → APA 7 HTML/Markdown（to-html, to-md, list，支援 --key 過濾）
+- **Bib**：BibLaTeX → APA 7 HTML/Markdown（to-html, to-md, list，支援 --key 過濾）；檢查與修正（validate, fix, diff-zotero，#379，取代 che-biblatex-mcp）
 - **Config**：AI 後端設定管理
 - **依賴**：word-to-md-swift + marker-word-converter-swift + word-to-html-swift + html-to-word-swift + md-to-word-swift + md-to-pdf-swift + pdf-to-md-swift + pdf-to-docx-swift + marker-swift + pdf-to-latex-swift + html-to-md-swift + md-to-html-swift + srt-to-html-swift + bib-apa-to-html-swift + bib-apa-to-json-swift + bib-apa-to-md-swift + pdf-visual-diff-swift + pdf-form-fill-swift + ArgumentParser
 
