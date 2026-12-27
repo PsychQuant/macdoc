@@ -3,9 +3,10 @@ name: macdoc
 description: |
   macOS 原生文件處理 CLI 工具的使用指南。
   當需要做格式轉換（SRT→HTML、MD→HTML、DOCX→MD）、
-  或 SRT 逐字稿處理時使用。文字辨識（OCR）已移交 bestOCR（macdoc#145），
+  SRT 逐字稿處理，或檢查、修正 .bib 參考文獻檔時使用。改完 .bib 檔之後，用它驗證 APA 7 欄位。
+  文字辨識（OCR）已移交 bestOCR（macdoc#145），
   提到 OCR 時請改用 bestocr 相關 skill。
-  觸發詞：「macdoc」「轉換格式」「逐字稿轉HTML」
+  觸發詞：「macdoc」「轉換格式」「逐字稿轉HTML」「驗證 bib」「檢查參考文獻」「修正 bib」「跟 Zotero 比對」
 ---
 
 # macdoc — macOS 原生文件處理 CLI
@@ -21,7 +22,7 @@ description: |
 | `ocr` | （已移除 #145）| 文字辨識改用 bestocr |
 | `config` | 設定管理 | AI CLI 工具、OCR host/model 預設值、文件格式 profile |
 | `pdf` | PDF→LaTeX；空白表單疊印與逐像素比對（`pdf form-skeleton`／`form-fill`／`visual-diff`，CLI 0.17.0+） | 學術 PDF 處理（較少用）；在只有 PDF 的空白表單上打字並證明原表沒被動到 |
-| `bib` | BibLaTeX→APA | 參考文獻格式轉換 |
+| `bib` | BibLaTeX→APA；檢查與修正 `.bib`（CLI 0.18.0+） | 參考文獻格式轉換；改完 `.bib` 之後驗證 |
 | `word` | docx ⇄ `.mdocx.swift` 腳本；表單整理（`word form`，CLI 0.17.0+） | 把文件變成可重播的重建腳本、再放回 docx；填好的官方表單統一字級、置中與方框 |
 
 ---
@@ -103,6 +104,23 @@ macdoc convert --to html --full --output lecture.html notes.md
 ```bash
 macdoc convert --to md --output output.md input.docx
 ```
+
+---
+
+## bib — 檢查與修正 .bib（CLI 0.18.0+）
+
+```bash
+macdoc bib validate refs.bib [--key <key>]      # 缺少的欄位、作者格式；有錯誤時結束碼 1，只有警告時 0
+macdoc bib fix refs.bib [--key <key>]           # 顯示會怎麼改，不寫入
+macdoc bib fix refs.bib --key <key> --apply     # 寫回檔案
+macdoc bib diff-zotero refs.bib [--database <zotero.sqlite>]   # 與本機 Zotero 比對，只讀取
+```
+
+- **新增、修改、刪除、查詢沒有子命令**：`.bib` 是純文字，直接讀寫檔案，改完跑 `validate --key`。
+- **把 APA 純文字文獻變成條目**也是自己寫，寫完同樣跑 `validate --key`。
+- `fix` 會把作者的名字縮成字首（`Jane Doe` → `Doe, J.`）。要保留全名的檔案，先看過不帶 `--apply` 的結果。
+- 條目裡有註解、縮寫（`month = jan`）、重複的欄位或以 `#` 相接的值時，`fix` 不改那一筆並會說明，請手動修改。
+- 這些子命令取代 `che-biblatex-mcp`（PsychQuant/macdoc#379）。
 
 ---
 
