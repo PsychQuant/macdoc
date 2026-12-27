@@ -111,6 +111,51 @@ final class BibCheckCommandTests: XCTestCase {
         XCTAssertTrue(written.hasPrefix("% \(line)\n@ARTICLE{old,\n"), written)
     }
 
+    /// A write that puts a new file in the place of the path would leave the real file as it was (#391).
+    func testFixWritesToTheFileThatALinkPointsTo() throws {
+        let files = FileManager.default, real = try file(old), link = folder.path + "/link.bib"
+        try files.createSymbolicLink(atPath: folder.path + "/between.bib", withDestinationPath: "refs.bib")
+        try files.createSymbolicLink(atPath: link, withDestinationPath: "between.bib")
+        let result = try bib("fix", link, "--apply")
+        XCTAssertEqual(result.exitCode, 0, result.stderr)
+        XCTAssertTrue(try String(contentsOfFile: real, encoding: .utf8).hasPrefix("@ARTICLE{old,"))
+        XCTAssertEqual(try files.destinationOfSymbolicLink(atPath: link), "between.bib")
+        XCTAssertEqual(try files.destinationOfSymbolicLink(atPath: folder.path + "/between.bib"), "refs.bib")
+    }
+
+    func testFixKeepsBothNamesOfOneFile() throws {
+        let path = try file(old), second = folder.path + "/second.bib"
+        try FileManager.default.linkItem(atPath: path, toPath: second)
+        XCTAssertEqual(try bib("fix", second, "--apply").exitCode, 0)
+        let written = try String(contentsOfFile: path, encoding: .utf8)
+        XCTAssertTrue(written.hasPrefix("@ARTICLE{old,"), written)
+        XCTAssertEqual(try String(contentsOfFile: second, encoding: .utf8), written)
+    }
+
+    /// Each run corrects an entry of its own. Without the lock, the later write takes back the correction of the other.
+    func testFixesAtTheSameTimeAreAllKept() throws {
+        let keys = (0..<8).map { "old\($0)" }
+        let path = try file(keys.map { old.replacingOccurrences(of: "{old,", with: "{\($0),") }.joined(separator: "\n\n") + "\n")
+        let codes = LockedCodes()
+        DispatchQueue.concurrentPerform(iterations: keys.count) { index in
+            codes.add((try? CLITestHelper.run(["bib", "fix", path, "--apply", "--key", keys[index]]))?.exitCode ?? -1)
+        }
+        XCTAssertEqual(codes.all, Array(repeating: 0, count: keys.count))
+        let written = try String(contentsOfFile: path, encoding: .utf8)
+        for key in keys { XCTAssertTrue(written.contains("@ARTICLE{\(key),"), key) }
+    }
+
+    func testFixWritesNothingWhileAnotherProgramHasTheLock() throws {
+        let path = try file(old), descriptor = open(path, O_RDONLY)
+        defer { close(descriptor) }
+        XCTAssertEqual(flock(descriptor, LOCK_EX), 0)
+        XCTAssertEqual(try bib("fix", path).exitCode, 0) // Only shows, so it does not wait.
+        let result = try bib("fix", path, "--apply")
+        XCTAssertNotEqual(result.exitCode, 0)
+        XCTAssertTrue(result.stderr.contains("沒有寫入"), result.stderr)
+        XCTAssertEqual(try String(contentsOfFile: path, encoding: .utf8), old)
+    }
+
     func testDiffZotero() throws {
         let database = folder.appendingPathComponent("zotero.sqlite").path
         let sql = """
@@ -139,4 +184,11 @@ final class BibCheckCommandTests: XCTestCase {
         }
         XCTAssertNotEqual(try bib("diff-zotero", file(good), "--database", folder.path + "/none").exitCode, 0)
     }
+}
+
+private final class LockedCodes: @unchecked Sendable {
+    private let lock = NSLock()
+    private var codes: [Int32] = []
+    var all: [Int32] { lock.withLock { codes } }
+    func add(_ code: Int32) { lock.withLock { codes.append(code) } }
 }
