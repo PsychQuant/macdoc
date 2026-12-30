@@ -89,10 +89,40 @@ final class BibCheckCommandTests: XCTestCase {
         }
     }
 
-    /// The parser takes the entries after a single quote mark for a part of the entry before them.
+    func testLiteralInchMarkKeepsNextEntryDuringListingValidationAndFix() throws {
+        let text = old.replacingOccurrences(of: "{T}", with: #"{A 5" disk}"#) + "\n\n" + good + "\n"
+        let path = try file(text)
+        let listed = try bib("list", path)
+        XCTAssertEqual(listed.exitCode, 0, listed.stderr)
+        XCTAssertEqual(listed.stdout, "old\ngood\n")
+        XCTAssertEqual(try bib("validate", path, "--key", "good").exitCode, 0)
+        let fixed = try bib("fix", path, "--apply", "--key", "old")
+        XCTAssertEqual(fixed.exitCode, 0, fixed.stderr)
+        let written = try String(contentsOfFile: path, encoding: .utf8)
+        XCTAssertTrue(written.contains(#"TITLE = {A 5" disk}"#), written)
+        XCTAssertTrue(written.hasSuffix("\n\n" + good + "\n"), written)
+    }
+
+    func testTruncatedFinalRecordStopsAllReadersBeforeOutput() throws {
+        let path = try file(good + "\n@article{bad, title = {No closing brace")
+        let output = folder.appendingPathComponent("refs.md")
+        try "untouched".write(to: output, atomically: true, encoding: .utf8)
+        for arguments in [
+            ["bib", "list", path], ["bib", "to-html", path], ["bib", "to-json", path, "--key", "good"],
+            ["bib", "to-md", path, "--output", output.path], ["convert", "--to", "md", path, "--stdout"],
+            ["bib", "validate", path], ["bib", "fix", path, "--apply"], ["bib", "diff-zotero", path]
+        ] {
+            let result = try CLITestHelper.run(arguments)
+            XCTAssertNotEqual(result.exitCode, 0, result.stdout)
+            XCTAssertTrue(result.stderr.contains("第 10 行"), result.stderr)
+            XCTAssertTrue(result.stdout.isEmpty, result.stdout)
+        }
+        XCTAssertEqual(try String(contentsOf: output, encoding: .utf8), "untouched")
+    }
+
     func testEntriesThatCannotBeReadAreNotLost() throws {
-        for title in ["A 5\" disk", "An { open brace"] {
-            let text = old.replacingOccurrences(of: "{T}", with: "{\(title)}") + "\n\n" + good + "\n"
+        for value in ["{An { open brace}", "\"An open quote"] {
+            let text = old.replacingOccurrences(of: "{T}", with: value) + "\n\n" + good + "\n"
             let path = try file(text)
             for arguments in [["validate", path], ["fix", path, "--apply"], ["fix", path, "--apply", "--key", "old"]] {
                 let result = try CLITestHelper.run(["bib"] + arguments)

@@ -9,15 +9,7 @@ import Foundation
 /// The entries of a file, or those with the given keys. A key that is not there, or a file without entries, is an error:
 /// otherwise "nothing found" would read as "nothing wrong".
 private func entriesToCheck(_ path: String, keys: [String]) throws -> [BibEntry] {
-    let file = try BibParser.parse(filePath: validatedInputURL(path).path), entries = file.entries
-    // The parser leaves out an entry that it cannot read, and takes those after a quote or brace without its pair for a
-    // part of the entry before. Then the rest cannot be trusted either.
-    let start = #"^\s*@(?!(?i:comment|string|preamble)\b)\w+\s*[{(]"#, read = Set(entries.map(\.lineNumber))
-    let unread = file.rawContent.components(separatedBy: "\n").enumerated()
-        .filter { !read.contains($0.offset + 1) && $0.element.range(of: start, options: .regularExpression) != nil }
-    if let first = unread.first {
-        throw ValidationError("第 \(first.offset + 1) 行的 entry 讀不出來（共 \(unread.count) 筆），請檢查它和前一筆的引號與大括號是否成對")
-    }
+    let entries = try checkedBibFile(at: validatedInputURL(path).path).entries
     guard !entries.isEmpty else { throw ValidationError("檔案裡沒有任何 entry: \(path)") }
     let missing = keys.filter { key in !entries.contains { $0.key == key } }
     guard missing.isEmpty else { throw ValidationError("找不到指定的 entry keys: \(missing.joined(separator: ", "))") }
@@ -149,7 +141,7 @@ extension MacDoc.Bib {
         var database: String?
 
         mutating func run() throws {
-            let bibFile = try BibParser.parse(filePath: validatedInputURL(input).path)
+            let bibFile = try checkedBibFile(at: validatedInputURL(input).path)
             guard let path = try database.map({ try validatedInputURL($0).path }) ?? ZoteroLiteReader.findDatabase() else {
                 throw ValidationError("找不到 Zotero 資料庫，請用 --database 指定 zotero.sqlite 的路徑")
             }

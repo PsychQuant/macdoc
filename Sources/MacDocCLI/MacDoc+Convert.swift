@@ -720,7 +720,7 @@ extension MacDoc {
         }
 
         private func loadBibEntries(from inputURL: URL) throws -> [BibEntry] {
-            let bibFile = try BibParser.parse(filePath: inputURL.path)
+            let bibFile = try checkedBibFile(at: inputURL.path)
             return bibFile.entries
         }
     }

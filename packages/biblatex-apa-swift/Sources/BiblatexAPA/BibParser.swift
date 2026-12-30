@@ -81,6 +81,7 @@ public struct BibParser {
     public static func parse(content: String, filePath: String? = nil) -> BibFile {
         var entries: [BibEntry] = []
         var comments: [String] = []
+        var unreadEntryLines: [Int] = []
         let lines = content.components(separatedBy: "\n")
         var i = 0
 
@@ -99,18 +100,22 @@ public struct BibParser {
             // Detect entry start: @TYPE{key,
             if trimmed.hasPrefix("@") {
                 let startLine = i
-                // Collect all lines until we find the matching closing brace
-                var entryText = lines[i]
-                var braceDepth = countBraces(in: lines[i])
-
-                while braceDepth > 0 && i + 1 < lines.count {
+                // Preserve the delimiter state across lines. A quote in a braced
+                // title (e.g. {A 5" disk}) is just text, even on a line by itself.
+                var delimiters = Delimiters()
+                delimiters.scanLine(lines[i])
+                while delimiters.depth > 0 && i + 1 < lines.count {
                     i += 1
-                    entryText += "\n" + lines[i]
-                    braceDepth += countBraces(in: lines[i])
+                    delimiters.scanLine(lines[i])
                 }
 
-                if let entry = parseEntry(entryText, lineNumber: startLine + 1) {
+                let entryText = lines[startLine...i].joined(separator: "\n")
+                if delimiters.depth == 0, !delimiters.inQuote,
+                   let entry = parseEntry(entryText, lineNumber: startLine + 1) {
                     entries.append(entry)
+                } else if trimmed.range(of: #"^@(?i:comment|string|preamble)\b"#, options: .regularExpression) == nil
+                            || delimiters.depth != 0 || delimiters.inQuote {
+                    unreadEntryLines.append(startLine + 1)
                 }
             }
 
@@ -121,7 +126,8 @@ public struct BibParser {
             entries: entries,
             filePath: filePath,
             rawContent: content,
-            comments: comments
+            comments: comments,
+            unreadEntryLines: unreadEntryLines
         )
     }
 
@@ -152,7 +158,7 @@ public struct BibParser {
 
         // Parse fields from the remainder
         let fieldsText = String(afterBrace[afterBrace.index(after: commaIndex)...])
-        let fields = parseFields(fieldsText)
+        guard !entryType.isEmpty, !key.isEmpty, let fields = parseFields(fieldsText) else { return nil }
 
         return BibEntry(
             entryType: entryType,
@@ -163,7 +169,7 @@ public struct BibParser {
         )
     }
 
-    private static func parseFields(_ text: String) -> OrderedDict {
+    private static func parseFields(_ text: String) -> OrderedDict? {
         var fields = OrderedDict()
         var remaining = text.trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -193,17 +199,21 @@ public struct BibParser {
             }
 
             // Match: FIELD = {value} or FIELD = "value" or FIELD = number
-            guard let eqIndex = remaining.firstIndex(of: "=") else { break }
+            guard let eqIndex = remaining.firstIndex(of: "=") else {
+                // Concatenated values remain outside the supported subset.
+                if remaining.hasPrefix("#") || remaining.hasPrefix("}") { break }
+                return nil
+            }
             let fieldName = String(remaining[remaining.startIndex..<eqIndex])
                 .trimmingCharacters(in: .whitespacesAndNewlines)
 
-            if fieldName.isEmpty { break }
+            if fieldName.isEmpty { return nil }
 
             remaining = String(remaining[remaining.index(after: eqIndex)...])
                 .trimmingCharacters(in: .whitespacesAndNewlines)
 
             // Extract value
-            let (value, rest) = extractValue(from: remaining)
+            guard let (value, rest) = extractValue(from: remaining) else { return nil }
             fields[fieldName] = value
             remaining = rest
         }
@@ -211,47 +221,55 @@ public struct BibParser {
         return fields
     }
 
-    /// Extract a brace-delimited or quoted value, respecting nesting.
-    private static func extractValue(from text: String) -> (value: String, remaining: String) {
-        var s = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// The entry scanner and the field reader must agree about where a
+    /// quoted value ends. Braces inside quotes protect literal quote marks.
+    private struct Delimiters {
+        var depth = 0
+        var inQuote = false
+        var expectingValue = false
+        var escaped = false
 
-        if s.hasPrefix("{") {
-            // Brace-delimited value
-            var depth = 0
-            var endIdx = s.startIndex
+        mutating func scanLine(_ line: String) {
+            for ch in line {
+                if ch == "%", depth == 1, !inQuote { break }
+                consume(ch)
+                if ch == "}", depth <= 0 { break } // Ignore a trailing comment.
+            }
+            escaped = false
+        }
+
+        mutating func consume(_ ch: Character) {
+            if ch == "{" {
+                depth += 1
+            } else if ch == "}" {
+                if !inQuote || depth > 1 { depth -= 1 }
+            } else if ch == "\"", depth == 1, !escaped, inQuote || expectingValue {
+                inQuote.toggle()
+            }
+            if !ch.isWhitespace {
+                expectingValue = depth == 1 && !inQuote && (ch == "=" || ch == "#")
+            }
+            escaped = ch == "\\" && !escaped
+        }
+    }
+
+    /// Return nil on truncation instead of constructing a reversed String range.
+    private static func extractValue(from text: String) -> (value: String, remaining: String)? {
+        let s = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty, !s.hasPrefix(",") else { return nil }
+
+        if s.hasPrefix("{") || s.hasPrefix("\"") {
+            var delimiters = Delimiters(depth: 1, expectingValue: true)
             for idx in s.indices {
-                if s[idx] == "{" { depth += 1 }
-                else if s[idx] == "}" {
-                    depth -= 1
-                    if depth == 0 {
-                        endIdx = idx
-                        break
-                    }
+                delimiters.consume(s[idx])
+                if delimiters.depth == 1, !delimiters.inQuote {
+                    let inner = String(s[s.index(after: s.startIndex)..<idx])
+                    let rest = String(s[s.index(after: idx)...])
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    return (inner, rest)
                 }
             }
-            let inner = String(s[s.index(after: s.startIndex)..<endIdx])
-            let rest = String(s[s.index(after: endIdx)...])
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            return (inner, rest)
-        } else if s.hasPrefix("\"") {
-            // Quoted value — find closing " that isn't a LaTeX escape \"
-            s = String(s.dropFirst())
-            var closeIdx: String.Index? = nil
-            var prev: Character = "\0"
-            for idx in s.indices {
-                if s[idx] == "\"" && prev != "\\" {
-                    closeIdx = idx
-                    break
-                }
-                prev = s[idx]
-            }
-            if let closeQuote = closeIdx {
-                let inner = String(s[s.startIndex..<closeQuote])
-                let rest = String(s[s.index(after: closeQuote)...])
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                return (inner, rest)
-            }
-            return (s, "")
+            return nil
         } else {
             // Numeric or simple value (until comma or closing brace)
             var endIdx = s.endIndex
@@ -267,22 +285,6 @@ public struct BibParser {
             return (value, rest)
         }
     }
-
-    private static func countBraces(in line: String) -> Int {
-        var count = 0
-        var inQuote = false
-        var prevChar: Character = "\0"
-        for ch in line {
-            // Skip \" — it's a LaTeX diacritical (umlaut), not a BibTeX quote delimiter
-            if ch == "\"" && prevChar != "\\" { inQuote.toggle() }
-            if !inQuote {
-                if ch == "{" { count += 1 }
-                else if ch == "}" { count -= 1 }
-            }
-            prevChar = ch
-        }
-        return count
-    }
 }
 
 // MARK: - BibFile
@@ -292,6 +294,8 @@ public struct BibFile {
     public let filePath: String?
     public let rawContent: String
     public let comments: [String]
+    /// One-based start lines of malformed records, including an unterminated final record.
+    public let unreadEntryLines: [Int]
 
     public func entry(forKey key: String) -> BibEntry? {
         entries.first { $0.key == key }
