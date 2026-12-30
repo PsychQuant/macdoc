@@ -137,14 +137,20 @@ public func formatInitials(_ firstName: String) -> String {
 
 // MARK: - Citation Authors
 
-/// APA 7 in-text citation: 1 → Last; 2 → Last & Last; 3+ → Last et al.
+/// Author portion of a parenthetical citation.
 public func formatCitationAuthors(_ entry: BibEntry) -> String {
+    formatCitationAuthors(entry, twoAuthorJoiner: "&")
+}
+
+// Join the parsed names directly. An ampersand inside a corporate name
+// belongs to the name even in a narrative citation.
+func formatCitationAuthors(_ entry: BibEntry, twoAuthorJoiner: String) -> String {
     let names = parseAuthors(entry)
     if names.isEmpty { return "Unknown" }
 
     switch names.count {
     case 1: return names[0].lastName
-    case 2: return "\(names[0].lastName) & \(names[1].lastName)"
+    case 2: return "\(names[0].lastName) \(twoAuthorJoiner) \(names[1].lastName)"
     default: return "\(names[0].lastName) et al."
     }
 }

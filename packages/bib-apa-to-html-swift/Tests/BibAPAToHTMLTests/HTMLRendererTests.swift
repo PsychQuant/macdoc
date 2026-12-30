@@ -5,6 +5,29 @@ import BiblatexAPA
 
 final class HTMLRendererTests: XCTestCase {
 
+    func testQuotedLinksKeepTheVisibleTextAndEscapeTheAttribute() {
+        for field in ["URL", "DOI"] {
+            let entry = makeEntry(type: "ARTICLE", fields: [
+                "TITLE": "A test", field: "https://example.test/?q=\"title\"&n=1",
+            ])
+            let result = BibToAPAHTMLFormatter.formatReference(entry)
+            XCTAssertTrue(result.hasSuffix("<a href=\"https://example.test/?q=&quot;title&quot;&amp;n=1\">https://example.test/?q=\"title\"&amp;n=1</a>"), result)
+        }
+    }
+
+    func testSoftwareDetailsAndElectronicLocatorAreEscapedOnce() {
+        let software = makeEntry(type: "SOFTWARE", fields: [
+            "TITLE": "Toolkit", "VERSION": "1<2", "TITLEADDON": "Code & data",
+        ])
+        XCTAssertEqual(BibToAPAHTMLFormatter.formatReference(software),
+            "(n.d.). <em>Toolkit</em> (Version 1&lt;2) [Code &amp; data].")
+        let article = makeEntry(type: "ARTICLE", fields: [
+            "TITLE": "Title", "JOURNALTITLE": "Journal", "EID": "e1&2",
+        ])
+        XCTAssertEqual(BibToAPAHTMLFormatter.formatReference(article),
+            "(n.d.). Title. <em>Journal</em>, Article e1&amp;2.")
+    }
+
     // MARK: - Article
 
     func testArticleHTML() {
