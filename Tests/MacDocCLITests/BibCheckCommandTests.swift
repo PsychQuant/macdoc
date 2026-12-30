@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+@testable import MacDocCLI
 
 /// `macdoc bib validate`, `fix` and `diff-zotero` (#379).
 final class BibCheckCommandTests: XCTestCase {
@@ -138,6 +139,43 @@ final class BibCheckCommandTests: XCTestCase {
             }
             XCTAssertEqual(try String(contentsOfFile: path, encoding: .utf8), text)
         }
+    }
+
+    func testFixRetainsPhysicalNewlinesAndUnselectedBytes() throws {
+        for newline in ["\r\n", "\r"] {
+            let prefix = "% untouched\n" + good.replacingOccurrences(of: "\n", with: newline) + newline
+            let selected = old.replacingOccurrences(of: "\n", with: newline)
+            let suffix = newline + "% unchanged\r\n" + noDate + "\n"
+            let path = try file(prefix + selected + suffix)
+            let result = try bib("fix", path, "--apply", "--key", "old")
+            XCTAssertEqual(result.exitCode, 0, result.stderr)
+            let written = try String(contentsOfFile: path, encoding: .utf8)
+            XCTAssertTrue(written.utf8.starts(with: prefix.utf8))
+            XCTAssertTrue(written.utf8.reversed().starts(with: suffix.utf8.reversed()))
+            let changed = written.dropFirst(prefix.count).dropLast(suffix.count)
+            XCTAssertTrue(changed.hasPrefix("@ARTICLE{old,"))
+            XCTAssertTrue(changed.filter(\.isNewline).allSatisfy { String($0) == newline })
+        }
+    }
+
+    func testFixTargetsOneOfTwoRecordsOnTheSameLine() throws {
+        let first = #"@article{first, title={A 5" disk}}"# + " \t"
+        let selected = old.replacingOccurrences(of: "\n", with: " ")
+        let path = try file(first + selected + "\r\n")
+        XCTAssertEqual(try bib("list", path).stdout, "first\nold\n")
+        let result = try bib("fix", path, "--apply", "--key", "old")
+        XCTAssertEqual(result.exitCode, 0, result.stderr)
+        let written = try String(contentsOfFile: path, encoding: .utf8)
+        XCTAssertTrue(written.hasPrefix(first + "@ARTICLE{old,\r\n"), written)
+        XCTAssertTrue(written.hasSuffix("}\r\n"), written)
+        XCTAssertEqual(try bib("list", path).stdout, "first\nold\n")
+    }
+
+    func testShorterFileIsNotOverwrittenAfterParsing() throws {
+        let snapshot = good + "\r\n" + old
+        let path = try file("% shorter")
+        XCTAssertThrowsError(try MacDoc.Bib.Fix.writeIfUnchanged("replacement", replacing: snapshot, at: path))
+        XCTAssertEqual(try String(contentsOfFile: path, encoding: .utf8), "% shorter")
     }
 
     func testFixChangesOnlyTheEntryItself() throws {

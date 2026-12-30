@@ -89,6 +89,45 @@ final class BibParserDelimiterTests: XCTestCase {
         }
     }
 
+    func testPhysicalLineEndingsAndInlineCommentsPreserveSource() {
+        for newline in ["\n", "\r\n", "\r"] {
+            let first = [
+                "@article{old,", #"title = {A 5" disk}, % " {"#, "date = 2025,", "}"
+            ].joined(separator: newline)
+            let second = "@article{next, title = {T}}"
+            let input = ["% Intro", first, "", second, "@misc{broken, title = {open"].joined(separator: newline)
+            let file = BibParser.parse(content: input)
+            XCTAssertEqual(file.entries.map(\.key), ["old", "next"])
+            XCTAssertEqual(file.entries.map(\.lineNumber), [2, 7])
+            XCTAssertEqual(file.entries.first?.date, "2025")
+            XCTAssertEqual(file.unreadEntryLines, [8])
+            XCTAssertEqual(file.entries.map(\.rawText), [first, second])
+            XCTAssertEqual(file.entryRanges.map { String(input[$0]) }, [first, second])
+            XCTAssertEqual(file.comments, ["% Intro"])
+        }
+    }
+
+    func testRecordsSharingALineHaveSeparateSourceRanges() {
+        let first = #"@article{old, title = {A 5" disk}}"#
+        let second = "@article{next, title={T}}"
+        let third = "@misc{last,\r\n title={End}} % @misc{ignored, title={comment}}"
+        let input = first + " \t" + second + third
+        let file = BibParser.parse(content: input)
+        XCTAssertEqual(file.entries.map(\.key), ["old", "next", "last"])
+        XCTAssertEqual(file.entries.map(\.lineNumber), [1, 1, 1])
+        XCTAssertEqual(file.entries.map(\.rawText), [first, second, third])
+        XCTAssertEqual(file.entries.last?.fields.keys, ["title"])
+        XCTAssertEqual(file.entryRanges.map { String(input[$0]) }, [first, second, third])
+        XCTAssertTrue(file.unreadEntryLines.isEmpty)
+    }
+
+    func testTruncatedSecondRecordOnSameLineReportsItsActualStart() {
+        let file = BibParser.parse(content: "@article{ok,\r title={T}} @misc{broken, title={open")
+        XCTAssertEqual(file.entries.map(\.key), ["ok"])
+        XCTAssertEqual(file.entries.first?.rawText, "@article{ok,\r title={T}}")
+        XCTAssertEqual(file.unreadEntryLines, [2])
+    }
+
     func testDirectivesAreNotReportedAsMissingRecords() {
         let file = BibParser.parse(content: #"""
         @comment{A 5" disk}

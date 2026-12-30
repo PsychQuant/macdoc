@@ -80,13 +80,19 @@ public struct BibParser {
     /// Parse .bib content string.
     public static func parse(content: String, filePath: String? = nil) -> BibFile {
         var entries: [BibEntry] = []
+        var entryRanges: [Range<String.Index>] = []
         var comments: [String] = []
         var unreadEntryLines: [Int] = []
-        let lines = content.components(separatedBy: "\n")
+        // Swift treats CRLF as one Character. Substrings retain their source
+        // indices, including when adjacent lines use different terminators.
+        let lines = content.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        var remainder: Substring?
         var i = 0
 
         while i < lines.count {
-            let trimmed = lines[i].trimmingCharacters(in: .whitespaces)
+            let line = remainder ?? lines[i]
+            remainder = nil
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
 
             // Skip empty lines and pure comment lines
             if trimmed.isEmpty || trimmed.hasPrefix("%") {
@@ -107,7 +113,7 @@ public struct BibParser {
                 ) != nil
                 var delimiters = Delimiters()
                 var nestedRecord = false
-                delimiters.scanLine(lines[i])
+                delimiters.scanLine(line)
                 while delimiters.depth > 0 && i + 1 < lines.count {
                     i += 1
                     // At the field level a second record means the first one
@@ -118,11 +124,16 @@ public struct BibParser {
                     delimiters.scanLine(lines[i])
                 }
 
-                let entryText = lines[startLine...i].joined(separator: "\n")
+                let range = line.startIndex..<(delimiters.recordEnd ?? lines[i].endIndex)
+                let entryText = String(content[range])
+                if let next = delimiters.nextRecord {
+                    remainder = lines[i][next...]
+                }
                 let closed = delimiters.depth == 0 && !delimiters.inQuote
                 if !closed || !isDirective {
                     if closed, !nestedRecord, let entry = parseEntry(entryText, lineNumber: startLine + 1) {
                         entries.append(entry)
+                        entryRanges.append(range)
                     } else {
                         unreadEntryLines.append(startLine + 1)
                         // Retain the line numbers of records swallowed by a
@@ -134,11 +145,12 @@ public struct BibParser {
                 }
             }
 
-            i += 1
+            if remainder == nil { i += 1 }
         }
 
         return BibFile(
             entries: entries,
+            entryRanges: entryRanges,
             filePath: filePath,
             rawContent: content,
             comments: comments,
@@ -148,7 +160,7 @@ public struct BibParser {
 
     // MARK: - Entry Parsing
 
-    private static func looksLikeRecord(_ line: String) -> Bool {
+    private static func looksLikeRecord(_ line: Substring) -> Bool {
         guard line.first(where: { !$0.isWhitespace }) == "@" else { return false }
         return line.range(
             of: #"^\s*@(?!(?i:comment|string|preamble)\b)\w+\s*[{(]"#, options: .regularExpression
@@ -196,7 +208,7 @@ public struct BibParser {
 
         while !remaining.isEmpty {
             remaining = remaining.trimmingCharacters(in: .whitespacesAndNewlines)
-            if remaining.isEmpty || remaining == "}" { break }
+            if remaining.isEmpty || remaining.hasPrefix("}") { break }
 
             // Skip commas and whitespace between fields
             if remaining.hasPrefix(",") {
@@ -206,7 +218,7 @@ public struct BibParser {
 
             // Skip comment lines within entry
             if remaining.hasPrefix("%") {
-                if let newline = remaining.firstIndex(of: "\n") {
+                if let newline = remaining.firstIndex(where: \.isNewline) {
                     remaining = String(remaining[remaining.index(after: newline)...])
                 } else {
                     break
@@ -217,7 +229,7 @@ public struct BibParser {
             // Match: FIELD = {value} or FIELD = "value" or FIELD = number
             guard let eqIndex = remaining.firstIndex(of: "=") else {
                 // Concatenated values remain outside the supported subset.
-                if remaining.hasPrefix("#") || remaining.hasPrefix("}") { break }
+                if remaining.hasPrefix("#") { break }
                 return nil
             }
             let fieldName = String(remaining[remaining.startIndex..<eqIndex])
@@ -245,11 +257,24 @@ public struct BibParser {
         var expectingValue = false
         var escaped = false
 
-        mutating func scanLine(_ line: String) {
-            for ch in line {
+        var recordEnd: String.Index?
+        var nextRecord: String.Index?
+
+        mutating func scanLine(_ line: Substring) {
+            for index in line.indices {
+                let ch = line[index]
                 if ch == "%", depth == 1, !inQuote { break }
                 consume(ch)
-                if ch == "}", depth <= 0 { break } // Ignore a trailing comment.
+                if ch == "}", depth <= 0 {
+                    // A trailing % comment belongs to this line. Only resume
+                    // when the next non-space character starts a new record.
+                    let end = line.index(after: index)
+                    if let next = line[end...].firstIndex(where: { !$0.isWhitespace }), line[next] == "@" {
+                        recordEnd = end
+                        nextRecord = next
+                    }
+                    break
+                }
             }
             escaped = false
         }
@@ -307,6 +332,9 @@ public struct BibParser {
 
 public struct BibFile {
     public let entries: [BibEntry]
+    /// Ranges in rawContent, in the same order as entries. Two records can
+    /// share a line, so lineNumber alone is not a safe replacement position.
+    public let entryRanges: [Range<String.Index>]
     public let filePath: String?
     public let rawContent: String
     public let comments: [String]

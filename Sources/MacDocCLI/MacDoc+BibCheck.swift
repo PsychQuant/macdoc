@@ -8,12 +8,13 @@ import Foundation
 
 /// The entries of a file, or those with the given keys. A key that is not there, or a file without entries, is an error:
 /// otherwise "nothing found" would read as "nothing wrong".
-private func entriesToCheck(_ path: String, keys: [String]) throws -> [BibEntry] {
-    let entries = try checkedBibFile(at: validatedInputURL(path).path).entries
+private func entriesToCheck(_ path: String, keys: [String]) throws -> (BibFile, [Int]) {
+    let file = try checkedBibFile(at: validatedInputURL(path).path)
+    let entries = file.entries
     guard !entries.isEmpty else { throw ValidationError("檔案裡沒有任何 entry: \(path)") }
     let missing = keys.filter { key in !entries.contains { $0.key == key } }
     guard missing.isEmpty else { throw ValidationError("找不到指定的 entry keys: \(missing.joined(separator: ", "))") }
-    return keys.isEmpty ? entries : entries.filter { keys.contains($0.key) }
+    return (file, entries.indices.filter { keys.isEmpty || keys.contains(entries[$0].key) })
 }
 
 /// Runs `body` while no other macdoc writes to the file, so that two runs do not take back each other's changes.
@@ -51,7 +52,8 @@ extension MacDoc.Bib {
         var key: [String] = []
 
         mutating func run() throws {
-            let entries = try entriesToCheck(input, keys: key)
+            let (file, indices) = try entriesToCheck(input, keys: key)
+            let entries = indices.map { file.entries[$0] }
             let issues = entries.flatMap { BibValidator.validate(entry: $0) }
             let errors = issues.filter { $0.severity == .error }.count
             issues.forEach { print($0.description) }
@@ -82,11 +84,14 @@ extension MacDoc.Bib {
         }
 
         private func fix(_ path: String) throws {
-            let entries = try entriesToCheck(path, keys: key)
-            let text = try String(contentsOfFile: path, encoding: .utf8)
-            var lines = text.components(separatedBy: "\n")
-            var edits: [(entry: BibEntry, text: String)] = [], skipped = 0
-            for entry in entries {
+            let (file, indices) = try entriesToCheck(path, keys: key)
+            let text = file.rawContent
+            let defaultNewline = text.first(where: \.isNewline) ?? "\n"
+            var cursor = text.startIndex
+            var output = ""
+            var changed = 0, skipped = 0
+            for index in indices {
+                let entry = file.entries[index]
                 let result = APARuleEngine.fix(entry: entry)
                 guard result.hasChanges else { continue }
                 print(result.summary)
@@ -99,23 +104,32 @@ extension MacDoc.Bib {
                 }
                 let fixed = BibWriter.serialize(result.fixedEntry)
                 print(fixed)
-                edits.append((entry, fixed))
-            }
-            let changed = edits.count
-            // From the end, so that the line numbers of the others stay right.
-            for (entry, fixed) in edits.reversed() {
-                let first = entry.lineNumber - 1, old = entry.rawText.components(separatedBy: "\n")
-                guard lines[first...].starts(with: old) else { throw ValidationError("檔案在執行期間改變了，沒有寫入") }
-                lines.replaceSubrange(first..<(first + old.count), with: [fixed])
+                // Splice into the immutable parse snapshot. Never index a
+                // second read that may already be shorter or have moved.
+                let range = file.entryRanges[index]
+                let following = text[range.upperBound...].first
+                let newline = entry.rawText.first(where: \.isNewline)
+                    ?? following.flatMap { $0.isNewline ? $0 : nil } ?? defaultNewline
+                output += text[cursor..<range.lowerBound]
+                for ch in fixed { output.append(ch == "\n" ? newline : ch) }
+                cursor = range.upperBound
+                changed += 1
             }
             if apply && changed > 0 {
-                guard try String(contentsOfFile: path, encoding: .utf8) == text else { throw ValidationError("檔案在執行期間改變了，沒有寫入") }
-                // A file with a second name (a hard link) is written in place, or the names would lead to two files.
-                let names = try FileManager.default.attributesOfItem(atPath: path)[.referenceCount] as? Int ?? 1
-                try lines.joined(separator: "\n").write(toFile: path, atomically: names < 2, encoding: .utf8)
+                output += text[cursor...]
+                try Self.writeIfUnchanged(output, replacing: text, at: path)
             }
             let left = skipped > 0 ? "，\(skipped) 筆需要手動修改" : ""
-            print("\(entries.count) 筆 entries：\(changed) 筆\(apply ? "已修正" : "可以修正")\(left)" + (apply || changed == 0 ? "" : "（尚未寫入，加上 --apply 才會寫回）"))
+            print("\(indices.count) 筆 entries：\(changed) 筆\(apply ? "已修正" : "可以修正")\(left)" + (apply || changed == 0 ? "" : "（尚未寫入，加上 --apply 才會寫回）"))
+        }
+
+        static func writeIfUnchanged(_ output: String, replacing snapshot: String, at path: String) throws {
+            // A hard link must keep the same inode or the names would diverge.
+            let names = try FileManager.default.attributesOfItem(atPath: path)[.referenceCount] as? Int ?? 1
+            guard try Data(contentsOf: URL(fileURLWithPath: path)).elementsEqual(snapshot.utf8) else {
+                throw ValidationError("檔案在執行期間改變了，沒有寫入")
+            }
+            try output.write(toFile: path, atomically: names < 2, encoding: .utf8)
         }
 
         /// The writer puts every value in braces, so `month = jan` would become the text "jan". It knows no comments, joined
