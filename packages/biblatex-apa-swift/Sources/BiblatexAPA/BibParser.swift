@@ -102,20 +102,35 @@ public struct BibParser {
                 let startLine = i
                 // Preserve the delimiter state across lines. A quote in a braced
                 // title (e.g. {A 5" disk}) is just text, even on a line by itself.
+                let isDirective = trimmed.range(
+                    of: #"^@(?i:comment|string|preamble)\b"#, options: .regularExpression
+                ) != nil
                 var delimiters = Delimiters()
+                var nestedRecord = false
                 delimiters.scanLine(lines[i])
                 while delimiters.depth > 0 && i + 1 < lines.count {
                     i += 1
+                    // At the field level a second record means the first one
+                    // was never closed. Inside a value it can be a literal example.
+                    if delimiters.depth == 1, !delimiters.inQuote, looksLikeRecord(lines[i]) {
+                        nestedRecord = true
+                    }
                     delimiters.scanLine(lines[i])
                 }
 
                 let entryText = lines[startLine...i].joined(separator: "\n")
-                if delimiters.depth == 0, !delimiters.inQuote,
-                   let entry = parseEntry(entryText, lineNumber: startLine + 1) {
-                    entries.append(entry)
-                } else if trimmed.range(of: #"^@(?i:comment|string|preamble)\b"#, options: .regularExpression) == nil
-                            || delimiters.depth != 0 || delimiters.inQuote {
-                    unreadEntryLines.append(startLine + 1)
+                let closed = delimiters.depth == 0 && !delimiters.inQuote
+                if !closed || !isDirective {
+                    if closed, !nestedRecord, let entry = parseEntry(entryText, lineNumber: startLine + 1) {
+                        entries.append(entry)
+                    } else {
+                        unreadEntryLines.append(startLine + 1)
+                        // Retain the line numbers of records swallowed by a
+                        // broken opener. Never reinterpret them as valid input.
+                        for line in (startLine + 1)..<(i + 1) where looksLikeRecord(lines[line]) {
+                            unreadEntryLines.append(line + 1)
+                        }
+                    }
                 }
             }
 
@@ -133,6 +148,13 @@ public struct BibParser {
 
     // MARK: - Entry Parsing
 
+    private static func looksLikeRecord(_ line: String) -> Bool {
+        guard line.first(where: { !$0.isWhitespace }) == "@" else { return false }
+        return line.range(
+            of: #"^\s*@(?!(?i:comment|string|preamble)\b)\w+\s*[{(]"#, options: .regularExpression
+        ) != nil
+    }
+
     private static func parseEntry(_ text: String, lineNumber: Int) -> BibEntry? {
         // Match @TYPE{key, ... }
         // Allow flexible whitespace
@@ -142,12 +164,6 @@ public struct BibParser {
         guard let braceIndex = afterAt.firstIndex(of: "{") else { return nil }
         let entryType = String(afterAt[afterAt.startIndex..<braceIndex])
             .trimmingCharacters(in: .whitespaces)
-
-        // Skip @comment, @string, @preamble
-        let typeUpper = entryType.uppercased()
-        if typeUpper == "COMMENT" || typeUpper == "STRING" || typeUpper == "PREAMBLE" {
-            return nil
-        }
 
         let afterBrace = afterAt[afterAt.index(after: braceIndex)...]
 

@@ -103,6 +103,13 @@ final class BibCheckCommandTests: XCTestCase {
         XCTAssertTrue(written.hasSuffix("\n\n" + good + "\n"), written)
     }
 
+    func testListingIgnoresExamplesInsideMultilineComments() throws {
+        let text = "@comment{\n@article{example, title={T}}\n}\n" + good
+        let result = try bib("list", file(text))
+        XCTAssertEqual(result.exitCode, 0, result.stderr)
+        XCTAssertEqual(result.stdout, "good\n")
+    }
+
     func testTruncatedFinalRecordStopsAllReadersBeforeOutput() throws {
         let path = try file(good + "\n@article{bad, title = {No closing brace")
         let output = folder.appendingPathComponent("refs.md")

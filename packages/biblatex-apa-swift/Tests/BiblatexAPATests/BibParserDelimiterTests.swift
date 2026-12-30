@@ -66,6 +66,29 @@ final class BibParserDelimiterTests: XCTestCase {
         }
     }
 
+    func testRecordExamplesInCommentsAndValuesAreLiteral() {
+        let file = BibParser.parse(content: #"""
+        @comment{
+        @article{ignored, title={Example}}
+        }
+        @misc{real, title={Example
+        @article{literal, title={T}}
+        }}
+        @article{next, title={Good}}
+        """#)
+        XCTAssertEqual(file.entries.map(\.key), ["real", "next"])
+        XCTAssertTrue(file.unreadEntryLines.isEmpty)
+    }
+
+    func testRecordAtFieldLevelStillSignalsBrokenInput() {
+        for close in ["", "\n}"] {
+            let input = "@misc{bad, title={T}\n@article{hidden, title={T}}" + close
+            let file = BibParser.parse(content: input)
+            XCTAssertEqual(file.unreadEntryLines, [1, 2])
+            XCTAssertTrue(file.entries.isEmpty)
+        }
+    }
+
     func testDirectivesAreNotReportedAsMissingRecords() {
         let file = BibParser.parse(content: #"""
         @comment{A 5" disk}

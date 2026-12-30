@@ -32,21 +32,12 @@ func writeStringOutput(_ content: String, to outputPath: String?) throws {
 // MARK: - Bib Helpers
 
 /// Check the complete input before filtering keys, printing or updating a file.
-/// Also flag apparent entry starts inside an incomplete record, as fix and
-/// validate have done since #380.
 func checkedBibFile(at path: String) throws -> BibFile {
     let file = try BibParser.parse(filePath: path)
-    let start = #"^\s*@(?!(?i:comment|string|preamble)\b)\w+\s*[{(]"#
-    let read = Set(file.entries.map(\.lineNumber))
-    var unread = Set(file.unreadEntryLines)
-    for (index, line) in file.rawContent.components(separatedBy: "\n").enumerated() {
-        if !read.contains(index + 1), line.range(of: start, options: .regularExpression) != nil {
-            unread.insert(index + 1)
-        }
-    }
+    let unread = file.unreadEntryLines
     if !unread.isEmpty {
-        let lines = unread.sorted().prefix(5).map { "第 \($0) 行" }.joined(separator: "、")
-        throw ValidationError("\(lines) 的 entry 讀不出來（共 \(unread.count) 筆），請檢查引號與大括號是否成對")
+        let lines = unread.prefix(5).map { "第 \($0) 行" }.joined(separator: "、")
+        throw ValidationError("\(lines)的 entry 讀不出來（共 \(unread.count) 筆），請檢查引號與大括號是否成對")
     }
     return file
 }
