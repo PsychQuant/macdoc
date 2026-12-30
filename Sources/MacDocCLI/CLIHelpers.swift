@@ -33,13 +33,17 @@ func writeStringOutput(_ content: String, to outputPath: String?) throws {
 
 /// Check the complete input before filtering keys, printing or updating a file.
 func checkedBibFile(at path: String) throws -> BibFile {
-    let file = try BibParser.parse(filePath: path)
-    let unread = file.unreadEntryLines
+    try checkedBibInput(at: path).file
+}
+
+func checkedBibInput(at path: String) throws -> BibParseResult {
+    let parsed = try BibParser.parseWithRanges(filePath: path)
+    let unread = parsed.unreadEntryLines
     if !unread.isEmpty {
         let lines = unread.prefix(5).map { "第 \($0) 行" }.joined(separator: "、")
         throw ValidationError("\(lines)的 entry 讀不出來（共 \(unread.count) 筆），請檢查引號與大括號是否成對")
     }
-    return file
+    return parsed
 }
 
 /// Load and optionally filter bib entries from a .bib file.

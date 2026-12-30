@@ -69,6 +69,16 @@ public struct OrderedDict: Equatable {
 
 // MARK: - Parser
 
+/// Opt-in diagnostics and source positions for editors. Keep the original
+/// BibFile representation unchanged for clients built against older versions.
+public struct BibParseResult {
+    public let file: BibFile
+    /// Ranges in file.rawContent in the same order as file.entries.
+    public let entryRanges: [Range<String.Index>]
+    /// One-based start lines of malformed records, including a truncated final record.
+    public let unreadEntryLines: [Int]
+}
+
 public struct BibParser {
 
     /// Parse a .bib file at the given path.
@@ -79,6 +89,19 @@ public struct BibParser {
 
     /// Parse .bib content string.
     public static func parse(content: String, filePath: String? = nil) -> BibFile {
+        scan(content, filePath: filePath, includeRanges: false).file
+    }
+
+    public static func parseWithRanges(filePath: String) throws -> BibParseResult {
+        let content = try String(contentsOfFile: filePath, encoding: .utf8)
+        return parseWithRanges(content: content, filePath: filePath)
+    }
+
+    public static func parseWithRanges(content: String, filePath: String? = nil) -> BibParseResult {
+        scan(content, filePath: filePath, includeRanges: true)
+    }
+
+    private static func scan(_ content: String, filePath: String?, includeRanges: Bool) -> BibParseResult {
         var entries: [BibEntry] = []
         var entryRanges: [Range<String.Index>] = []
         var comments: [String] = []
@@ -133,7 +156,7 @@ public struct BibParser {
                 if !closed || !isDirective {
                     if closed, !nestedRecord, let entry = parseEntry(entryText, lineNumber: startLine + 1) {
                         entries.append(entry)
-                        entryRanges.append(range)
+                        if includeRanges { entryRanges.append(range) }
                     } else {
                         unreadEntryLines.append(startLine + 1)
                         // Retain the line numbers of records swallowed by a
@@ -148,14 +171,8 @@ public struct BibParser {
             if remainder == nil { i += 1 }
         }
 
-        return BibFile(
-            entries: entries,
-            entryRanges: entryRanges,
-            filePath: filePath,
-            rawContent: content,
-            comments: comments,
-            unreadEntryLines: unreadEntryLines
-        )
+        let file = BibFile(entries: entries, filePath: filePath, rawContent: content, comments: comments)
+        return BibParseResult(file: file, entryRanges: entryRanges, unreadEntryLines: unreadEntryLines)
     }
 
     // MARK: - Entry Parsing
@@ -332,14 +349,9 @@ public struct BibParser {
 
 public struct BibFile {
     public let entries: [BibEntry]
-    /// Ranges in rawContent, in the same order as entries. Two records can
-    /// share a line, so lineNumber alone is not a safe replacement position.
-    public let entryRanges: [Range<String.Index>]
     public let filePath: String?
     public let rawContent: String
     public let comments: [String]
-    /// One-based start lines of malformed records, including an unterminated final record.
-    public let unreadEntryLines: [Int]
 
     public func entry(forKey key: String) -> BibEntry? {
         entries.first { $0.key == key }

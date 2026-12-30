@@ -8,13 +8,13 @@ import Foundation
 
 /// The entries of a file, or those with the given keys. A key that is not there, or a file without entries, is an error:
 /// otherwise "nothing found" would read as "nothing wrong".
-private func entriesToCheck(_ path: String, keys: [String]) throws -> (BibFile, [Int]) {
-    let file = try checkedBibFile(at: validatedInputURL(path).path)
-    let entries = file.entries
+private func entriesToCheck(_ path: String, keys: [String]) throws -> (BibParseResult, [Int]) {
+    let parsed = try checkedBibInput(at: validatedInputURL(path).path)
+    let entries = parsed.file.entries
     guard !entries.isEmpty else { throw ValidationError("檔案裡沒有任何 entry: \(path)") }
     let missing = keys.filter { key in !entries.contains { $0.key == key } }
     guard missing.isEmpty else { throw ValidationError("找不到指定的 entry keys: \(missing.joined(separator: ", "))") }
-    return (file, entries.indices.filter { keys.isEmpty || keys.contains(entries[$0].key) })
+    return (parsed, entries.indices.filter { keys.isEmpty || keys.contains(entries[$0].key) })
 }
 
 /// Runs `body` while no other macdoc writes to the file, so that two runs do not take back each other's changes.
@@ -52,8 +52,8 @@ extension MacDoc.Bib {
         var key: [String] = []
 
         mutating func run() throws {
-            let (file, indices) = try entriesToCheck(input, keys: key)
-            let entries = indices.map { file.entries[$0] }
+            let (parsed, indices) = try entriesToCheck(input, keys: key)
+            let entries = indices.map { parsed.file.entries[$0] }
             let issues = entries.flatMap { BibValidator.validate(entry: $0) }
             let errors = issues.filter { $0.severity == .error }.count
             issues.forEach { print($0.description) }
@@ -84,14 +84,14 @@ extension MacDoc.Bib {
         }
 
         private func fix(_ path: String) throws {
-            let (file, indices) = try entriesToCheck(path, keys: key)
-            let text = file.rawContent
+            let (parsed, indices) = try entriesToCheck(path, keys: key)
+            let text = parsed.file.rawContent
             let defaultNewline = text.first(where: \.isNewline) ?? "\n"
             var cursor = text.startIndex
             var output = ""
             var changed = 0, skipped = 0
             for index in indices {
-                let entry = file.entries[index]
+                let entry = parsed.file.entries[index]
                 let result = APARuleEngine.fix(entry: entry)
                 guard result.hasChanges else { continue }
                 print(result.summary)
@@ -106,7 +106,7 @@ extension MacDoc.Bib {
                 print(fixed)
                 // Splice into the immutable parse snapshot. Never index a
                 // second read that may already be shorter or have moved.
-                let range = file.entryRanges[index]
+                let range = parsed.entryRanges[index]
                 let following = text[range.upperBound...].first
                 let newline = entry.rawText.first(where: \.isNewline)
                     ?? following.flatMap { $0.isNewline ? $0 : nil } ?? defaultNewline
