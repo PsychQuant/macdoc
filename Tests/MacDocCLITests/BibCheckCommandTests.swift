@@ -158,6 +158,32 @@ final class BibCheckCommandTests: XCTestCase {
         }
     }
 
+    func testFixKeepsTheByteOrderMark() throws {
+        let path = try file("\u{FEFF}" + old + "\n" + good + "\n")
+        let result = try bib("fix", path, "--apply", "--key", "old")
+        XCTAssertEqual(result.exitCode, 0, result.stderr)
+        let written = try Data(contentsOf: URL(fileURLWithPath: path))
+        XCTAssertTrue(written.starts(with: "\u{FEFF}@ARTICLE{old,".utf8), String(decoding: written, as: UTF8.self))
+        XCTAssertTrue(written.reversed().starts(with: ("}\n" + good + "\n").utf8.reversed()))
+        XCTAssertEqual(try bib("list", path).stdout, "old\ngood\n")
+    }
+
+    func testFixDoesNotTakeALineSeparatorInAValueForALineBreak() throws {
+        let line = old.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "{T}", with: "{A\u{2028}B}")
+        let path = try file(line)
+        let result = try bib("fix", path, "--apply")
+        XCTAssertEqual(result.exitCode, 0, result.stderr)
+        let written = try String(contentsOfFile: path, encoding: .utf8)
+        XCTAssertTrue(written.hasPrefix("@ARTICLE{old,\n"), written)
+        XCTAssertEqual(written.filter { $0 == "\u{2028}" }.count, 1, written)
+    }
+
+    func testPercentSignInADirectiveDoesNotStopTheReaders() throws {
+        let path = try file("@comment{50% done}\n@preamble{\"\\x{y} % note\"}\n" + good + "\n")
+        XCTAssertEqual(try bib("list", path).stdout, "good\n")
+        XCTAssertEqual(try bib("validate", path).exitCode, 0)
+    }
+
     func testFixTargetsOneOfTwoRecordsOnTheSameLine() throws {
         let first = #"@article{first, title={A 5" disk}}"# + " \t"
         let selected = old.replacingOccurrences(of: "\n", with: " ")

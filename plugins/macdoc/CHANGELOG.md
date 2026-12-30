@@ -11,6 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- 標題裡的英吋符號（`title = {A 5" disk}`）不再讓 `macdoc bib` 的子命令漏讀後面的條目（PsychQuant/macdoc#381）。沒有大括號的值後面有註解、`#` 相接的值裡有逗號、一行有好幾筆條目，或檔案開頭有 BOM 時，也都照 BibTeX 的規則讀。
+- `macdoc bib fix --apply` 保留沒有選取的條目、換行與 BOM，逐位元組不變（PsychQuant/macdoc#381）。
+
+### Changed
+
+- `.bib` 裡有條目讀不出來時，`macdoc bib list`、`to-html`、`to-md`、`to-json`、`validate`、`fix`、`diff-zotero` 與 `macdoc convert` 會列出行號並以錯誤結束，不輸出也不寫入。原本只略過那幾筆，看不出少了什麼（PsychQuant/macdoc#381）。
+
 ## [1.15.2] - 2026-12-27
 
 ### Fixed

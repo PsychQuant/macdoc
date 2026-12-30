@@ -86,7 +86,7 @@ extension MacDoc.Bib {
         private func fix(_ path: String) throws {
             let (parsed, indices) = try entriesToCheck(path, keys: key)
             let text = parsed.file.rawContent
-            let defaultNewline = text.first(where: \.isNewline) ?? "\n"
+            let defaultNewline = text.first(where: Self.isLineBreak) ?? "\n"
             var cursor = text.startIndex
             var output = ""
             var changed = 0, skipped = 0
@@ -108,8 +108,8 @@ extension MacDoc.Bib {
                 // second read that may already be shorter or have moved.
                 let range = parsed.entryRanges[index]
                 let following = text[range.upperBound...].first
-                let newline = entry.rawText.first(where: \.isNewline)
-                    ?? following.flatMap { $0.isNewline ? $0 : nil } ?? defaultNewline
+                let newline = entry.rawText.first(where: Self.isLineBreak)
+                    ?? following.flatMap { Self.isLineBreak($0) ? $0 : nil } ?? defaultNewline
                 output += text[cursor..<range.lowerBound]
                 for ch in fixed { output.append(ch == "\n" ? newline : ch) }
                 cursor = range.upperBound
@@ -126,11 +126,18 @@ extension MacDoc.Bib {
         static func writeIfUnchanged(_ output: String, replacing snapshot: String, at path: String) throws {
             // A hard link must keep the same inode or the names would diverge.
             let names = try FileManager.default.attributesOfItem(atPath: path)[.referenceCount] as? Int ?? 1
-            guard try Data(contentsOf: URL(fileURLWithPath: path)).elementsEqual(snapshot.utf8) else {
+            let bytes = try Data(contentsOf: URL(fileURLWithPath: path))
+            // Reading a file as text can leave out its byte order mark. It is no change, and stays in the file.
+            let mark = "\u{FEFF}"
+            let left = bytes.starts(with: mark.utf8) && !snapshot.utf8.starts(with: mark.utf8) ? mark : ""
+            guard bytes.dropFirst(left.utf8.count).elementsEqual(snapshot.utf8) else {
                 throw ValidationError("檔案在執行期間改變了，沒有寫入")
             }
-            try output.write(toFile: path, atomically: names < 2, encoding: .utf8)
+            try (left + output).write(toFile: path, atomically: names < 2, encoding: .utf8)
         }
+
+        /// `Character.isNewline` also accepts U+2028, form feed and others, which are text inside a value.
+        private static func isLineBreak(_ ch: Character) -> Bool { ch == "\n" || ch == "\r\n" || ch == "\r" }
 
         /// The writer puts every value in braces, so `month = jan` would become the text "jan". It knows no comments, joined
         /// values or repeated fields: written as it was read, the entry must still have all its characters.

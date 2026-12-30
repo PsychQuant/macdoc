@@ -150,4 +150,75 @@ final class BibParserDelimiterTests: XCTestCase {
         XCTAssertEqual(parsed.file.entries.map(\.key), ["next"])
         XCTAssertTrue(parsed.unreadEntryLines.isEmpty)
     }
+
+    func testDirectivesDoNotHideTheRecordsBehindThem() {
+        for directive in [
+            "@comment{exported 100% complete}",
+            "@Comment{jabref-meta: fileDirectory:/data/50%/x;}",
+            "@comment{\n  a % }\n",
+            #"@comment{title = "open}"#,
+            #"@preamble{"\newcommand{\x}{y} % note"}"#,
+            #"@preamble{"a = "}"#,
+            #"@preamble{"\providecommand{\x}{y}%"} % { note"#,
+            #"@string{j = "50% {J}"} % { note"#,
+            "@ comment{hello, a = b}", "@ string{j = \"Journal, A\"}", "@\tPREAMBLE {\"x\"}"
+        ] {
+            let parsed = BibParser.parseWithRanges(content: directive + "\n@misc{a, title={T}}\n@misc{b, title={T}}")
+            XCTAssertEqual(parsed.file.entries.map(\.key), ["a", "b"], directive)
+            XCTAssertEqual(parsed.unreadEntryLines, [], directive)
+        }
+    }
+
+    func testPercentInAKeyIsText() {
+        let parsed = BibParser.parseWithRanges(content: "@misc{doi%2Fabc, title={T}} % {\n@misc{b, title={T}}")
+        XCTAssertEqual(parsed.file.entries.map(\.key), ["doi%2Fabc", "b"])
+        XCTAssertEqual(parsed.unreadEntryLines, [])
+    }
+
+    func testCommentBesideAnUnbracedValueIsNotPartOfIt() {
+        for (year, value) in [
+            ("2020 % old, was {2019", "2020"), ("2020\n% TODO: check, verify", "2020"),
+            ("2020, % was = 2019, }", "2020"), ("% note, {\n 2020", "2020"),
+            (##"jul # ", 2020""##, ##"jul # ", 2020""##), ("jul # {, 2020},", "jul # {, 2020}")
+        ] {
+            let input = "@misc{k, title={T},\n year = " + year + "\n}\n@misc{b, title={T}}"
+            let parsed = BibParser.parseWithRanges(content: input)
+            XCTAssertEqual(parsed.file.entries.map(\.key), ["k", "b"], year)
+            XCTAssertEqual(parsed.file.entries.first?.fields.pairs.map(\.key), ["title", "year"], year)
+            XCTAssertEqual(parsed.file.entries.first?.fields["year"], value)
+            XCTAssertEqual(parsed.unreadEntryLines, [], year)
+        }
+    }
+
+    func testCommentBetweenEqualsSignAndValue() {
+        let parsed = BibParser.parseWithRanges(content: "@misc{k, title = % } note\n {A, B}, year = 2020}")
+        XCTAssertEqual(parsed.file.entries.first?.fields.pairs.map(\.value), ["A, B", "2020"])
+    }
+
+    func testDelimitersBesideJoinersAndCombiningMarks() {
+        // Each brace or quote forms one Character with the mark behind it.
+        let title = "\u{301}ت {DNA}\u{200C}ها {x}\u{301}"
+        let input = "@misc{k, title = {" + title + "}, note = \"\u{301}A {5\"\u{200C}}\"}\u{301}\n@misc{b, title={T}}"
+        let parsed = BibParser.parseWithRanges(content: input)
+        XCTAssertEqual(parsed.file.entries.map(\.key), ["k", "b"])
+        XCTAssertEqual(parsed.file.entries.first?.title, title)
+        XCTAssertEqual(parsed.file.entries.first?.fields["note"], "\u{301}A {5\"\u{200C}}")
+        XCTAssertEqual(parsed.unreadEntryLines, [])
+    }
+
+    func testOnlyBibTeXLineBreaksCountAsLines() {
+        let title = "A\u{2028}B\u{0B}C\u{0C}D\u{85}E"
+        let parsed = BibParser.parseWithRanges(content: "@misc{k, title={" + title + "}}\n@misc{b, title={T}}\n@misc{c, title={")
+        XCTAssertEqual(parsed.file.entries.map(\.lineNumber), [1, 2])
+        XCTAssertEqual(parsed.file.entries.first?.title, title)
+        XCTAssertEqual(parsed.unreadEntryLines, [3])
+    }
+
+    func testByteOrderMarkDoesNotHideTheFirstRecord() {
+        let input = "\u{FEFF}@misc{k, title={T}}\n@misc{b, title={T}}"
+        let parsed = BibParser.parseWithRanges(content: input)
+        XCTAssertEqual(parsed.file.entries.map(\.key), ["k", "b"])
+        XCTAssertEqual(parsed.entryRanges.map { String(input[$0]) }, ["@misc{k, title={T}}", "@misc{b, title={T}}"])
+        XCTAssertEqual(parsed.file.rawContent, input)
+    }
 }

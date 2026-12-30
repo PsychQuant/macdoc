@@ -106,15 +106,18 @@ public struct BibParser {
         var entryRanges: [Range<String.Index>] = []
         var comments: [String] = []
         var unreadEntryLines: [Int] = []
-        // Swift treats CRLF as one Character. Substrings retain their source
-        // indices, including when adjacent lines use different terminators.
-        let lines = content.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        // Substrings retain their source indices, including when adjacent lines
+        // use different terminators.
+        let lines = content.split(omittingEmptySubsequences: false, whereSeparator: isLineBreak)
         var remainder: Substring?
         var i = 0
 
         while i < lines.count {
-            let line = remainder ?? lines[i]
+            var line = remainder ?? lines[i]
             remainder = nil
+            if line.startIndex == content.startIndex, line.first == "\u{FEFF}" {
+                line = line.dropFirst()   // byte order mark
+            }
             let trimmed = line.trimmingCharacters(in: .whitespaces)
 
             // Skip empty lines and pure comment lines
@@ -131,10 +134,10 @@ public struct BibParser {
                 let startLine = i
                 // Preserve the delimiter state across lines. A quote in a braced
                 // title (e.g. {A 5" disk}) is just text, even on a line by itself.
-                let isDirective = trimmed.range(
-                    of: #"^@(?i:comment|string|preamble)\b"#, options: .regularExpression
-                ) != nil
-                var delimiters = Delimiters()
+                let directive = trimmed.range(
+                    of: #"^@\s*(?i:comment|string|preamble)\b"#, options: .regularExpression
+                ).map { trimmed[$0].dropFirst().trimmingCharacters(in: .whitespaces).lowercased() }
+                var delimiters = Delimiters(directive: directive)
                 var nestedRecord = false
                 delimiters.scanLine(line)
                 while delimiters.depth > 0 && i + 1 < lines.count {
@@ -153,7 +156,7 @@ public struct BibParser {
                     remainder = lines[i][next...]
                 }
                 let closed = delimiters.depth == 0 && !delimiters.inQuote
-                if !closed || !isDirective {
+                if !closed || directive == nil {
                     if closed, !nestedRecord, let entry = parseEntry(entryText, lineNumber: startLine + 1) {
                         entries.append(entry)
                         if includeRanges { entryRanges.append(range) }
@@ -175,12 +178,18 @@ public struct BibParser {
         return BibParseResult(file: file, entryRanges: entryRanges, unreadEntryLines: unreadEntryLines)
     }
 
+    /// The line breaks of BibTeX. `Character.isNewline` also accepts U+2028, form feed and
+    /// others, which are text inside a value. Swift treats CRLF as one Character.
+    private static func isLineBreak(_ ch: Character) -> Bool {
+        ch == "\n" || ch == "\r\n" || ch == "\r"
+    }
+
     // MARK: - Entry Parsing
 
     private static func looksLikeRecord(_ line: Substring) -> Bool {
         guard line.first(where: { !$0.isWhitespace }) == "@" else { return false }
         return line.range(
-            of: #"^\s*@(?!(?i:comment|string|preamble)\b)\w+\s*[{(]"#, options: .regularExpression
+            of: #"^\s*@\s*(?!(?i:comment|string|preamble)\b)\w+\s*[{(]"#, options: .regularExpression
         ) != nil
     }
 
@@ -219,27 +228,23 @@ public struct BibParser {
         var remaining = text.trimmingCharacters(in: .whitespacesAndNewlines)
 
         // Remove trailing }
-        if remaining.hasSuffix("}") {
-            remaining = String(remaining.dropLast())
+        if remaining.unicodeScalars.last == "}" {
+            remaining.unicodeScalars.removeLast()
         }
 
-        while !remaining.isEmpty {
+        while true {
             remaining = remaining.trimmingCharacters(in: .whitespacesAndNewlines)
-            if remaining.isEmpty || remaining.hasPrefix("}") { break }
+            guard let next = remaining.unicodeScalars.first, next != "}" else { break }
 
             // Skip commas and whitespace between fields
-            if remaining.hasPrefix(",") {
-                remaining = String(remaining.dropFirst())
+            if next == "," {
+                remaining.unicodeScalars.removeFirst()
                 continue
             }
 
             // Skip comment lines within entry
-            if remaining.hasPrefix("%") {
-                if let newline = remaining.firstIndex(where: \.isNewline) {
-                    remaining = String(remaining[remaining.index(after: newline)...])
-                } else {
-                    break
-                }
+            if next == "%" {
+                remaining = afterComment(remaining)
                 continue
             }
 
@@ -256,6 +261,9 @@ public struct BibParser {
 
             remaining = String(remaining[remaining.index(after: eqIndex)...])
                 .trimmingCharacters(in: .whitespacesAndNewlines)
+            while remaining.unicodeScalars.first == "%" {
+                remaining = afterComment(remaining).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
 
             // Extract value
             guard let (value, rest) = extractValue(from: remaining) else { return nil }
@@ -266,27 +274,42 @@ public struct BibParser {
         return fields
     }
 
+    /// What follows the `%` comment that `text` starts with.
+    private static func afterComment(_ text: String) -> String {
+        guard let end = text.firstIndex(where: isLineBreak) else { return "" }
+        return String(text[text.index(after: end)...])
+    }
+
     /// The entry scanner and the field reader must agree about where a
     /// quoted value ends. Braces inside quotes protect literal quote marks.
+    ///
+    /// Reads Unicode scalars, as BibTeX reads bytes: a brace next to a joiner or
+    /// combining mark is one Character that does not equal `"}"`.
     private struct Delimiters {
+        /// `comment`, `string` or `preamble`; nil for an entry.
+        var directive: String?
         var depth = 0
         var inQuote = false
         var expectingValue = false
         var escaped = false
+        /// Up to the first comma an entry has its key, in which `%` is text
+        /// (`doi%2F…`), as `parseEntry` reads it.
+        var inKey = true
 
         var recordEnd: String.Index?
         var nextRecord: String.Index?
 
         mutating func scanLine(_ line: Substring) {
-            for index in line.indices {
-                let ch = line[index]
-                if ch == "%", depth == 1, !inQuote { break }
+            let scalars = line.unicodeScalars
+            for index in scalars.indices {
+                let ch = scalars[index]
+                if ch == "%", startsComment { break }
                 consume(ch)
                 if ch == "}", depth <= 0 {
                     // A trailing % comment belongs to this line. Only resume
                     // when the next non-space character starts a new record.
-                    let end = line.index(after: index)
-                    if let next = line[end...].firstIndex(where: { !$0.isWhitespace }), line[next] == "@" {
+                    let end = scalars.index(after: index)
+                    if let next = scalars[end...].firstIndex(where: { !$0.properties.isWhitespace }), scalars[next] == "@" {
                         recordEnd = end
                         nextRecord = next
                     }
@@ -296,7 +319,12 @@ public struct BibParser {
             escaped = false
         }
 
-        mutating func consume(_ ch: Character) {
+        /// Whether a `%` here hides the rest of the line. In `@comment` it is text.
+        private var startsComment: Bool {
+            depth == 1 && !inQuote && directive != "comment" && !(directive == nil && inKey)
+        }
+
+        mutating func consume(_ ch: Unicode.Scalar) {
             if ch == "{" {
                 depth += 1
             } else if ch == "}" {
@@ -304,8 +332,10 @@ public struct BibParser {
             } else if ch == "\"", depth == 1, !escaped, inQuote || expectingValue {
                 inQuote.toggle()
             }
-            if !ch.isWhitespace {
-                expectingValue = depth == 1 && !inQuote && (ch == "=" || ch == "#")
+            if !ch.properties.isWhitespace {
+                let opensValue = ch == "=" || ch == "#" || ch == "{" && directive == "preamble"
+                expectingValue = opensValue && depth == 1 && !inQuote && directive != "comment"
+                if ch == ",", depth == 1 { inKey = false }
             }
             escaped = ch == "\\" && !escaped
         }
@@ -313,10 +343,10 @@ public struct BibParser {
 
     /// Return nil on truncation instead of constructing a reversed String range.
     private static func extractValue(from text: String) -> (value: String, remaining: String)? {
-        let s = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !s.isEmpty, !s.hasPrefix(",") else { return nil }
+        let s = text.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars
+        guard let first = s.first, first != "," else { return nil }
 
-        if s.hasPrefix("{") || s.hasPrefix("\"") {
+        if first == "{" || first == "\"" {
             var delimiters = Delimiters(depth: 1, expectingValue: true)
             for idx in s.indices {
                 delimiters.consume(s[idx])
@@ -329,13 +359,16 @@ public struct BibParser {
             }
             return nil
         } else {
-            // Numeric or simple value (until comma or closing brace)
+            // Numeric or simple value: until a comma, comment or closing brace
+            // that is not part of a value joined with #, as in jul # ", 2020".
+            var delimiters = Delimiters(depth: 1)
             var endIdx = s.endIndex
             for idx in s.indices {
-                if s[idx] == "," || s[idx] == "}" {
+                if delimiters.depth == 1, !delimiters.inQuote, [",", "}", "%"].contains(s[idx]) {
                     endIdx = idx
                     break
                 }
+                delimiters.consume(s[idx])
             }
             let value = String(s[s.startIndex..<endIdx])
                 .trimmingCharacters(in: .whitespacesAndNewlines)
