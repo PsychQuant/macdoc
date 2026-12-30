@@ -23,7 +23,7 @@ enum SlotDesignationParser {
         var designations: [SlotDesignation] = []
         var nameByParaId: [String: String] = [:]
         for raw in arguments {
-            let pieces = raw.split(separator: "=", maxSplits: 1)
+            let pieces = raw.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
             guard pieces.count == 2, !pieces[0].isEmpty, !pieces[1].isEmpty else {
                 throw SlotDesignationError.malformed(raw)
             }
@@ -93,9 +93,10 @@ struct SlotInlineContent: Equatable {
 
     /// Counts, per requested paragraph id, the run children that are not
     /// text: `w:tab`/`w:ptab`, `w:sym`, `w:br`/`w:cr`, and pictures or
-    /// embedded objects (`w:drawing`, `w:pict`, `w:object`, or an
-    /// `mc:AlternateContent` holding them, counted once). An `mc:Fallback`
-    /// repeats what its `mc:Choice` holds and is not counted. Tab stops in
+    /// embedded objects (`w:drawing`, `w:pict`, `w:object`). Use the first
+    /// choice of each `mc:AlternateContent` for these advisory counts.
+    /// Other choices and the fallback are alternative representations.
+    /// The wrapper itself is not a picture. Tab stops in
     /// `w:pPr` are not run children and are not counted. Paragraphs nested in
     /// a counted picture (text boxes) belong to the picture. A paragraph id
     /// that is not found, or a document that cannot be parsed, yields no entry.
@@ -122,7 +123,9 @@ struct SlotInlineContent: Equatable {
         /// starting with the paragraph itself; empty outside a target.
         private var stack: [String] = []
         private var current: (paraId: String, content: SlotInlineContent)?
-        /// Depth (in `stack`) of a counted object whose descendants are skipped.
+        /// Stack depths of alternate-content wrappers with a choice already read.
+        private var chosenAlternatives: Set<Int> = []
+        /// Depth of a counted object or an unused alternative we are skipping.
         private var skipFromDepth: Int?
         /// Local names of the open elements outside a target paragraph.
         private var outside: [String] = []
@@ -156,16 +159,22 @@ struct SlotInlineContent: Equatable {
             }
             defer { stack.append(local) }
             if skipFromDepth != nil { return }
-            if local == "Fallback" {
-                skipFromDepth = stack.count
+            if stack.last == "AlternateContent" {
+                if local == "Fallback" || (local == "Choice" && !chosenAlternatives.insert(stack.count).inserted) {
+                    skipFromDepth = stack.count
+                }
                 return
             }
-            guard stack.last == "r" else { return }
+            // A choice can wrap whole runs or take the place of children
+            // inside one run. Count its contents at the original level.
+            guard stack.last == "r" ||
+                    (stack.last == "Choice" && stack.suffix(3).elementsEqual(["r", "AlternateContent", "Choice"]))
+            else { return }
             switch local {
             case "tab", "ptab": current?.content.tabs += 1
             case "sym": current?.content.symbols += 1
             case "br", "cr": current?.content.breaks += 1
-            case "drawing", "pict", "object", "AlternateContent":
+            case "drawing", "pict", "object":
                 current?.content.objects += 1
                 skipFromDepth = stack.count
             default: break
@@ -178,6 +187,7 @@ struct SlotInlineContent: Equatable {
                 outside.removeLast()
                 return
             }
+            if stack.last == "AlternateContent" { chosenAlternatives.remove(stack.count) }
             stack.removeLast()
             if let depth = skipFromDepth, stack.count <= depth { skipFromDepth = nil }
             if stack.isEmpty, let finished = current {

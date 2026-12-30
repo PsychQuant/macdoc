@@ -35,7 +35,18 @@ When a document's `word/document.xml` rides the raw channel (no DSL upgrade), sl
 
 ### Requirement: Raw-channel slot substitution preserves everything outside the designated paragraph
 
-Executing a raw-channel-slotted script SHALL apply each substitution as run-level surgery on the carried XML: the designated `<w:p>` element — located with the same structure-aware scanning as designation, including paragraphs nested inside `<w:txbxContent>` and self-closing forms — keeps its paragraph properties, and its remaining children are replaced by a single run carrying the dominant text run's run properties and one text element with the substituted value (XML-escaped; values containing characters forbidden by XML 1.0 SHALL be refused, not written). Every byte of the carried part outside the designated paragraphs, and every other part, SHALL remain identical to the unslotted rebuild, and the substituted part SHALL remain well-formed XML — the execution SHALL verify well-formedness after surgery and fail loudly rather than write a corrupt part. Execution SHALL apply the designation guards again at import time (unknown slot name bound in the directive, paraId no longer locatable, or carried by more than one `<w:p>` SHALL fail loudly, never silently skip). When a provided slot value equals the exported default, the execution SHALL leave the carried part untouched for that slot (identity shortcut), so an all-default execution reproduces the reference byte-equal and the existing byte-equal verification applies unchanged.
+A raw slot SHALL locate its designated `<w:p>` by the same structure-aware scan used for designation, including paragraphs nested in `<w:txbxContent>` and self-closing paragraphs. It SHALL retain the paragraph properties and rebuild the remaining children using the formatting rules below. Text SHALL be XML-escaped. The executor SHALL reject characters forbidden by XML 1.0, unknown slot names, missing or duplicate target paragraphs, and malformed XML after substitution. Every byte outside the designated paragraphs and every other part SHALL remain identical to the unslotted rebuild. A value equal to its exported default SHALL leave the carried XML untouched.
+
+For changed values, select the longest run containing at least one character other than whitespace or `_`. Compare total text length and keep the first on ties. If none qualify, use the longest run, falling back to the paragraph mark when no run exists. A plain run can supply the main formatting even when another run has explicit properties.
+
+When all runs contain only whitespace or underscores, preserve the previous single-run behavior. In a paragraph with visible text, the default output is one run. For an underlined placeholder, select the longest nonempty whitespace-only run with a direct `w:rPr/w:u` whose `w:val` is not `none`. Ignore historical properties inside `w:rPrChange`. If such a run exists, each non-leading sequence of at least three U+0020 spaces SHALL form its own run using that placeholder's properties. This includes trailing spaces. All other text retains the main formatting. Every generated `w:t` SHALL have `xml:space="preserve"`.
+
+#### Scenario: a partially filled line preserves only its remaining blank
+
+- **GIVEN** a plain label and a longer run of underlined spaces
+- **WHEN** the value is `手機：0912   電子郵件：x`
+- **THEN** the two text runs remain plain and only the three middle spaces carry the placeholder formatting
+- **AND** leading spaces, one or two intervening spaces, and a template without underlined blanks do not trigger a split
 
 #### Scenario: all-default execution stays byte-equal
 
@@ -60,3 +71,21 @@ Executing a raw-channel-slotted script SHALL apply each substitution as run-leve
 - **GIVEN** a designated `<w:p>` that contains a `<w:txbxContent>` with its own inner `<w:p>`
 - **WHEN** the slot executes with a new value
 - **THEN** the surgery replaces the entire designated paragraph (depth-aware close matching, not first `</w:p>`), the output part parses as well-formed XML, and sibling content is byte-identical
+
+### Requirement: Changed slot values occupy one line
+
+For raw, operation-level and DSL slots, the importer SHALL reject a changed value containing LF, CR or a horizontal tab. The error SHALL identify the slot and the resulting document SHALL NOT be published. Untouched exported defaults remain replayable. The exporter SHALL preserve enough of the original text to distinguish an unchanged default containing such characters from a changed value.
+
+#### Scenario: changed text contains a tab or newline
+
+- **GIVEN** a slot named `applicant` whose default is a plain name
+- **WHEN** a replacement contains a tab, LF, CR or CRLF
+- **THEN** rendering fails, reports `applicant` and leaves the output path unchanged
+- **AND** the corresponding value separated by ordinary spaces succeeds
+
+#### Scenario: compatibility alternatives in a designated paragraph
+
+- **GIVEN** a paragraph with multiple `mc:Choice` alternatives and a fallback
+- **WHEN** the CLI reports the inline content lost by replacing the paragraph
+- **THEN** it estimates counts from the first choice only, whether the wrapper is inside a run or encloses runs
+- **AND** it counts tabs, symbols, breaks and objects by their elements, without counting a compatibility wrapper itself as a picture

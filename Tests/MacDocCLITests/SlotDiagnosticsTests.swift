@@ -27,6 +27,39 @@ final class SlotDiagnosticsTests: XCTestCase {
         XCTAssertEqual(try SlotDesignationParser.parse(["a=1", "b=2"]).map(\.name), ["a", "b"])
     }
 
+    func testMissingSlotNameCannotBeSilentlyShiftedPastEquals() throws {
+        for argument in ["=title=0000A001", "==title=0000A001", "=0000A001", "title="] {
+            XCTAssertThrowsError(try SlotDesignationParser.parse([argument])) { error in
+                XCTAssertEqual(error as? SlotDesignationError, .malformed(argument))
+            }
+        }
+        // Only the first separator belongs to the CLI. Preserve the rest of the ID.
+        let valid = try SlotDesignationParser.parse(["title=custom=id"])
+        XCTAssertEqual(valid.first?.paraId, "custom=id")
+    }
+
+    func testAlternateRunsDoNotCountEveryChoiceOrTreatTextAsPictures() {
+        let body = """
+        <w:p w14:paraId="0000A001">
+            <mc:AlternateContent>
+                <mc:Choice Requires="w14"><w:r><w:drawing/></w:r></mc:Choice>
+                <mc:Choice Requires="w"><w:r><w:pict/><w:tab/></w:r></mc:Choice>
+                <mc:Fallback><w:r><w:pict/></w:r></mc:Fallback>
+            </mc:AlternateContent>
+            <w:r><mc:AlternateContent>
+                <mc:Choice Requires="w14"><w:tab/><w:sym w:font="Wingdings" w:char="F06F"/></mc:Choice>
+                <mc:Fallback><w:br/></mc:Fallback>
+            </mc:AlternateContent></w:r>
+            <w:r><mc:AlternateContent>
+                <mc:Choice Requires="w14"><w:t>文字</w:t></mc:Choice>
+                <mc:Fallback><w:drawing/></mc:Fallback>
+            </mc:AlternateContent><w:br/></w:r>
+        </w:p>
+        """
+        let counts = SlotInlineContent.scan(paraIds: ["0000A001"], documentXML: doc(body))
+        XCTAssertEqual(counts["0000A001"], SlotInlineContent(tabs: 1, symbols: 1, breaks: 1, objects: 1))
+    }
+
     func testScanCountsRunChildrenOnly() {
         let body = "<w:p w14:paraId=\"0000A001\"><w:pPr><w:tabs><w:tab w:val=\"right\" w:pos=\"9000\"/></w:tabs></w:pPr>"
             + "<w:r><w:t>節標題</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t>(1)</w:t></w:r></w:p>"
