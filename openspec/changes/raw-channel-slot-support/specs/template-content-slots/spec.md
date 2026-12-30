@@ -74,7 +74,7 @@ When all runs contain only whitespace or underscores, preserve the previous sing
 
 ### Requirement: Changed slot values occupy one line
 
-For raw, operation-level and DSL slots, the importer SHALL reject a changed value containing LF, CR or a horizontal tab. The error SHALL identify the slot and the resulting document SHALL NOT be published. Untouched exported defaults remain replayable. The exporter SHALL preserve enough of the original text to distinguish an unchanged default containing such characters from a changed value.
+For raw, operation-level and DSL slots, the importer SHALL reject a changed value containing LF, CR or a horizontal tab. The error SHALL identify the slot and the resulting document SHALL NOT be published. Untouched defaults from the updated exporter remain replayable. An older DSL-only script with a tab or line break in a default has no original text to compare, so it requires a fresh export from the source document. The exporter SHALL preserve enough of the original text to distinguish an unchanged default containing such characters from a changed value.
 
 #### Scenario: changed text contains a tab or newline
 
