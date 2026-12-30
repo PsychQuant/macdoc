@@ -76,13 +76,10 @@ MCP namespace: `mcp__che-word-mcp__<tool>`.
 
 ### Plugin vs Binary Version Sync
 
-| 改動類型 | 處理 |
-|----------|------|
-| 改 plugin shell（skill、CLAUDE.md、wrapper、`.mcp.json`） | `/plugin-tools:plugin-update che-word-mcp` |
-| 改 binary source（新 tool、bug fix、ooxml-swift 升級） | 先 `/mcp-tools:mcp-deploy`（在 `mcp/che-word-mcp/`）→ 發 GitHub Release → 再跑 `plugin-update` |
-| 同時改兩邊 | `plugin-update`（v1.11+ 會 detect 依賴不同步並 prompt 連動 mcp-deploy） |
+Plugin 的 `version` 與 `binary_version` 一律同號。修改 MCP server、相依套件或 plugin shell（含文件與 skill）時，都依下列順序發版。
 
-Plugin shell 與 binary 版本獨立。Plugin shell 升 minor 反映文件/skill/CLAUDE.md 變動；binary 版升反映 MCP server 內部新增 tool 或修 bug。
+1. 在 `PsychQuant/che-word-mcp` 發布比現有 plugin 與 binary 版本都高的 GitHub Release，附上執行檔及 SHA-256。
+2. 在 macdoc 根目錄執行 `scripts/marketplace-pins.sh update che-word-mcp --dry-run` 核對更新內容，再移除 `--dry-run` 執行。腳本會同步兩份清單與 submodule，並在本機建立提交。
 
 ## `false` 是明確取消（binary 4.0.11+；PsychQuant/macdoc#173、#174）
 
