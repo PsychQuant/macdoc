@@ -4,6 +4,66 @@ import BiblatexAPA
 
 final class APAStylerTests: XCTestCase {
 
+    func testArticleNumberIsNotAPageRange() {
+        for (pages, expected) in [("", "Article e12-34"), ("   ", "Article e12-34"), ("10--19", "10–19")] {
+            let entry = makeEntry(type: "ARTICLE", fields: ["eid": "{e12-34}", "PAGES": pages])
+            guard case .article(let article) = APAStyler.style(entry) else { return XCTFail("Expected article") }
+            XCTAssertEqual(article.articleNumber, "e12-34")
+            XCTAssertEqual(article.locator, expected)
+        }
+        let empty = makeEntry(type: "ARTICLE", fields: ["EID": "  "])
+        guard case .article(let article) = APAStyler.style(empty) else { return XCTFail("Expected article") }
+        XCTAssertNil(article.locator)
+    }
+
+    func testOnlySoftwareAddsVersionAndType() {
+        let cases = [
+            ("software", "2.0", " ", " (Version 2.0)"),
+            ("SOFTWARE", "", "{R} package", " [R package]"),
+            ("SOFTWARE", " ", " ", ""),
+            ("ONLINE", "2.0", "Manual", ""),
+            ("MISC", "2.0", "Manual", ""),
+        ]
+        for (type, version, addon, expected) in cases {
+            let entry = makeEntry(type: type, fields: [
+                "TITLE": "Toolkit", "version": version, "titleaddon": addon,
+            ])
+            guard case .online(let ref) = APAStyler.style(entry) else { return XCTFail("Expected online reference") }
+            XCTAssertEqual(ref.title, "Toolkit")
+            XCTAssertEqual(ref.titleSuffix, expected)
+        }
+    }
+
+    func testNarrativeJoinerPreservesAmpersandsInsideNames() {
+        let entry = makeEntry(type: "ARTICLE", fields: [
+            "AUTHOR": "{Arts & Sciences} and Doe, Jane", "DATE": "2001",
+        ])
+        XCTAssertEqual(APAStyler.formatNarrativeCitation(entry), "Arts & Sciences and Doe (2001)")
+        XCTAssertEqual(APAStyler.formatCitation(entry), "(Arts & Sciences & Doe, 2001)")
+        XCTAssertEqual(formatCitationAuthors(entry), "Arts & Sciences & Doe")
+    }
+
+    func testOthersIsEtAlInBothCitationForms() {
+        for (author, narrative, parenthetical) in [
+            ("Smith, John and others", "Smith et al. (2001)", "(Smith et al., 2001)"),
+            ("Smith, John and {others}", "Smith and others (2001)", "(Smith & others, 2001)"),
+            ("Smith, John and Others, Jane", "Smith and Others (2001)", "(Smith & Others, 2001)"),
+        ] {
+            let entry = makeEntry(type: "ARTICLE", fields: ["AUTHOR": author, "DATE": "2001"])
+            XCTAssertEqual(APAStyler.formatNarrativeCitation(entry), narrative)
+            XCTAssertEqual(APAStyler.formatCitation(entry), parenthetical)
+        }
+    }
+
+    func testAuthorListMayBeWrappedAroundAnd() {
+        for separator in [" and ", " and\n", "\n\tand ", "\r\n  and\t"] {
+            let entry = makeEntry(type: "ARTICLE", fields: [
+                "AUTHOR": "Satorra, Albert\(separator)Bentler, Peter M.", "DATE": "2001",
+            ])
+            XCTAssertEqual(APAStyler.formatNarrativeCitation(entry), "Satorra and Bentler (2001)", separator.debugDescription)
+        }
+    }
+
     // MARK: - Style produces correct case
 
     func testStyleArticle() {

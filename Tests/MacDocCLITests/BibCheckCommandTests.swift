@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+@testable import MacDocCLI
 
 /// `macdoc bib validate`, `fix` and `diff-zotero` (#379).
 final class BibCheckCommandTests: XCTestCase {
@@ -79,7 +80,8 @@ final class BibCheckCommandTests: XCTestCase {
 
     func testFixLeavesWhatItWouldDamage() throws {
         for line in ["month = jan", "% a note", "note = \"a\" # \"b\"", "publisher = acm # { Press}",
-                     "volume = {1}, % a note", "note = {a},\n  note = {b}"] {
+                     "volume = {1}, % a note", "note = {a},\n  note = {b}",
+                     "month = \"10~\" # jan", "volume = 12 # \"a, b\"", "pages = 1 # \", \" # 9", "note = \"x } y\""] {
             let text = old.replacingOccurrences(of: "  title = {T},", with: "  title = {T},\n  \(line),")
             let path = try file(text)
             let result = try bib("fix", path, "--apply")
@@ -89,10 +91,79 @@ final class BibCheckCommandTests: XCTestCase {
         }
     }
 
-    /// The parser takes the entries after a single quote mark for a part of the entry before them.
+    /// The two become one field when the entry is written, and one value would be lost.
+    func testFixLeavesAnEntryWithTwoFieldsOfTheSameMeaning() throws {
+        for line in ["Title = {U}", "journaltitle = {K}", "date = {2021-05}"] {
+            let text = old.replacingOccurrences(of: "  title = {T},", with: "  title = {T},\n  \(line),")
+            let path = try file(text)
+            let result = try bib("fix", path, "--apply")
+            XCTAssertEqual(result.exitCode, 0, result.stderr)
+            XCTAssertTrue(result.stdout.contains("1 筆需要手動修改"), line)
+            XCTAssertEqual(try String(contentsOfFile: path, encoding: .utf8), text, line)
+        }
+        // With the same value in both, or the year in the full date as well, there is nothing to lose.
+        for line in ["journaltitle = {J}", "date = {2020-05}"] {
+            let path = try file(old.replacingOccurrences(of: "  title = {T},", with: "  title = {T},\n  \(line),"))
+            XCTAssertTrue(try bib("fix", path, "--apply").stdout.contains("1 筆已修正"), line)
+        }
+    }
+
+    func testPercentSignsInAnUnbracedAddressAreKept() throws {
+        let path = try file("@misc{web, url = http://x.org/a%20b, year = 2020}\n@misc{off, note = 50% off, year = 2020}\n")
+        let result = try bib("list", path)
+        XCTAssertNotEqual(result.exitCode, 0, result.stdout)
+        XCTAssertTrue(result.stderr.contains("第 2 行") && result.stderr.contains("共 1 筆"), result.stderr)
+        XCTAssertEqual(try bib("list", file("@misc{web, url = http://x.org/a%20b, year = 2020}\n")).stdout, "web\n")
+    }
+
+    func testTextOutsideEntriesThatLooksLikeAFieldIsExplained() throws {
+        let result = try bib("list", file("Version = 3\n" + good))
+        XCTAssertNotEqual(result.exitCode, 0, result.stdout)
+        XCTAssertTrue(result.stderr.contains("第 1 行") && result.stderr.contains("條目外"), result.stderr)
+        XCTAssertEqual(try bib("list", file("% Version = 3\n" + good)).stdout, "good\n")
+    }
+
+    func testLiteralInchMarkKeepsNextEntryDuringListingValidationAndFix() throws {
+        let text = old.replacingOccurrences(of: "{T}", with: #"{A 5" disk}"#) + "\n\n" + good + "\n"
+        let path = try file(text)
+        let listed = try bib("list", path)
+        XCTAssertEqual(listed.exitCode, 0, listed.stderr)
+        XCTAssertEqual(listed.stdout, "old\ngood\n")
+        XCTAssertEqual(try bib("validate", path, "--key", "good").exitCode, 0)
+        let fixed = try bib("fix", path, "--apply", "--key", "old")
+        XCTAssertEqual(fixed.exitCode, 0, fixed.stderr)
+        let written = try String(contentsOfFile: path, encoding: .utf8)
+        XCTAssertTrue(written.contains(#"TITLE = {A 5" disk}"#), written)
+        XCTAssertTrue(written.hasSuffix("\n\n" + good + "\n"), written)
+    }
+
+    func testListingIgnoresExamplesInsideMultilineComments() throws {
+        let text = "@comment{\n@article{example, title={T}}\n}\n" + good
+        let result = try bib("list", file(text))
+        XCTAssertEqual(result.exitCode, 0, result.stderr)
+        XCTAssertEqual(result.stdout, "good\n")
+    }
+
+    func testTruncatedFinalRecordStopsAllReadersBeforeOutput() throws {
+        let path = try file(good + "\n@article{bad, title = {No closing brace")
+        let output = folder.appendingPathComponent("refs.md")
+        try "untouched".write(to: output, atomically: true, encoding: .utf8)
+        for arguments in [
+            ["bib", "list", path], ["bib", "to-html", path], ["bib", "to-json", path, "--key", "good"],
+            ["bib", "to-md", path, "--output", output.path], ["convert", "--to", "md", path, "--stdout"],
+            ["bib", "validate", path], ["bib", "fix", path, "--apply"], ["bib", "diff-zotero", path]
+        ] {
+            let result = try CLITestHelper.run(arguments)
+            XCTAssertNotEqual(result.exitCode, 0, result.stdout)
+            XCTAssertTrue(result.stderr.contains("第 10 行"), result.stderr)
+            XCTAssertTrue(result.stdout.isEmpty, result.stdout)
+        }
+        XCTAssertEqual(try String(contentsOf: output, encoding: .utf8), "untouched")
+    }
+
     func testEntriesThatCannotBeReadAreNotLost() throws {
-        for title in ["A 5\" disk", "An { open brace"] {
-            let text = old.replacingOccurrences(of: "{T}", with: "{\(title)}") + "\n\n" + good + "\n"
+        for value in ["{An { open brace}", "\"An open quote"] {
+            let text = old.replacingOccurrences(of: "{T}", with: value) + "\n\n" + good + "\n"
             let path = try file(text)
             for arguments in [["validate", path], ["fix", path, "--apply"], ["fix", path, "--apply", "--key", "old"]] {
                 let result = try CLITestHelper.run(["bib"] + arguments)
@@ -101,6 +172,102 @@ final class BibCheckCommandTests: XCTestCase {
             }
             XCTAssertEqual(try String(contentsOfFile: path, encoding: .utf8), text)
         }
+    }
+
+    func testFixWritesNothingWhenFieldsFellOutOfTheirEntry() throws {
+        let text = old.replacingOccurrences(of: "{T},", with: "{T}},") + "\n\n" + good + "\n"
+        let path = try file(text)
+        for arguments in [["list", path], ["validate", path], ["fix", path, "--apply"]] {
+            let result = try CLITestHelper.run(["bib"] + arguments)
+            XCTAssertNotEqual(result.exitCode, 0, result.stdout)
+            XCTAssertTrue(result.stderr.contains("第 4 行"), result.stderr)
+        }
+        XCTAssertEqual(try String(contentsOfFile: path, encoding: .utf8), text)
+    }
+
+    func testQuotedTitleWithAnInchMarkIsReportedByLine() throws {
+        let text = good + "\n" + old.replacingOccurrences(of: "{T}", with: #""A 5" disk""#) + "\n"
+        let result = try bib("list", file(text))
+        XCTAssertNotEqual(result.exitCode, 0, result.stdout)
+        XCTAssertTrue(result.stderr.contains("第 10 行"), result.stderr)
+    }
+
+    func testEntryBehindAnotherOneOnTheLineIsListedAndFixed() throws {
+        let path = try file(good + "," + old + "\n@todo check\n")
+        XCTAssertEqual(try bib("list", path).stdout, "good\nold\n")
+        XCTAssertEqual(try bib("fix", path, "--apply", "--key", "old").exitCode, 0)
+        let written = try String(contentsOfFile: path, encoding: .utf8)
+        XCTAssertTrue(written.hasPrefix(good + ",@ARTICLE{old,\n"), written)
+        XCTAssertTrue(written.hasSuffix("}\n@todo check\n"), written)
+    }
+
+    func testFixKeepsANumberSignInAText() throws {
+        let path = try file(old.replacingOccurrences(of: "{T}", with: "{Issue #5 of C#}"))
+        XCTAssertEqual(try bib("fix", path, "--apply").exitCode, 0)
+        XCTAssertTrue(try String(contentsOfFile: path, encoding: .utf8).contains("TITLE = {Issue #5 of C#}"))
+    }
+
+    func testFixRetainsPhysicalNewlinesAndUnselectedBytes() throws {
+        for newline in ["\r\n", "\r"] {
+            let prefix = "% untouched\n" + good.replacingOccurrences(of: "\n", with: newline) + newline
+            let selected = old.replacingOccurrences(of: "\n", with: newline)
+            let suffix = newline + "% unchanged\r\n" + noDate + "\n"
+            let path = try file(prefix + selected + suffix)
+            let result = try bib("fix", path, "--apply", "--key", "old")
+            XCTAssertEqual(result.exitCode, 0, result.stderr)
+            let written = try String(contentsOfFile: path, encoding: .utf8)
+            XCTAssertTrue(written.utf8.starts(with: prefix.utf8))
+            XCTAssertTrue(written.utf8.reversed().starts(with: suffix.utf8.reversed()))
+            let changed = written.dropFirst(prefix.count).dropLast(suffix.count)
+            XCTAssertTrue(changed.hasPrefix("@ARTICLE{old,"))
+            XCTAssertTrue(changed.filter(\.isNewline).allSatisfy { String($0) == newline })
+        }
+    }
+
+    func testFixKeepsTheByteOrderMark() throws {
+        let path = try file("\u{FEFF}" + old + "\n" + good + "\n")
+        let result = try bib("fix", path, "--apply", "--key", "old")
+        XCTAssertEqual(result.exitCode, 0, result.stderr)
+        let written = try Data(contentsOf: URL(fileURLWithPath: path))
+        XCTAssertTrue(written.starts(with: "\u{FEFF}@ARTICLE{old,".utf8), String(decoding: written, as: UTF8.self))
+        XCTAssertTrue(written.reversed().starts(with: ("}\n" + good + "\n").utf8.reversed()))
+        XCTAssertEqual(try bib("list", path).stdout, "old\ngood\n")
+    }
+
+    func testFixDoesNotTakeALineSeparatorInAValueForALineBreak() throws {
+        let line = old.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "{T}", with: "{A\u{2028}B}")
+        let path = try file(line)
+        let result = try bib("fix", path, "--apply")
+        XCTAssertEqual(result.exitCode, 0, result.stderr)
+        let written = try String(contentsOfFile: path, encoding: .utf8)
+        XCTAssertTrue(written.hasPrefix("@ARTICLE{old,\n"), written)
+        XCTAssertEqual(written.filter { $0 == "\u{2028}" }.count, 1, written)
+    }
+
+    func testPercentSignInADirectiveDoesNotStopTheReaders() throws {
+        let path = try file("@comment{50% done}\n@preamble{\"\\x{y} % note\"}\n" + good + "\n")
+        XCTAssertEqual(try bib("list", path).stdout, "good\n")
+        XCTAssertEqual(try bib("validate", path).exitCode, 0)
+    }
+
+    func testFixTargetsOneOfTwoRecordsOnTheSameLine() throws {
+        let first = #"@article{first, title={A 5" disk}}"# + " \t"
+        let selected = old.replacingOccurrences(of: "\n", with: " ")
+        let path = try file(first + selected + "\r\n")
+        XCTAssertEqual(try bib("list", path).stdout, "first\nold\n")
+        let result = try bib("fix", path, "--apply", "--key", "old")
+        XCTAssertEqual(result.exitCode, 0, result.stderr)
+        let written = try String(contentsOfFile: path, encoding: .utf8)
+        XCTAssertTrue(written.hasPrefix(first + "@ARTICLE{old,\r\n"), written)
+        XCTAssertTrue(written.hasSuffix("}\r\n"), written)
+        XCTAssertEqual(try bib("list", path).stdout, "first\nold\n")
+    }
+
+    func testShorterFileIsNotOverwrittenAfterParsing() throws {
+        let snapshot = good + "\r\n" + old
+        let path = try file("% shorter")
+        XCTAssertThrowsError(try MacDoc.Bib.Fix.writeIfUnchanged("replacement", replacing: snapshot, at: path))
+        XCTAssertEqual(try String(contentsOfFile: path, encoding: .utf8), "% shorter")
     }
 
     func testFixChangesOnlyTheEntryItself() throws {

@@ -83,6 +83,13 @@ MCP：`export_script(..., slots: [{name, para_id}])`
 
 > ⚠️ **raw-channel slot 需要 macdoc CLI 0.8.0+，或 che-word-mcp 4.0.6+。** CLI 0.7.0 的 export 與 render 表現不一樣（以 0.7.0 與 0.8.0 兩個官方 release binary 實測，見 PsychQuant/macdoc#198）：export（`reverse --slot`）會直接報錯，說找不到段落；**render 不會報錯**，它把 `// @slot-raw` 當成一般註解略過，照樣印「已寫入」、exit 0，但輸出的是**沒填值的模板**（PsychQuant/macdoc#198）。che-word-mcp 4.0.6 以前的 `execute_script` **沒有實測過**；它和 CLI 用的是同一個 ooxml-swift importer，推測也一樣沉默，但未經驗證。腳本和 render 用的 binary 不一定是同一版，所以填官方表單之前先確認 `macdoc --version`；render 完成後用下面最後一點的方式核對填入的值確實在文件裡。
 
+**每個 slot 請填一行純文字**，不要含換行或 tab；要分段，請把每個段落各設一個 slot。段落裡有定位點、符號、換行或圖片時，`reverse` 會對那個 slot 印一行警告，確認可以捨棄這些內容再填值。碰到 Word 的 `mc:AlternateContent`，警告只計算第一個有內容的選項；不同版本的 Word 可能採用不同的選項，最後仍要檢查輸出。
+
+**目前還沒有的兩項行為**（PsychQuant/macdoc#325、#343）。兩項都要由 ooxml-swift 提供；macdoc 目前用的 3.21.0 沒有，3.22.0 也沒有。在 CLI 與 che-word-mcp 各自換用含有這兩項的版本之前，請自己檢查：
+
+- **值裡的換行與 tab 不會被擋下**：它們會原樣寫進文字，render 照樣成功；Word 把換行顯示成一個空白，不會換行，也不會分段。之後的版本會指出 slot 名稱並停止寫檔；屆時，預設值本身就含這些字元的舊版純 DSL 腳本，要從原始 Word 文件重新匯出。
+- **待填空格的底線可能蓋到整段**：空格也算文字長度，段落裡最長的 run 若是一長串帶底線的空格，填好的整段連同標籤都會有底線。之後的版本會優先採用含可見文字的最長 run，並讓值裡留下的待填空格（連續三個以上、不在段首的半形空格）保留原本的底線；例如填 `甲欄：12   乙欄：x`，只有中間三個空格有底線。
+
 四個行為細節：
 
 - **替換語意是「坍縮為主 run」**：段落的 pPr（對齊、縮排等段落格式）保留，段內**所有其餘子內容**——多個 run、書籤錨點、超連結、內容控制項、修訂範圍標記——坍縮成一個 run，格式取文字最長那個 run 的 rPr（含藏在 hyperlink 等 inline 包裝內的 run）。**段落裡一個 run 都沒有時**（官方表單的待填欄位常見），改取段落標記的 `<w:pPr><w:rPr>`，與在 Word 空段落打字的行為一致；標記上的修訂資訊（`w:ins`／`w:del`／`w:rPrChange` 等）不會複製過去。這一點需要 CLI **0.9.0+** 或 che-word-mcp **4.1.0+**：較舊的版本填出的 run 沒有 rPr，Word 會套用 docDefaults，例如標楷體的欄位變成新細明體（PsychQuant/macdoc#199）。段內局部格式（例如只有一個字有底線）不會保留。表單填寫場景這正是要的行為；要保留 run 級混排格式或段內錨點的文件不適用 slot。
