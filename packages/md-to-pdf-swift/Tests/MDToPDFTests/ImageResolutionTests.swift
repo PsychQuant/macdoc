@@ -55,23 +55,44 @@ struct ImageResolutionTests {
         }
     }
 
-    @Test("the picture stays the same picture: its size on the page and its color")
-    func appearance() throws {
+    /// In Display P3 the color has the values (72, 126, 198), which are another color in
+    /// sRGB, so that file shows that a scaled image still states its color space.
+    @Test("the picture stays the same picture: its size on the page and its color", arguments: [false, true])
+    func appearance(displayP3: Bool) throws {
         let directory = try TemporaryDirectory()
+        let expected = [51, 128, 204]
         try directory.writePNG(
-            named: "red.png", width: 2000, height: 1000, color: CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
+            named: "blue.png", width: 2000, height: 1000,
+            color: CGColor(srgbRed: 51.0 / 255, green: 128.0 / 255, blue: 204.0 / 255, alpha: 1),
+            space: displayP3 ? CGColorSpace.displayP3 : CGColorSpace.sRGB
         )
+        // Rounding to 8 bits in two color spaces and in the JPEG: a few values.
+        func isExpected(_ color: [Int]) -> Bool {
+            zip(color, expected).allSatisfy { abs($0 - $1) <= 6 }
+        }
+
         var limited = MarkdownStyler()
         limited.maximumImagePPI = 150
-        let plain = try #require(MarkdownStyler().style("![圖](red.png)\n", baseDirectory: directory.url).text.firstAttachment)
-        let attachment = try #require(limited.style("![圖](red.png)\n", baseDirectory: directory.url).text.firstAttachment)
+        let plain = try #require(MarkdownStyler().style("![圖](blue.png)\n", baseDirectory: directory.url).text.firstAttachment)
+        let attachment = try #require(limited.style("![圖](blue.png)\n", baseDirectory: directory.url).text.firstAttachment)
         #expect(attachment.bounds == plain.bounds)
-        let bitmap = try #require(attachment.image?.representations.first as? NSBitmapImageRep)
-        #expect(bitmap.pixelsWide == 940)
-        let color = try #require(bitmap.colorAt(x: 470, y: 235)?.usingColorSpace(.sRGB))
-        #expect(color.redComponent > 0.97)
-        #expect(color.greenComponent < 0.03)
-        #expect(color.blueComponent < 0.03)
+        let image = try #require((attachment.image?.representations.first as? NSBitmapImageRep)?.cgImage)
+        #expect(image.width == 940 && image.height == 470)
+        let scaled = sRGBPixel(x: 470, y: 235, ofBitmap: image.width, by: image.height) {
+            $0.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        }
+        #expect(isExpected(scaled), "the scaled image: \(scaled)")
+
+        // What a reader of the PDF sees, with the limit and without it. The image covers the
+        // page from 72 pt to 523 pt across and from 72 pt to 297 pt down.
+        for ppi in [nil, 150] {
+            let output = try stored("blue.png", in: directory, ppi: ppi)
+            #expect(output.hasJPEG == (ppi != nil))
+            let provider = try #require(CGDataProvider(data: output.output.data as CFData))
+            let page = try #require(CGPDFDocument(provider)?.page(at: 1))
+            let color = sRGBPixel(x: 297, y: 185, ofBitmap: 596, by: 842) { $0.drawPDFPage(page) }
+            #expect(isExpected(color), "ppi \(ppi.map(String.init) ?? "none"): \(color)")
+        }
     }
 
     @Test("a JPEG below the limit is stored with its own data, one above it is scaled as it is turned")
