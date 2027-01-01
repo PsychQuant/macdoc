@@ -229,6 +229,8 @@ final class PDFFormCommandTests {
         #expect(first.exitCode == 0, "stderr: \(first.stderr)")
         let content = try String(contentsOf: tex, encoding: .utf8)
         #expect(content.contains("\\newcommand{\\BlankForm}{blank.pdf}"))
+        #expect(content.contains("\\IfFontExistsTF{PingFang TC}{\\setCJKmainfont{PingFang TC}}{\\setCJKmainfont{Heiti TC}}"))
+        #expect(!content.contains("\n\\setCJKmainfont{PingFang TC}"))
         #expect(content.split(separator: "\n").filter { $0.hasPrefix("% \\at{") }.count == 3)
 
         let second = try CLITestHelper.run(["pdf", "form-skeleton", "--pdf", dir.appendingPathComponent("blank.pdf").path,
@@ -399,6 +401,8 @@ final class PDFFormCommandTests {
         #expect(result.exitCode == 0, "stderr: \(result.stderr)")
         #expect(result.stdout.contains("\\documentclass{article}"))
         #expect(result.stdout.contains("\\newcommand{\\BlankForm}{\(blank.path)}"))
+        #expect(result.stdout.contains("\\IfFontExistsTF{PingFang TC}{\\setCJKmainfont{PingFang TC}}{\\setCJKmainfont{Heiti TC}}"))
+        #expect(!result.stdout.contains("\n\\setCJKmainfont{PingFang TC}"))
         #expect(result.stderr.isEmpty, "stderr: \(result.stderr)")
     }
 

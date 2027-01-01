@@ -97,6 +97,36 @@ final class WordFormCommandTests: XCTestCase {
         ])
     }
 
+    func testClassifyDistinguishesMissingAndMalformedIDsWithAndWithoutGrid() throws {
+        let dir = try tempDir()
+        let original = dir.appendingPathComponent("original.docx")
+        try makeForm(at: original)
+        let cases: [(name: String, body: String, missing: Int, malformed: Bool, listed: Int)] = [
+            ("none", "<w:p>\(run("不應列出"))</w:p><w:p/>", 2, false, 0),
+            ("mixed", "<w:p/>" + paragraph("not-an-id", run("不應列出"))
+                + paragraph("00000001", run("應列出")), 1, true, 1),
+            ("valid", paragraph("00000001", run("應列出")), 0, false, 1),
+            ("empty", "", 0, false, 0),
+        ]
+        for item in cases {
+            let file = dir.appendingPathComponent("\(item.name).docx")
+            let xml = "<w:document xmlns:w=\"\(Self.w)\" xmlns:w14=\"\(Self.w14)\"><w:body>\(item.body)</w:body></w:document>"
+            try DocxPackage.rewriteDocument(input: original, output: file, force: false) { _, _ in Data(xml.utf8) }
+            for flags in [[], ["--grid"]] {
+                let result = try CLITestHelper.run(["word", "form", "classify"] + flags + [file.path])
+                XCTAssertEqual(result.exitCode, 0, result.stderr)
+                XCTAssertEqual(result.stdout.split(separator: "\n").count, item.listed, result.stdout)
+                XCTAssertFalse(result.stdout.contains("不應列出"), result.stdout)
+                XCTAssertEqual(result.stderr.contains("略過 1 個 w14:paraId"), item.malformed, result.stderr)
+                XCTAssertEqual(result.stderr.contains("缺少 w14:paraId"), item.missing > 0, result.stderr)
+                if item.missing > 0 {
+                    XCTAssertTrue(result.stderr.contains("\(item.missing) 個段落缺少 w14:paraId"), result.stderr)
+                    XCTAssertTrue(result.stderr.contains("Word 另存"), result.stderr)
+                }
+            }
+        }
+    }
+
     /// A numbering part an XML parser rejects disables list-checkbox detection
     /// only, and the command says so on stderr.
     func testClassifyNotesAnUnreadableNumberingPart() throws {
@@ -228,6 +258,8 @@ final class WordFormCommandTests: XCTestCase {
         ])
         XCTAssertEqual(result.exitCode, 0, result.stderr)
         XCTAssertTrue(result.stderr.contains("填寫欄字級：9 pt"), result.stderr)
+        XCTAssertTrue(result.stderr.contains("未計入繼承的字級"), result.stderr)
+        XCTAssertTrue(result.stderr.contains("--field-size"), result.stderr)
         XCTAssertTrue(result.stderr.contains("已寫入:"), result.stderr)
         let xml = try documentXML(output)
         XCTAssertTrue(xml.contains("<w:vAlign w:val=\"center\"/>"))
