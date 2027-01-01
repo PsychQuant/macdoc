@@ -6,22 +6,45 @@ import SwiftSoup
 public struct HTMLConverter: DocumentConverter {
     public static let sourceFormat = "html"
 
-    public init() {}
+    /// 只在 `convertArticle` 裡有值；nil 時所有輸出與沒有公式功能時相同（macdoc#346）。
+    private let math: ArticleMath?
+
+    public init() {
+        self.math = nil
+    }
+
+    private init(math: ArticleMath) {
+        self.math = math
+    }
+
+    /// 只轉文章正文，並把公式轉成 `$…$`／`$$…$$`（macdoc#346）。
+    ///
+    /// 找不到正文時丟出 `HTMLArticleError.articleNotFound`，不會退回輸出整頁。
+    /// 轉不了的公式在 Markdown 裡保留原始內容，並列在 `unconvertedMath`。
+    public func convertArticle(
+        input: URL,
+        options: ConversionOptions = .default
+    ) throws -> ArticleConversion {
+        let document = try Self.parse(input)
+        let article = try ArticleExtractor.extract(from: document)
+        let math = ArticleMath(article: article)
+        let converter = HTMLConverter(math: math)
+
+        var output = CommonConverterSwift.StringOutput()
+        if options.includeFrontmatter {
+            try converter.emitFrontmatter(document: document, source: input, output: &output)
+        }
+        // 找到的元素本身可能是 `<div role="main">` 這類容器，只輸出它的內容。
+        try converter.emitContainer(article, options: options, output: &output)
+        return ArticleConversion(markdown: output.content, unconvertedMath: math.unconverted)
+    }
 
     public func convert<W: CommonConverterSwift.StreamingOutput>(
         input: URL,
         output: inout W,
         options: ConversionOptions
     ) throws {
-        let html: String
-        if let utf8 = try? String(contentsOf: input, encoding: .utf8) {
-            html = utf8
-        } else if let latin1 = try? String(contentsOf: input, encoding: .isoLatin1) {
-            html = latin1
-        } else {
-            html = try String(contentsOf: input, encoding: .utf8)
-        }
-        let document = try SwiftSoup.parse(html, "")
+        let document = try Self.parse(input)
 
         if options.includeFrontmatter {
             try emitFrontmatter(document: document, source: input, output: &output)
@@ -32,6 +55,18 @@ public struct HTMLConverter: DocumentConverter {
         } else {
             try emitBlockNodes(document.getChildNodes(), options: options, output: &output)
         }
+    }
+
+    private static func parse(_ input: URL) throws -> Document {
+        let html: String
+        if let utf8 = try? String(contentsOf: input, encoding: .utf8) {
+            html = utf8
+        } else if let latin1 = try? String(contentsOf: input, encoding: .isoLatin1) {
+            html = latin1
+        } else {
+            html = try String(contentsOf: input, encoding: .utf8)
+        }
+        return try SwiftSoup.parse(html, "")
     }
 
     private func emitFrontmatter<W: CommonConverterSwift.StreamingOutput>(
@@ -55,9 +90,28 @@ public struct HTMLConverter: DocumentConverter {
         options: ConversionOptions,
         output: inout W
     ) throws {
-        for node in nodes {
-            try emitBlock(node, options: options, output: &output)
+        guard math != nil else {
+            for node in nodes { try emitBlock(node, options: options, output: &output) }
+            return
         }
+        // 正文模式：兩個區塊之間連續的行內節點是同一段，照 HTML 的規則排在一起。
+        var inline: [Node] = []
+        func flush() throws {
+            let text = trimParagraphs(try renderInlineNodes(inline, options: options))
+            inline = []
+            guard !text.isEmpty else { return }
+            try output.writeLine(text)
+            try output.writeBlankLine()
+        }
+        for node in nodes {
+            if let element = node as? Element, isArticleBlock(element) {
+                try flush()
+                try emitBlock(element, options: options, output: &output)
+            } else {
+                inline.append(node)
+            }
+        }
+        try flush()
     }
 
     private func emitBlock<W: CommonConverterSwift.StreamingOutput>(
@@ -76,6 +130,13 @@ public struct HTMLConverter: DocumentConverter {
         guard let element = node as? Element else { return }
         let tag = element.tagName().lowercased()
 
+        if let formula = try math?.render(element).map(ArticleMath.tidyParagraphs) {
+            guard !formula.isEmpty else { return }
+            try output.writeLine(formula)
+            try output.writeBlankLine()
+            return
+        }
+
         if ignoredTags.contains(tag) {
             return
         }
@@ -83,13 +144,13 @@ public struct HTMLConverter: DocumentConverter {
         switch tag {
         case "h1", "h2", "h3", "h4", "h5", "h6":
             let level = Int(String(tag.dropFirst())) ?? 1
-            let text = trimMarkdownText(try renderInlineNodes(element.getChildNodes(), options: options))
+            let text = trimMarkdownText(try inlineOnly { try renderInlineNodes(element.getChildNodes(), options: options) })
             guard !text.isEmpty else { return }
             try output.writeLine("\(String(repeating: "#", count: max(1, min(level, 6)))) \(text)")
             try output.writeBlankLine()
 
         case "p":
-            let text = trimMarkdownText(try renderInlineNodes(element.getChildNodes(), options: options))
+            let text = trimParagraphs(try renderInlineNodes(element.getChildNodes(), options: options))
             guard !text.isEmpty else { return }
             try output.writeLine(text)
             try output.writeBlankLine()
@@ -125,22 +186,31 @@ public struct HTMLConverter: DocumentConverter {
             }
 
         default:
-            if containerTags.contains(tag) {
-                let childElements = element.children().array()
-                if childElements.contains(where: { blockTags.contains($0.tagName().lowercased()) }) {
-                    try emitBlockNodes(element.getChildNodes(), options: options, output: &output)
-                } else {
-                    let text = trimMarkdownText(try renderInlineNodes(element.getChildNodes(), options: options))
-                    guard !text.isEmpty else { return }
-                    try output.writeLine(text)
-                    try output.writeBlankLine()
-                }
+            // 正文模式裡走到這裡的都是區塊，例如放表格的 figure。
+            if math != nil || containerTags.contains(tag) {
+                try emitContainer(element, options: options, output: &output)
             } else {
-                let text = trimMarkdownText(try renderInlineNode(element, options: options, preserveWhitespace: false))
+                let text = trimParagraphs(try renderInlineNode(element, options: options, preserveWhitespace: false))
                 guard !text.isEmpty else { return }
                 try output.writeLine(text)
                 try output.writeBlankLine()
             }
+        }
+    }
+
+    private func emitContainer<W: CommonConverterSwift.StreamingOutput>(
+        _ element: Element,
+        options: ConversionOptions,
+        output: inout W
+    ) throws {
+        let childElements = element.children().array()
+        if math != nil || childElements.contains(where: { blockTags.contains($0.tagName().lowercased()) }) {
+            try emitBlockNodes(element.getChildNodes(), options: options, output: &output)
+        } else {
+            let text = trimParagraphs(try renderInlineNodes(element.getChildNodes(), options: options))
+            guard !text.isEmpty else { return }
+            try output.writeLine(text)
+            try output.writeBlankLine()
         }
     }
 
@@ -156,7 +226,7 @@ public struct HTMLConverter: DocumentConverter {
         for (index, item) in items.enumerated() {
             let prefix = ordered ? "\(startIndex + index). " : "- "
             let indent = String(repeating: "  ", count: depth)
-            let text = trimMarkdownText(try renderListItemInline(item, options: options))
+            let text = trimMarkdownText(try inlineOnly { try renderListItemInline(item, options: options) })
             if !text.isEmpty {
                 try output.writeLine("\(indent)\(prefix)\(text)")
             }
@@ -184,7 +254,7 @@ public struct HTMLConverter: DocumentConverter {
                 if blockTags.contains(tag) && tag != "p" {
                     let rendered = trimMarkdownText(try renderInlineNodes(element.getChildNodes(), options: options))
                     if !rendered.isEmpty {
-                        chunks.append(rendered)
+                        chunks.append(math?.setApart(rendered) ?? rendered)
                     }
                     continue
                 }
@@ -195,7 +265,7 @@ public struct HTMLConverter: DocumentConverter {
                 chunks.append(rendered)
             }
         }
-        return trimMarkdownText(chunks.joined())
+        return trimMarkdownText(joinInline(chunks))
     }
 
     private func emitBlockquote<W: CommonConverterSwift.StreamingOutput>(
@@ -224,7 +294,7 @@ public struct HTMLConverter: DocumentConverter {
     ) throws {
         let codeElement = pre.children().array().first { $0.tagName().lowercased() == "code" }
         let sourceElement = codeElement ?? pre
-        let code = trimTrailingNewlines(rawText(sourceElement, preserveWhitespace: true))
+        let code = trimTrailingNewlines(try rawText(sourceElement, preserveWhitespace: true))
         guard !code.isEmpty else { return }
         let language = codeElement.flatMap { detectCodeLanguage(from: $0) } ?? detectCodeLanguage(from: pre)
         if let language, !language.isEmpty {
@@ -242,6 +312,9 @@ public struct HTMLConverter: DocumentConverter {
         options: ConversionOptions,
         output: inout W
     ) throws {
+        if math != nil, let caption = table.children().array().first(where: { $0.tagName().lowercased() == "caption" }) {
+            try emitContainer(caption, options: options, output: &output)
+        }
         let rows = try table.select("tr").array()
         guard !rows.isEmpty else { return }
 
@@ -251,7 +324,9 @@ public struct HTMLConverter: DocumentConverter {
                 return tag == "th" || tag == "td"
             }
             return try cells.map { cell in
-                let rendered = try renderInlineNodes(cell.getChildNodes(), options: options)
+                math?.isInTableCell = true
+                defer { math?.isInTableCell = false }
+                let rendered = try inlineOnly { try renderInlineNodes(cell.getChildNodes(), options: options) }
                 return sanitizeTableCell(trimMarkdownText(rendered))
             }
         }.filter { !$0.isEmpty }
@@ -279,7 +354,19 @@ public struct HTMLConverter: DocumentConverter {
         options: ConversionOptions,
         preserveWhitespace: Bool = false
     ) throws -> String {
-        try nodes.map { try renderInlineNode($0, options: options, preserveWhitespace: preserveWhitespace) }.joined()
+        joinInline(try nodes.map { try renderInlineNode($0, options: options, preserveWhitespace: preserveWhitespace) })
+    }
+
+    /// 粗體、連結這類包在記號裡的內容。
+    private func renderWrapped(_ element: Element, options: ConversionOptions, preserveWhitespace: Bool) throws -> String {
+        trimMarkdownText(try inlineOnly {
+            try renderInlineNodes(element.getChildNodes(), options: options, preserveWhitespace: preserveWhitespace)
+        })
+    }
+
+    private func inlineOnly<T>(_ body: () throws -> T) rethrows -> T {
+        guard let math else { return try body() }
+        return try math.inlineOnly(body)
     }
 
     private func renderInlineNode(
@@ -288,6 +375,9 @@ public struct HTMLConverter: DocumentConverter {
         preserveWhitespace: Bool
     ) throws -> String {
         if let textNode = node as? TextNode {
+            if let math, !preserveWhitespace {
+                return try math.renderText(textNode, plain: renderPlainText)
+            }
             let text = preserveWhitespace ? textNode.getWholeText() : normalizeInlineWhitespace(textNode.getWholeText())
             return preserveWhitespace ? text : MarkdownEscaping.escape(text, context: .paragraph)
         }
@@ -295,26 +385,60 @@ public struct HTMLConverter: DocumentConverter {
         guard let element = node as? Element else { return "" }
         let tag = element.tagName().lowercased()
 
+        if let formula = try math?.render(element) {
+            return formula
+        }
+
+        let rendered = try renderInlineElement(element, tag: tag, options: options, preserveWhitespace: preserveWhitespace)
+        guard let math, !rendered.isEmpty else { return rendered }
+        if isArticleBlock(element) { return math.setApart(rendered) }
+        // 標記裡頭尾的空白不能留在 `**` 裡面，要移到外面，不能拿掉。
+        guard trimmedInlineTags.contains(tag) else { return rendered }
+        return (beginsWithSpace(element) ? " " : "") + rendered + (endsWithSpace(element) ? " " : "")
+    }
+
+    private func beginsWithSpace(_ node: Node) -> Bool {
+        if let textNode = node as? TextNode { return textNode.getWholeText().first?.isWhitespace == true }
+        return node.getChildNodes().first.map(beginsWithSpace) ?? false
+    }
+
+    private func endsWithSpace(_ node: Node) -> Bool {
+        if let textNode = node as? TextNode { return textNode.getWholeText().last?.isWhitespace == true }
+        return node.getChildNodes().last.map(endsWithSpace) ?? false
+    }
+
+    private func renderInlineElement(
+        _ element: Element,
+        tag: String,
+        options: ConversionOptions,
+        preserveWhitespace: Bool
+    ) throws -> String {
         switch tag {
         case "strong", "b":
-            return MarkdownInline.bold(trimMarkdownText(try renderInlineNodes(element.getChildNodes(), options: options, preserveWhitespace: preserveWhitespace)))
+            return MarkdownInline.bold(try renderWrapped(element, options: options, preserveWhitespace: preserveWhitespace))
 
         case "em", "i":
-            return MarkdownInline.italic(trimMarkdownText(try renderInlineNodes(element.getChildNodes(), options: options, preserveWhitespace: preserveWhitespace)))
+            return MarkdownInline.italic(try renderWrapped(element, options: options, preserveWhitespace: preserveWhitespace))
 
         case "del", "s", "strike":
-            return MarkdownInline.strikethrough(trimMarkdownText(try renderInlineNodes(element.getChildNodes(), options: options, preserveWhitespace: preserveWhitespace)))
+            return MarkdownInline.strikethrough(try renderWrapped(element, options: options, preserveWhitespace: preserveWhitespace))
 
         case "code":
             if let parent = element.parent(), parent.tagName().lowercased() == "pre" {
-                return rawText(element, preserveWhitespace: true)
+                return try rawText(element, preserveWhitespace: true)
             }
-            return MarkdownInline.code(trimMarkdownText(rawText(element, preserveWhitespace: true)))
+            // 正文模式照 HTML 併掉空白：行內程式碼裡有空行時，空行後面的字就不在程式碼裡了。
+            return MarkdownInline.code(trimMarkdownText(try rawText(element, preserveWhitespace: math == nil)))
 
         case "a":
-            let text = trimMarkdownText(try renderInlineNodes(element.getChildNodes(), options: options, preserveWhitespace: preserveWhitespace))
+            let label = { try renderWrapped(element, options: options, preserveWhitespace: preserveWhitespace) }
+            let text = try math?.inLink(label) ?? label()
             let href = try element.attr("href")
             guard !href.isEmpty else { return text }
+            if math != nil, !text.isEmpty {
+                // `link` 會再跳脫一次標籤，公式與 <sup> 會壞掉；標籤已經是 Markdown，直接放進去。
+                return "[\(text)]" + MarkdownInline.link("", url: href).dropFirst("[]".count)
+            }
             return MarkdownInline.link(text.isEmpty ? href : text, url: href)
 
         case "img":
@@ -330,22 +454,24 @@ public struct HTMLConverter: DocumentConverter {
             return options.hardLineBreaks ? MarkdownInline.hardBreak() : "\n"
 
         case "u":
-            let inner = trimMarkdownText(try renderInlineNodes(element.getChildNodes(), options: options, preserveWhitespace: preserveWhitespace))
+            let inner = try renderWrapped(element, options: options, preserveWhitespace: preserveWhitespace)
             guard options.useHTMLExtensions else { return inner }
             return MarkdownInline.rawHTML("<u>\(inner)</u>")
 
         case "sup":
-            let inner = trimMarkdownText(try renderInlineNodes(element.getChildNodes(), options: options, preserveWhitespace: preserveWhitespace))
-            guard options.useHTMLExtensions else { return inner }
+            let inner = try renderWrapped(element, options: options, preserveWhitespace: preserveWhitespace)
+            // 正文模式一律保留：10<sup>-3</sup> 只留文字會變成 10-3。
+            guard options.useHTMLExtensions || (math != nil && !inner.isEmpty) else { return inner }
             return MarkdownInline.rawHTML("<sup>\(inner)</sup>")
 
         case "sub":
-            let inner = trimMarkdownText(try renderInlineNodes(element.getChildNodes(), options: options, preserveWhitespace: preserveWhitespace))
-            guard options.useHTMLExtensions else { return inner }
+            let inner = try renderWrapped(element, options: options, preserveWhitespace: preserveWhitespace)
+            // 正文模式一律保留：10<sup>-3</sup> 只留文字會變成 10-3。
+            guard options.useHTMLExtensions || (math != nil && !inner.isEmpty) else { return inner }
             return MarkdownInline.rawHTML("<sub>\(inner)</sub>")
 
         case "mark":
-            let inner = trimMarkdownText(try renderInlineNodes(element.getChildNodes(), options: options, preserveWhitespace: preserveWhitespace))
+            let inner = try renderWrapped(element, options: options, preserveWhitespace: preserveWhitespace)
             guard options.useHTMLExtensions else { return inner }
             return MarkdownInline.rawHTML("<mark>\(inner)</mark>")
 
@@ -360,12 +486,23 @@ public struct HTMLConverter: DocumentConverter {
         }
     }
 
-    private func rawText(_ node: Node, preserveWhitespace: Bool) -> String {
+    /// 只給正文模式用：那裡的 `$` 是公式的界線，文字裡的要跳脫。
+    private func renderPlainText(_ text: String) -> String {
+        MarkdownEscaping.escape(normalizeInlineWhitespace(text), context: .paragraph)
+            .replacingOccurrences(of: "$", with: "\\$")
+    }
+
+    private func joinInline(_ pieces: [String]) -> String {
+        math == nil ? pieces.joined() : ArticleMath.join(pieces)
+    }
+
+    private func rawText(_ node: Node, preserveWhitespace: Bool) throws -> String {
         if let textNode = node as? TextNode {
             return preserveWhitespace ? textNode.getWholeText() : normalizeInlineWhitespace(textNode.getWholeText())
         }
         guard let element = node as? Element else { return "" }
-        return element.getChildNodes().map { rawText($0, preserveWhitespace: preserveWhitespace) }.joined()
+        if let formula = try math?.renderInCode(element) { return formula }
+        return try element.getChildNodes().map { try rawText($0, preserveWhitespace: preserveWhitespace) }.joined()
     }
 
     private func detectCodeLanguage(from element: Element) -> String? {
@@ -392,6 +529,11 @@ public struct HTMLConverter: DocumentConverter {
 
     private func trimMarkdownText(_ text: String) -> String {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// 正文模式的段落裡可能有自成一段的展示公式。
+    private func trimParagraphs(_ text: String) -> String {
+        math == nil ? trimMarkdownText(text) : ArticleMath.tidyParagraphs(text)
     }
 
     private func sanitizeTableCell(_ text: String) -> String {
@@ -421,4 +563,17 @@ public struct HTMLConverter: DocumentConverter {
         "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header",
         "hr", "li", "main", "nav", "ol", "p", "pre", "section", "table", "ul"
     ]
+
+    /// 只有正文模式當成區塊的：不加 `--article` 的輸出不能改。
+    private let articleOnlyBlockTags: Set<String> = ["caption", "dd", "dt", "hgroup", "summary", "td", "th", "tr"]
+
+    /// 內容頭尾的空白會被拿掉的行內標記。
+    private let trimmedInlineTags: Set<String> = [
+        "a", "b", "code", "del", "em", "i", "mark", "s", "strike", "strong", "sub", "sup", "u"
+    ]
+
+    private func isArticleBlock(_ element: Element) -> Bool {
+        let tag = element.tagName().lowercased()
+        return blockTags.contains(tag) || articleOnlyBlockTags.contains(tag)
+    }
 }
