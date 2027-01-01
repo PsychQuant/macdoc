@@ -17,24 +17,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `swiftify` skill 的 Slot 一節寫明還沒有的兩項行為：值含換行或 tab 時不會被擋下（PsychQuant/macdoc#325），待填空格的底線可能蓋到整段（PsychQuant/macdoc#343）。兩項都要等 ooxml-swift 發布新版本。
 - `.bib` 裡有條目讀不出來時，`macdoc bib list`、`to-html`、`to-md`、`to-json`、`diff-zotero` 與 `macdoc convert` 會列出行號並以錯誤結束，不輸出也不寫入；原本會少掉那幾筆或其中的欄位，而且沒有訊息。`validate` 與 `fix` 原本遇到讀不出來的條目就會失敗並指出行號，現在認得的情形更多（PsychQuant/macdoc#381）。
 - 算作讀不出來的情形：引號或大括號不成對；值是空的、少了「=」、少了 key 或 key 後面的逗號；key 裡有「=」（例如 `smith=2020`）；沒有大括號的值裡有「%」或「名稱 =」，而看不出是值的一部分、註解還是下一個欄位（例如 `note = 50% off, year = 2020`、`title = a study of x = 5`）；欄位名稱裡有空白或標點（例如用引號包住的標題裡有英吋符號，`title = "A 5" disk"`）；多一個 `}` 而讓後面的欄位落在條目外；沒有關好的 `@string`、`@preamble` 吞掉條目。其中空值、少了「=」、空的 key、有「=」的 key、沒有大括號的這類值與這類欄位名稱，原本仍會讀出那一筆（可能少了欄位），現在整份檔案都不處理，要先改好。條目外的一般文字不受影響，`@` 開頭的也一樣（例如 `@todo check`）。但條目外的文字如果寫得像欄位（例如 `Version = 3`）或像條目（`@` 接名稱再接 `{` 或 `(`，例如 `@todo (check)`、`by me@host {x}`），也算讀不出來，整份檔案不處理；在那一行的行首加上 `%` 就會略過（PsychQuant/macdoc#381）。
-- `swiftify` skill 的 Slot 一節寫明還沒有的兩項行為：值含換行或 tab 時不會被擋下（PsychQuant/macdoc#325），待填空格的底線可能蓋到整段（PsychQuant/macdoc#343）。兩項都要等 ooxml-swift 發布新版本。
 
 ### Fixed
 
+- `macdoc word reverse --slot` 拒絕沒有名稱的指定（PsychQuant/macdoc#399）：`--slot =title=0000A001` 原本略過最前面的等號，當成名稱 `title` 接受。現在名稱或段落 ID 是空的都會報錯，仍只以第一個等號分隔。
+- `macdoc word reverse --slot` 的內容遺失警告，遇到相容格式（`mc:AlternateContent`）時只計算第一個有內容的選項（PsychQuant/macdoc#325）：原本在 run 裡一律算成 1 個圖或物件，只有文字也算，裡面的 tab 與符號則漏算；包住整個 run 時會把各個選項加起來。`w16se:symEx` 算符號，`w14:contentPart` 算圖或物件。
 - 標題裡的英吋符號（`title = {A 5" disk}`）不再讓 `macdoc bib` 的子命令漏讀後面的條目（PsychQuant/macdoc#381）。
 - 以下寫法原本會讓條目或欄位無聲消失，或把別的文字當成欄位名稱，現在都讀得到（PsychQuant/macdoc#381）：同一行的第二筆條目，前面有逗號或其他文字也一樣（`},@misc{…}`）；以 `#` 相接的值（`"10~" # jan`），全是文字或數字時接成一段，含縮寫時照原文保留；沒有大括號的值後面有註解，或數字後面漏了欄位之間的逗號；用圓括號的 `@misc(…)`；`{` 寫在下一行；檔案開頭有 BOM。
 - `macdoc bib fix --apply` 保留沒有選取的條目、換行與 BOM，逐位元組不變（PsychQuant/macdoc#381）。
-- `macdoc bib fix` 重寫一筆條目之後會再讀一次，讀不回相同的內容時（例如引號裡多一個 `}`）不改那一筆，並列為需要手動修改。原本會寫出大括號不成對的條目（PsychQuant/macdoc#381）。
-- 一筆條目裡同時有 `title` 與 `Title`，或 `journal` 與 `journaltitle` 這類重寫後會變成同一個欄位的兩個值，而且兩個值不同時，`macdoc bib fix` 不改那一筆，並列為需要手動修改。原本會無聲丟掉其中一個。年份已經包含在完整日期裡時（`year` 與 `date`）照常修正（PsychQuant/macdoc#381）。
-- `macdoc bib to-html`、`to-md` 與 `to-json`，需要下一版 CLI（PsychQuant/macdoc#394）：
-  - 期刊論文沒有 `PAGES`、有 `EID` 時印出文章編號，例如 `Article e0176218`。兩個都有時只印頁碼。
-  - `@software` 在標題後面印出 `VERSION` 與 `TITLEADDON`，例如 `(Version 4.6.2) [Computer software]`。
-  - 敘述式引用的兩位作者用 `and` 連接；括號式引用與書目仍用 `&`。
-  - 作者寫成 `X and others` 時，引用印 `X et al.`。作者欄在 `and` 前後換行時，不再漏掉後面的作者。
-- `macdoc word reverse --slot` 拒絕沒有名稱的指定（PsychQuant/macdoc#399）：`--slot =title=0000A001` 原本略過最前面的等號，當成名稱 `title` 接受。現在名稱或段落 ID 是空的都會報錯，仍只以第一個等號分隔。
-- `macdoc word reverse --slot` 的內容遺失警告，遇到相容格式（`mc:AlternateContent`）時只計算第一個有內容的選項（PsychQuant/macdoc#325）：原本在 run 裡一律算成 1 個圖或物件，只有文字也算，裡面的 tab 與符號則漏算；包住整個 run 時會把各個選項加起來。`w16se:symEx` 算符號，`w14:contentPart` 算圖或物件。
 - 修正 Markdown 轉 Word 時，外部連結在段落結尾重複出現一次；現在每個連結只寫一次，位置與原文相同（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#347）。
 - 修正 Markdown 轉 Word 使用 `--math omath` 時，`<sup>`、`<sub>` 裡的公式照一般大小輸出；現在會變成上標、下標，連結文字裡的公式也一樣（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#350）。
 - `macdoc word form classify --grid`（需要 1.15.2 之後的 CLI）：表格裡有段落讀不出欄列位置時，提示只描述那些段落，不再說整張表都無法判讀、段落全部被略過；這些段落的 paraId 都不合格時，提示寫明它們沒有印在輸出裡（PsychQuant/macdoc#298）。
@@ -44,6 +37,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 修正 Word 轉 HTML 時，段落裡的連結都被移到段落最後；現在留在原來的位置（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#360）。
 - `macdoc ocr` 的移除提示（需要 1.15.2 之後的 CLI）與 macdoc skill 改用實際存在的 `bestocr run <input>`（原本寫的 `bestocr ocr` 不存在），`bestocr recommend` 也補上必填的 `--doc-type`（PsychQuant/macdoc#345）。
 - `macdoc docx apply` 的憑證警告句尾固定只有一個句號（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#137）。
+- `macdoc bib fix` 重寫一筆條目之後會再讀一次，讀不回相同的內容時（例如引號裡多一個 `}`）不改那一筆，並列為需要手動修改。原本會寫出大括號不成對的條目（PsychQuant/macdoc#381）。
+- 一筆條目裡同時有 `title` 與 `Title`，或 `journal` 與 `journaltitle` 這類重寫後會變成同一個欄位的兩個值，而且兩個值不同時，`macdoc bib fix` 不改那一筆，並列為需要手動修改。原本會無聲丟掉其中一個。年份已經包含在完整日期裡時（`year` 與 `date`）照常修正（PsychQuant/macdoc#381）。
+- `macdoc bib to-html`、`to-md` 與 `to-json`，需要下一版 CLI（PsychQuant/macdoc#394）：
+  - 期刊論文沒有 `PAGES`、有 `EID` 時印出文章編號，例如 `Article e0176218`。兩個都有時只印頁碼。
+  - `@software` 在標題後面印出 `VERSION` 與 `TITLEADDON`，例如 `(Version 4.6.2) [Computer software]`。
+  - 敘述式引用的兩位作者用 `and` 連接；括號式引用與書目仍用 `&`。
+  - 作者寫成 `X and others` 時，引用印 `X et al.`。作者欄在 `and` 前後換行時，不再漏掉後面的作者。
 
 ## [1.15.2] - 2026-12-27
 
