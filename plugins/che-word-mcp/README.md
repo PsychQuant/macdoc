@@ -486,7 +486,7 @@ get_revisions / accept_revision / reject_revision / accept_all_revisions / rejec
 
 ### Plugin Shell vs Binary 版本
 
-Plugin 與 binary 一律同號。即使只改 skill、文件或 wrapper，也要先以高於兩個現有版本的新號碼發布 binary，再從 macdoc 根目錄執行 `scripts/marketplace-pins.sh update che-word-mcp`，同步更新兩份清單與 submodule。Wrapper 會將 GitHub Release 的 binary 下載到 `.bin-cache/CheWordMCP`（#117），安裝與每次啟動時都會驗證 SHA-256 與 Developer ID 簽章鏈。
+Plugin 與 binary 一律同號。即使只改 skill、文件或 wrapper，也要先以高於兩個現有版本的新號碼發布 binary，再從 macdoc 根目錄執行 `scripts/marketplace-pins.sh update che-word-mcp`，同步更新兩份清單與 submodule。Wrapper 會將 GitHub Release 的 binary 下載到 `.bin-cache/CheWordMCP`（#117），下載後驗證 SHA-256 與 Developer ID 簽章鏈，之後每次啟動再驗一次簽章鏈。
 
 ### 重要 milestones
 

@@ -114,8 +114,8 @@ Plugin 的 `version` 與 `binary_version` 一律同號。修改 MCP server、相
 
 ## Development
 
-- Update after plugin-shell changes: `/plugin-tools:plugin-update che-word-mcp`
-- Full release (binary + plugin): `/plugin-tools:plugin-deploy che-word-mcp`
+- Release, also for shell-only changes (skill, docs, wrapper): publish the binary under a new number, then `scripts/marketplace-pins.sh update che-word-mcp` (see "Plugin vs Binary Version Sync" above)
+- Update the local installation: `scripts/marketplace-pins.sh sync-local`
 - Binary source edits: go to `mcp/che-word-mcp/` (or sibling clone of `PsychQuant/che-word-mcp`) then `/mcp-tools:mcp-deploy`
 - Health check: `/plugin-tools:plugin-health`
 
