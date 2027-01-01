@@ -55,9 +55,9 @@ run_hook() {
     MACDOC_CODESIGN_BIN="$FAKE_PATH/codesign" \
     MACDOC_CURL_BIN="$FAKE_PATH/curl" \
     MACDOC_INSTALL_DIR="$INSTALL_DIR" \
-    HTTPS_PROXY="http://127.0.0.1:9" \
+    HTTPS_PROXY="http://127.0.0.1:9" https_proxy="http://127.0.0.1:9" \
     ALL_PROXY="http://127.0.0.1:9" \
-    NO_PROXY="" \
+    NO_PROXY="" no_proxy="" \
     PATH="$FAKE_PATH:$PATH" \
     bash "$HOOK" >/dev/null 2>"$HOOK_STDERR"
 }
@@ -69,12 +69,32 @@ assert_no_hostile_tool_or_binary() {
     fi
 }
 
+# The release is arm64 only, so on any other machine the hook ends before it
+# does anything, and says nothing. Check that, then go on with a copy without
+# that one line: nothing else in the hook depends on the machine.
+if [ "$(/usr/bin/uname -m)" != arm64 ]; then
+    echo 0.7.0 > "$GUARD"
+    run_hook
+    assert_no_hostile_tool_or_binary
+    [ ! -s "$HOOK_STDERR" ] \
+        || { echo "FAIL: the hook is not silent on $(/usr/bin/uname -m): $(cat "$HOOK_STDERR")" >&2; exit 1; }
+    mkdir -p "$TEST_ROOT/plugin/.claude-plugin"
+    cp -R "$ROOT/plugins/macdoc/hooks" "$TEST_ROOT/plugin/hooks"
+    cp "$PLUGIN_JSON" "$TEST_ROOT/plugin/.claude-plugin/plugin.json"
+    ARCH_LINE='[ "$(/usr/bin/uname -m)" = "arm64" ] || exit 0'
+    [ "$(grep -cF "$ARCH_LINE" "$HOOK")" -eq 1 ] \
+        || { echo "FAIL: the machine check of the hook is not the one line this test knows" >&2; exit 1; }
+    grep -vF "$ARCH_LINE" "$HOOK" > "$TEST_ROOT/plugin/hooks/session-start.sh"
+    HOOK="$TEST_ROOT/plugin/hooks/session-start.sh"
+fi
+
 # A rejected resident must ignore hostile command overrides, never execute,
 # and fail soft when the real download cannot connect.
 echo 0.7.0 > "$GUARD"
 run_hook
 assert_no_hostile_tool_or_binary
-grep -q 'resident binary was not executed' "$HOOK_STDERR"
+grep -q 'resident binary was not executed' "$HOOK_STDERR" \
+    || { echo "FAIL: the hook does not say that an unverified resident was left alone: $(cat "$HOOK_STDERR")" >&2; exit 1; }
 
 # Candidate integrity functions are the same fixed-tool functions sourced by
 # production. Test each negative gate independently.

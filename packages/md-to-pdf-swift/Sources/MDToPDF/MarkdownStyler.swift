@@ -745,10 +745,10 @@ private struct StyledTextBuilder: MarkupWalker {
     }
 
     /// The image of a file, read and decoded the first time the document refers to the file.
-    private mutating func load(_ file: URL) -> Result<ImageLoader.LoadedImage, ImageLoader.LoadFailure> {
+    private mutating func load(_ file: URL) -> Swift.Result<ImageLoader.LoadedImage, ImageLoader.LoadFailure> {
         if let known = loadedImages[file] { return known }
         let identity = ImageLoader.FileIdentity(of: file)
-        let result: Result<ImageLoader.LoadedImage, ImageLoader.LoadFailure>
+        let result: Swift.Result<ImageLoader.LoadedImage, ImageLoader.LoadFailure>
         if let identity, let decoded = decodedImages[identity] {
             result = .success(decoded)
         } else {
