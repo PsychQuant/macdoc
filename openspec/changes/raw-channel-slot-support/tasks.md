@@ -38,3 +38,18 @@
 - [x] 7.3 Malformed `// @slot-raw` lines throw at parse (supersedes round-1 silent-skip pin). Verified by testMalformedRawSlotDirectiveFailsLoudly.
 - [x] 7.4 Dominant-rPr selection restored to whole-subtree scan (depth-aware spans) so runs inside `w:hyperlink`/`w:sdt` wrappers contribute formatting. Verified by testHyperlinkWrappedRunContributesDominantRPr.
 - [x] 7.5 SKILL.md 典型情境 reordered (verify-default-first, then substitute; filled output's guarantee = render's post-surgery well-formedness + step-3-proven script structure); collapse semantic documents inline-content removal; main-part-only qualifier. Content review vs shipped behavior.
+
+## 8. Reverse warning about content a slot value cannot carry (#325)
+
+- [x] 8.1 Deliver the requirement "Reverse warns about inline content a slot value cannot carry": count tabs, symbols, breaks and objects of each designated paragraph and print one warning per slot. Of each `mc:AlternateContent`, nested ones included, read only the first alternative that holds an element. Verified by testScanCountsRunChildrenOnly / testAlternateRunsDoNotCountEveryChoiceOrTreatTextAsPictures / testEachAlternateContentPicksItsOwnChoice / testAlternateContentKeepsItsWarning.
+- [x] 8.2 Refuse a `--slot` argument with an empty name or an empty paragraph id, splitting at the first `=` only. Verified by testMissingSlotNameCannotBeSilentlyShiftedPastEquals.
+
+## 9. Waiting for ooxml-swift (#325, #343): do not archive before these are done
+
+Neither ooxml-swift 3.21.0 (pinned) nor 3.22.0 has the behavior of these tasks.
+
+- [ ] 9.1 An ooxml-swift release contains PsychQuant/ooxml-swift#305: "Raw-channel slot formatting favors visible text and keeps remaining blanks".
+- [ ] 9.2 An ooxml-swift release contains PsychQuant/ooxml-swift#306: "Changed slot values occupy one line".
+- [ ] 9.3 Raise the ooxml-swift version floor in `Package.swift` and update `Package.resolved` to that release, and read its changelog for other changes to the script importer.
+- [ ] 9.4 Add end-to-end tests in WordReverseSlotE2ETests: a value with a line break or a tab makes `word render` exit nonzero, name the slot on stderr and write no file; a plain label followed by underlined spaces renders without `w:u` on the label, and three spaces left in the middle of a value keep it. Both fail with 3.21.0.
+- [ ] 9.5 Replace the version notes with the released version number in the change specification, design.md, proposal.md, and the Slot section of the swiftify SKILL.md, and remove the two pending status paragraphs. Then close #325 and #343.

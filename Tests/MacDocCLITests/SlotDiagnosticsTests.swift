@@ -14,7 +14,7 @@ final class SlotDiagnosticsTests: XCTestCase {
     static let w14 = "http://schemas.microsoft.com/office/word/2010/wordml"
 
     func doc(_ body: String) -> Data {
-        Data(("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:document xmlns:w=\"\(Self.w)\" xmlns:w14=\"\(Self.w14)\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><w:body>\(body)</w:body></w:document>").utf8)
+        Data(("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:document xmlns:w=\"\(Self.w)\" xmlns:w14=\"\(Self.w14)\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:w16se=\"http://schemas.microsoft.com/office/word/2015/wordml/symex\"><w:body>\(body)</w:body></w:document>").utf8)
     }
 
     func testDuplicateParagraphNamesBoth() {
@@ -25,6 +25,70 @@ final class SlotDiagnosticsTests: XCTestCase {
             XCTAssertEqual((error as? SlotDesignationError)?.description, "無效的 slot 指定: broken（格式為 <name>=<paragraph-id>）")
         }
         XCTAssertEqual(try SlotDesignationParser.parse(["a=1", "b=2"]).map(\.name), ["a", "b"])
+    }
+
+    func testMissingSlotNameCannotBeSilentlyShiftedPastEquals() throws {
+        for argument in ["=title=0000A001", "==title=0000A001", "=0000A001", "title="] {
+            XCTAssertThrowsError(try SlotDesignationParser.parse([argument])) { error in
+                XCTAssertEqual(error as? SlotDesignationError, .malformed(argument))
+            }
+        }
+        // Only the first separator belongs to the CLI. Preserve the rest of the ID.
+        let valid = try SlotDesignationParser.parse(["title=custom=id"])
+        XCTAssertEqual(valid.first?.paraId, "custom=id")
+    }
+
+    func testAlternateRunsDoNotCountEveryChoiceOrTreatTextAsPictures() {
+        let body = """
+        <w:p w14:paraId="0000A001">
+            <mc:AlternateContent>
+                <mc:Choice Requires="w14"><w:r><w:drawing/></w:r></mc:Choice>
+                <mc:Choice Requires="w"><w:r><w:pict/><w:tab/></w:r></mc:Choice>
+                <mc:Fallback><w:r><w:pict/></w:r></mc:Fallback>
+            </mc:AlternateContent>
+            <w:r><mc:AlternateContent>
+                <mc:Choice Requires="w14"><w:tab/><w:sym w:font="Wingdings" w:char="F06F"/></mc:Choice>
+                <mc:Fallback><w:br/></mc:Fallback>
+            </mc:AlternateContent></w:r>
+            <w:r><mc:AlternateContent>
+                <mc:Choice Requires="w14"><w:t>文字</w:t></mc:Choice>
+                <mc:Fallback><w:drawing/></mc:Fallback>
+            </mc:AlternateContent><w:br/></w:r>
+        </w:p>
+        """
+        let counts = SlotInlineContent.scan(paraIds: ["0000A001"], documentXML: doc(body))
+        XCTAssertEqual(counts["0000A001"], SlotInlineContent(tabs: 1, symbols: 1, breaks: 1, objects: 1))
+    }
+
+    func testEachAlternateContentPicksItsOwnChoice() {
+        let picture = "<mc:AlternateContent><mc:Choice Requires=\"wps\"><w:drawing/></mc:Choice><mc:Fallback><w:pict/></mc:Fallback></mc:AlternateContent>"
+        let body = "<w:p w14:paraId=\"0000A001\"><w:r>\(picture)</w:r><w:r>\(picture)\(picture)</w:r></w:p>"
+        XCTAssertEqual(SlotInlineContent.scan(paraIds: ["0000A001"], documentXML: doc(body))["0000A001"],
+                       SlotInlineContent(objects: 3))
+    }
+
+    /// Content that only an extension element, a nested wrapper or a later
+    /// alternative holds still gets a warning.
+    func testAlternateContentKeepsItsWarning() {
+        func content(_ alternatives: String) -> SlotInlineContent? {
+            let body = "<w:p w14:paraId=\"0000A001\"><w:r><w:t>甲</w:t><mc:AlternateContent>\(alternatives)</mc:AlternateContent></w:r></w:p>"
+            return SlotInlineContent.scan(paraIds: ["0000A001"], documentXML: doc(body))["0000A001"]
+        }
+        XCTAssertEqual(content("<mc:Choice Requires=\"w16se\"><w16se:symEx w16se:font=\"Segoe UI Symbol\" w16se:char=\"2610\"/></mc:Choice><mc:Fallback><w:t>☐</w:t></mc:Fallback>"),
+                       SlotInlineContent(symbols: 1))
+        XCTAssertEqual(content("<mc:Choice Requires=\"w14\"><w14:contentPart r:id=\"rId9\"/></mc:Choice><mc:Fallback><w:pict/></mc:Fallback>"),
+                       SlotInlineContent(objects: 1))
+        XCTAssertEqual(content("<mc:Choice Requires=\"w14\"/><mc:Fallback><w:pict/><w:tab/></mc:Fallback>"),
+                       SlotInlineContent(tabs: 1, objects: 1))
+        XCTAssertEqual(content("<mc:Choice Requires=\"w14\"> </mc:Choice><mc:Choice Requires=\"wps\"><w:drawing/></mc:Choice><mc:Fallback><w:pict/></mc:Fallback>"),
+                       SlotInlineContent(objects: 1))
+        XCTAssertEqual(content("<mc:Choice Requires=\"w14\"><mc:AlternateContent><mc:Choice Requires=\"wps\"><w:drawing/></mc:Choice><mc:Fallback><w:pict/></mc:Fallback></mc:AlternateContent><w:tab/></mc:Choice><mc:Fallback><w:pict/></mc:Fallback>"),
+                       SlotInlineContent(tabs: 1, objects: 1))
+        XCTAssertEqual(content("<mc:Choice Requires=\"w14\"><mc:AlternateContent><mc:Choice Requires=\"wps\"/><mc:Fallback/></mc:AlternateContent></mc:Choice><mc:Fallback><w:pict/></mc:Fallback>"),
+                       SlotInlineContent(objects: 1))
+        // A choice that holds text was read; its alternatives are not counted.
+        XCTAssertEqual(content("<mc:Choice Requires=\"w14\"><w:t>乙</w:t></mc:Choice><mc:Fallback><w:tab/></mc:Fallback>"),
+                       SlotInlineContent())
     }
 
     func testScanCountsRunChildrenOnly() {
