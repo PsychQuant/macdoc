@@ -8,20 +8,13 @@ import Foundation
 
 /// The entries of a file, or those with the given keys. A key that is not there, or a file without entries, is an error:
 /// otherwise "nothing found" would read as "nothing wrong".
-private func entriesToCheck(_ path: String, keys: [String]) throws -> [BibEntry] {
-    let file = try BibParser.parse(filePath: validatedInputURL(path).path), entries = file.entries
-    // The parser leaves out an entry that it cannot read, and takes those after a quote or brace without its pair for a
-    // part of the entry before. Then the rest cannot be trusted either.
-    let start = #"^\s*@(?!(?i:comment|string|preamble)\b)\w+\s*[{(]"#, read = Set(entries.map(\.lineNumber))
-    let unread = file.rawContent.components(separatedBy: "\n").enumerated()
-        .filter { !read.contains($0.offset + 1) && $0.element.range(of: start, options: .regularExpression) != nil }
-    if let first = unread.first {
-        throw ValidationError("第 \(first.offset + 1) 行的 entry 讀不出來（共 \(unread.count) 筆），請檢查它和前一筆的引號與大括號是否成對")
-    }
+private func entriesToCheck(_ path: String, keys: [String]) throws -> (BibParseResult, [Int]) {
+    let parsed = try checkedBibInput(at: validatedInputURL(path).path)
+    let entries = parsed.file.entries
     guard !entries.isEmpty else { throw ValidationError("檔案裡沒有任何 entry: \(path)") }
     let missing = keys.filter { key in !entries.contains { $0.key == key } }
     guard missing.isEmpty else { throw ValidationError("找不到指定的 entry keys: \(missing.joined(separator: ", "))") }
-    return keys.isEmpty ? entries : entries.filter { keys.contains($0.key) }
+    return (parsed, entries.indices.filter { keys.isEmpty || keys.contains(entries[$0].key) })
 }
 
 /// Runs `body` while no other macdoc writes to the file, so that two runs do not take back each other's changes.
@@ -59,7 +52,8 @@ extension MacDoc.Bib {
         var key: [String] = []
 
         mutating func run() throws {
-            let entries = try entriesToCheck(input, keys: key)
+            let (parsed, indices) = try entriesToCheck(input, keys: key)
+            let entries = indices.map { parsed.file.entries[$0] }
             let issues = entries.flatMap { BibValidator.validate(entry: $0) }
             let errors = issues.filter { $0.severity == .error }.count
             issues.forEach { print($0.description) }
@@ -90,41 +84,70 @@ extension MacDoc.Bib {
         }
 
         private func fix(_ path: String) throws {
-            let entries = try entriesToCheck(path, keys: key)
-            let text = try String(contentsOfFile: path, encoding: .utf8)
-            var lines = text.components(separatedBy: "\n")
-            var edits: [(entry: BibEntry, text: String)] = [], skipped = 0
-            for entry in entries {
+            let (parsed, indices) = try entriesToCheck(path, keys: key)
+            let text = parsed.file.rawContent
+            let defaultNewline = text.first(where: Self.isLineBreak) ?? "\n"
+            var cursor = text.startIndex
+            var output = ""
+            var changed = 0, skipped = 0
+            for index in indices {
+                let entry = parsed.file.entries[index]
                 let result = APARuleEngine.fix(entry: entry)
                 guard result.hasChanges else { continue }
                 print(result.summary)
                 // Notes on what is missing are no reason to write the entry anew.
                 guard result.actions.contains(where: { $0.kind != .warning }) else { continue }
-                if Self.wouldLoseText(entry) {
+                if Self.wouldLoseText(entry) || Self.wouldLoseField(entry, fixed: result.fixedEntry) {
                     skipped += 1
-                    print("  未修正：這筆有註解、縮寫、重複的欄位或以 # 相接的值，重寫會遺失，請手動修改")
+                    print("  未修正：這筆有註解、縮寫、重複或意義相同的欄位，或以 # 相接的值，重寫會遺失，請手動修改")
                     continue
                 }
                 let fixed = BibWriter.serialize(result.fixedEntry)
+                guard Self.readsBack(fixed, as: result.fixedEntry) else {
+                    skipped += 1
+                    print("  未修正：這筆重寫後讀不回相同的內容，請先檢查值裡的大括號是否成對，再手動修改")
+                    continue
+                }
                 print(fixed)
-                edits.append((entry, fixed))
-            }
-            let changed = edits.count
-            // From the end, so that the line numbers of the others stay right.
-            for (entry, fixed) in edits.reversed() {
-                let first = entry.lineNumber - 1, old = entry.rawText.components(separatedBy: "\n")
-                guard lines[first...].starts(with: old) else { throw ValidationError("檔案在執行期間改變了，沒有寫入") }
-                lines.replaceSubrange(first..<(first + old.count), with: [fixed])
+                // Splice into the immutable parse snapshot. Never index a
+                // second read that may already be shorter or have moved.
+                let range = parsed.entryRanges[index]
+                let following = text[range.upperBound...].first
+                let newline = entry.rawText.first(where: Self.isLineBreak)
+                    ?? following.flatMap { Self.isLineBreak($0) ? $0 : nil } ?? defaultNewline
+                output += text[cursor..<range.lowerBound]
+                for ch in fixed { output.append(ch == "\n" ? newline : ch) }
+                cursor = range.upperBound
+                changed += 1
             }
             if apply && changed > 0 {
-                guard try String(contentsOfFile: path, encoding: .utf8) == text else { throw ValidationError("檔案在執行期間改變了，沒有寫入") }
-                // A file with a second name (a hard link) is written in place, or the names would lead to two files.
-                let names = try FileManager.default.attributesOfItem(atPath: path)[.referenceCount] as? Int ?? 1
-                try lines.joined(separator: "\n").write(toFile: path, atomically: names < 2, encoding: .utf8)
+                output += text[cursor...]
+                // The whole file must still have the same entries, the unchanged ones included.
+                let written = BibParser.parseWithRanges(content: output)
+                guard written.unreadEntryLines.isEmpty, written.file.entries.map(\.key) == parsed.file.entries.map(\.key) else {
+                    throw ValidationError("修正後的內容讀不回相同的 entry，沒有寫入")
+                }
+                try Self.writeIfUnchanged(output, replacing: text, at: path)
             }
             let left = skipped > 0 ? "，\(skipped) 筆需要手動修改" : ""
-            print("\(entries.count) 筆 entries：\(changed) 筆\(apply ? "已修正" : "可以修正")\(left)" + (apply || changed == 0 ? "" : "（尚未寫入，加上 --apply 才會寫回）"))
+            print("\(indices.count) 筆 entries：\(changed) 筆\(apply ? "已修正" : "可以修正")\(left)" + (apply || changed == 0 ? "" : "（尚未寫入，加上 --apply 才會寫回）"))
         }
+
+        static func writeIfUnchanged(_ output: String, replacing snapshot: String, at path: String) throws {
+            // A hard link must keep the same inode or the names would diverge.
+            let names = try FileManager.default.attributesOfItem(atPath: path)[.referenceCount] as? Int ?? 1
+            let bytes = try Data(contentsOf: URL(fileURLWithPath: path))
+            // Reading a file as text can leave out its byte order mark. It is no change, and stays in the file.
+            let mark = "\u{FEFF}"
+            let left = bytes.starts(with: mark.utf8) && !snapshot.utf8.starts(with: mark.utf8) ? mark : ""
+            guard bytes.dropFirst(left.utf8.count).elementsEqual(snapshot.utf8) else {
+                throw ValidationError("檔案在執行期間改變了，沒有寫入")
+            }
+            try (left + output).write(toFile: path, atomically: names < 2, encoding: .utf8)
+        }
+
+        /// `Character.isNewline` also accepts U+2028, form feed and others, which are text inside a value.
+        private static func isLineBreak(_ ch: Character) -> Bool { ch == "\n" || ch == "\r\n" || ch == "\r" }
 
         /// The writer puts every value in braces, so `month = jan` would become the text "jan". It knows no comments, joined
         /// values or repeated fields: written as it was read, the entry must still have all its characters.
@@ -133,6 +156,34 @@ extension MacDoc.Bib {
             return characters(entry.rawText) != characters(BibWriter.serialize(entry))
                 || entry.fields.keys.contains { $0.range(of: #"^[\w:+-]+$"#, options: .regularExpression) == nil }
                 || entry.rawText.range(of: #"(?m)(^|,)\s*[\w-]+\s*=\s*[A-Za-z]"#, options: .regularExpression) != nil
+                || entry.fields.pairs.contains { isJoined($0.value, in: entry.rawText) }
+        }
+
+        /// `title` and `Title`, or `journal` and `journaltitle`, become one field, and only one of two values can stay.
+        /// A year that the full date has as well is no loss.
+        static func wouldLoseField(_ entry: BibEntry, fixed: BibEntry) -> Bool {
+            let groups = Dictionary(grouping: entry.fields.pairs) { pair -> String in
+                let name = pair.key.uppercased()
+                return APADataModel.fieldAliases[name] ?? name
+            }
+            return groups.contains { name, pairs in
+                let kept = name == "DATE" ? fixed.date : nil
+                return Set(pairs.map(\.value)).count > 1 && !pairs.allSatisfy { kept?.hasPrefix($0.value) == true }
+            }
+        }
+
+        /// A value with an abbreviation is read as written: `"10~" # jan`. A `#` of a text is inside its delimiters.
+        private static func isJoined(_ value: String, in rawText: String) -> Bool {
+            value.contains("#") && !rawText.contains("{\(value)}") && !rawText.contains("\"\(value)\"")
+        }
+
+        /// A brace that has no partner is text in a quoted value, but would end the value between the braces of the writer.
+        static func readsBack(_ text: String, as entry: BibEntry) -> Bool {
+            let parsed = BibParser.parseWithRanges(content: text)
+            guard parsed.unreadEntryLines.isEmpty, parsed.file.entries.count == 1, let read = parsed.file.entries.first else { return false }
+            return read.key == entry.key && read.normalizedType == entry.normalizedType
+                && read.fields.pairs.map { $0.key.uppercased() } == entry.fields.pairs.map { $0.key.uppercased() }
+                && read.fields.pairs.map(\.value) == entry.fields.pairs.map(\.value)
         }
     }
 
@@ -149,7 +200,7 @@ extension MacDoc.Bib {
         var database: String?
 
         mutating func run() throws {
-            let bibFile = try BibParser.parse(filePath: validatedInputURL(input).path)
+            let bibFile = try checkedBibFile(at: validatedInputURL(input).path)
             guard let path = try database.map({ try validatedInputURL($0).path }) ?? ZoteroLiteReader.findDatabase() else {
                 throw ValidationError("找不到 Zotero 資料庫，請用 --database 指定 zotero.sqlite 的路徑")
             }

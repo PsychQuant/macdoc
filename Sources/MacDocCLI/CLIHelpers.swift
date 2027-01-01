@@ -31,10 +31,25 @@ func writeStringOutput(_ content: String, to outputPath: String?) throws {
 
 // MARK: - Bib Helpers
 
+/// Check the complete input before filtering keys, printing or updating a file.
+func checkedBibFile(at path: String) throws -> BibFile {
+    try checkedBibInput(at: path).file
+}
+
+func checkedBibInput(at path: String) throws -> BibParseResult {
+    let parsed = try BibParser.parseWithRanges(filePath: path)
+    let unread = parsed.unreadEntryLines
+    if !unread.isEmpty {
+        let lines = unread.prefix(5).map { "第 \($0) 行" }.joined(separator: "、")
+        throw ValidationError("\(lines)的 entry 讀不出來（共 \(unread.count) 筆），請檢查引號與大括號是否成對、@ 類型後面是否有「{」和 key、每個欄位是否都有名稱、「=」和值。沒有大括號的值裡有「%」或「=」時，請加上大括號；條目外的文字像欄位或條目時（例如「Version = 3」、「@todo (check)」），請在行首加上 %")
+    }
+    return parsed
+}
+
 /// Load and optionally filter bib entries from a .bib file.
 func loadBibEntries(from path: String, filterKeys: [String] = []) throws -> [BibEntry] {
     let inputURL = try validatedInputURL(path)
-    let bibFile = try BibParser.parse(filePath: inputURL.path)
+    let bibFile = try checkedBibFile(at: inputURL.path)
     var entries = bibFile.entries
 
     if !filterKeys.isEmpty {

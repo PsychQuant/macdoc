@@ -4,6 +4,17 @@ import BiblatexAPA
 
 final class BibToAPAFormatterTests: XCTestCase {
 
+    func testArticleNumberAndSoftwareDetailsFollowItalics() {
+        let article = makeEntry(type: "ARTICLE", fields: [
+            "TITLE": "Title", "JOURNALTITLE": "PLOS ONE", "EID": "e0176218", "DATE": "2017",
+        ])
+        XCTAssertEqual(BibToAPAFormatter.formatReference(article), "(2017). Title. *PLOS ONE*, Article e0176218.")
+        let software = makeEntry(type: "SOFTWARE", fields: [
+            "TITLE": "{R}", "VERSION": "4.6.2", "TITLEADDON": "Computer software", "DATE": "2026",
+        ])
+        XCTAssertEqual(BibToAPAFormatter.formatReference(software), "(2026). *R* (Version 4.6.2) [Computer software].")
+    }
+
     // MARK: - Author Parsing
 
     func testParseSingleAuthor() {
