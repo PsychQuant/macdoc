@@ -29,7 +29,7 @@ When two paired tables differ in rows, columns or merge layout, when either grid
 
 #### Scenario: Different column counts
 
-- **WHEN** a table has 2 columns in one copy and 5 in the other, with different text in every cell
+- **WHEN** a table has 3 columns in one copy and 4 in the other, with different text in every cell
 - **THEN** stdout has exactly one line for that table
 
 ### Requirement: Author properties are compared
