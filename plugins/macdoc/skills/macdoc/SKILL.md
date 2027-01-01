@@ -43,7 +43,7 @@ macdoc convert --to <format> [options] <input>
 | `docx` | 轉 Word | MD→DOCX | word-builder-swift |
 | `pdf` | 轉 PDF — MD 來源 | MD→PDF：GFM 排成 A4 分頁，不需要外部工具；本機點陣圖嵌入，網路圖片不下載、改顯示替代文字（CLI 1.15.0+） | md-to-pdf-swift（內建） |
 | `pdf` | 轉 PDF — HTML 來源 | HTML（含 CSS / `@page` / page-break / grid）→ PDF，**完整保留排版** | **playwright Chromium** |
-| `json` | 轉 JSON | SRT→結構化 JSON | bib-apa-to-json-swift |
+| `json` | 轉 JSON | BIB→JSON：APA 7 書目（只有 `.bib` 來源） | bib-apa-to-json-swift |
 
 **HTML→PDF 路徑前置需求**:
 
