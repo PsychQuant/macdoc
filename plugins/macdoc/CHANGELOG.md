@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `macdoc convert --to md --article file.html`（需要比 1.15.2 新的 CLI，PsychQuant/macdoc#346）：只輸出文章正文，不含網站的選單、側欄與頁尾；MathML 與網頁附的 TeX 寫成 `$…$`／`$$…$$`，上標下標保留。轉不了的公式保留原始內容，並在 stderr 逐一列出第幾個、在哪個標題下與原因；頁面沒有 `article`、`main` 或 `role="main"` 時失敗，不寫檔。不加 `--article` 時輸出不變。
 - `macdoc docx validate <in.docx> [--schemas <目錄>] [--original <改動前的 docx>]`（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#354）：依 WordprocessingML 的 schema 檢查元素順序、必要的子元素與屬性、屬性值，回報 part、位置與原因；有問題，或應該檢查的 part 無法檢查時，以非 0 結束。給 `--original` 時只報原檔沒有的問題；比對看元素與問題種類，不看位置。schema 檔（ECMA-376 第 5 版的 Part 4）要自己下載。符合 schema 不代表 Word 一定打得開。
 
 ### Changed
