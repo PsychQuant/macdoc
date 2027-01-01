@@ -428,7 +428,8 @@ final class PDFFormCommandTests {
         #expect(skeleton.exitCode == 0, "stderr: \(skeleton.stderr)")
         // Filled as written: macOS downloads PingFang on demand, so a fresh
         // machine lacks it and takes the skeleton's Heiti TC (macdoc#372).
-        let result = try CLITestHelper.run(["pdf", "form-fill", tex.path, "--page", "original"], timeout: 120)
+        // The first xelatex run on a fresh machine builds the font cache: 98 seconds on a CI machine.
+        let result = try CLITestHelper.run(["pdf", "form-fill", tex.path, "--page", "original"], timeout: 300)
         #expect(result.exitCode == 0, "stdout: \(result.stdout)\nstderr: \(result.stderr)")
         #expect(result.stdout.contains("(exactA4, landscape)"))
     }

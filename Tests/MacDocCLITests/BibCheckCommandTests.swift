@@ -174,7 +174,7 @@ final class BibCheckCommandTests: XCTestCase {
         """
         let made = try CLITestHelper.runProcess(
             executableURL: URL(fileURLWithPath: "/usr/bin/sqlite3"), arguments: [database, sql],
-            currentDirectory: folder, timeout: 30, environment: nil
+            currentDirectory: folder, timeout: CLITestHelper.hangGuardTimeout, environment: nil
         )
         XCTAssertEqual(made.exitCode, 0, made.stderr)
         let result = try bib("diff-zotero", file(good + "\n\n" + noDate), "--database", database)

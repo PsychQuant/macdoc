@@ -72,7 +72,7 @@ upstream 自己寫明「通過不代表檔案有效」：有些 PowerPoint 會�
 
 | upstream 的檢查 | 內容 | macdoc 的對應 | 建議 |
 |---|---|---|---|
-| `validate_whitespace_preservation` | `w:t` 有頭尾空白而沒有 `xml:space="preserve"` | DSL 輸出缺這個屬性、字會黏在一起，是 PsychQuant/ooxml-swift#259（#336 的 C6） | DSL 編譯執行的路徑在 PsychQuant/ooxml-swift 的 PR #263 處理（未合併），`word render` 解析腳本的路徑不在內；還原既有檔案的路徑要維持原檔寫法，不能自動補；讀回時照 Word 的規則去掉頭尾空白（#337 的驗證步驟已這樣寫） |
+| `validate_whitespace_preservation` | `w:t` 有頭尾空白而沒有 `xml:space="preserve"` | DSL 輸出缺這個屬性、字會黏在一起，是 PsychQuant/ooxml-swift#259（#336 的 C6） | DSL 編譯執行的路徑在 PsychQuant/ooxml-swift 的 PR #263 處理，`word render` 解析腳本的路徑不在內；還原既有檔案的路徑要維持原檔寫法，不能自動補；讀回時照 Word 的規則去掉頭尾空白（#337 的驗證步驟已這樣寫） |
 | `validate_id_constraints` | `w14:paraId` 必須小於 `0x80000000`；`durableId` 也有上限 | `ooxml-script-transcode` 規格已要求**自動產生**的 paraId 落在 `0x00000000` 與 `0x80000000` 之間（不含兩端） | **手寫的 paraId 工具不檢查**：`mdocx-author` skill（PR #341）已寫明範圍 `00000001` 到 `7FFFFFFF`；`word render`（0.17.0 實測）把 `FFFFFFFF` 與重複的 paraId 都照樣寫出、以 0 結束，應該拒絕或警告（#324） |
 | `validate_style_ids` | 編輯讓 `styles.xml` 的同一個 style id 多定義一次時報錯，理由是 Word 只用最後一個，不會警告；原檔本來就有的重複會放行，沒有給 `--original` 時不檢查 | `defineStyle` 操作以第一個定義為準：同一個 id 再定義一次時不寫出、也不警告（`ooxml-operation-log` 規格如此寫，0.17.0 實測相同） | 手寫腳本把同一個樣式定義成兩種樣子（#324）、來源檔本來就有重複的樣式 id（#338）時會遇到，列入那兩張的測試 |
 | `validate_comment_markers` | 只查兩件事：`commentRangeStart` 與 `commentRangeEnd` 成對；文件裡每個標記（含 `commentReference`）的 id 在 `comments.xml` 都有條目。反過來不查 | `word form apply` 刪除時會留下沒有引用的註解條目，或只剩引用（#262） | 這兩種情形它**都會放行**（單獨取出這個函式，以合成檔執行確認），#262 要自己定判準 |
@@ -193,7 +193,7 @@ raw channel 的重播）有沒有可能寫出資料夾條目，**沒有核對**�
 
 ## 10. 後續去處
 
-標為「可以補」「要核對」或「設計輸入」的每一項，都記到對應的 issue 或另開了 issue。寫進去的是 upstream 的說法與要決定的事，除了第一列已完成、第二列有未合併的 PR（PsychQuant/ooxml-swift 的 #263），
+標為「可以補」「要核對」或「設計輸入」的每一項，都記到對應的 issue 或另開了 issue。寫進去的是 upstream 的說法與要決定的事，除了第一列已完成、第二列有 PR（PsychQuant/ooxml-swift 的 #263），
 其餘在寫這份紀錄時（2026-12-25）都還沒有實作。
 
 | 動作 | 對象 | 紀錄 |
