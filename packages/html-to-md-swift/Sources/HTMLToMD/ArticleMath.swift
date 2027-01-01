@@ -35,14 +35,17 @@ final class ArticleMath {
         return try body()
     }
 
-    /// 程式碼裡的公式：Markdown 的程式碼放不下公式，所以留下文字並回報。不是公式時傳回 nil。
+    /// 程式碼裡的公式：Markdown 的程式碼放不下公式，所以留下原始碼並回報。不是公式時傳回 nil。
     func renderInCode(_ element: Element) throws -> String? {
         isInCode = true
         defer { isInCode = false }
-        let reported = unconverted.count
-        guard let formula = try inlineOnly({ try render(element) }) else { return nil }
-        if unconverted.count == reported, !formula.isEmpty { try report(.insideCode, at: element) }
-        return formula
+        return try render(element)
+    }
+
+    /// 攤進一行裡的區塊：放得下段落的地方自成一段，其他地方用空白隔開，前後的字才不會黏在一起。
+    func setApart(_ block: String) -> String {
+        let gap = inlineOnlyDepth == 0 ? "\n\n" : " "
+        return gap + block + gap
     }
 
     /// `element` 不是公式時傳回 nil，由呼叫端照一般元素處理。
@@ -70,7 +73,8 @@ final class ArticleMath {
             count += 1
             let source = element.data()
             do {
-                return try wrap(try TeXSource.normalize(source), display: type.contains("mode=display"))
+                let tex = try TeXSource.normalize(source)
+                return try output(tex, source: source, display: type.contains("mode=display"), at: element)
             } catch let error as MathConversionError {
                 try report(error, at: element)
                 return code(source)
@@ -116,7 +120,7 @@ final class ArticleMath {
             count += 1
             let isDisplay = try isMarkedDisplay(element)
             do {
-                return try wrap(tex, display: isDisplay)
+                return try output(tex, source: tex, display: isDisplay, at: element)
             } catch let error as MathConversionError {
                 try report(error, at: element)
                 return code(tex)
@@ -144,11 +148,27 @@ final class ArticleMath {
         count += 1
         let isDisplay = try isMarkedDisplay(math) || isMarkedDisplay(position)
         do {
-            return try wrap(try MathMLConverter.convert(math), display: isDisplay)
+            let tex = try MathMLConverter.convert(math)
+            return try output(tex, source: source(of: math), display: isDisplay, at: position)
         } catch let error as MathConversionError {
             try report(error, at: position)
-            return MarkdownInline.rawHTML(collapse(try math.outerHtml()))
+            return code(try source(of: math))
         }
+    }
+
+    private func source(of math: Element) throws -> String {
+        // 預設會替輸出排版，`<mi>x</mi>` 裡會多出空白。
+        math.ownerDocument()?.outputSettings().prettyPrint(pretty: false)
+        return try math.outerHtml()
+    }
+
+    /// 轉好的公式；在程式碼裡時改留原始碼並回報。
+    private func output(
+        _ tex: String, source: @autoclosure () throws -> String, display: Bool, at position: Element
+    ) throws -> String {
+        guard isInCode, !tex.isEmpty else { return try wrap(tex, display: display) }
+        try report(.insideCode, at: position)
+        return code(try source())
     }
 
     /// 把文字裡的 `\(…\)`、`\[…\]`、`$$…$$` 與 `\begin{equation}` 這類環境轉成公式，其餘交給 `plain`。
@@ -171,8 +191,13 @@ final class ArticleMath {
     }
 
     /// 兩個 `$` 緊鄰會被讀成 `$$`；結尾的 `$` 後面接數字時 Pandoc 不當成公式。中間補一個空白。
+    /// 相鄰兩段的空白照 HTML 的規則併成一個；開頭兩個空白的是強制換行，不動。
     static func join(_ pieces: [String]) -> String {
         pieces.reduce(into: "") { result, piece in
+            if result.last?.isWhitespace == true, piece.hasPrefix(" "), !piece.hasPrefix("  ") {
+                result += piece.dropFirst()
+                return
+            }
             if result.hasSuffix("$"), piece.hasPrefix("$")
                 || (!result.hasSuffix("\\$") && piece.first.map { ("0"..."9").contains($0) } == true) {
                 result += " "
@@ -220,10 +245,13 @@ final class ArticleMath {
     /// `convert --to docx --math omath`）。
     private func wrap(_ tex: String, display: Bool) throws -> String {
         guard !tex.isEmpty else { return "" }
+        // 公式裡的 `<` 沒有跳脫，直接接字母時會被讀成 HTML 標籤；補的空白在數學模式裡沒有作用。
+        var tex = tex.replacingOccurrences(of: "<(?=[A-Za-z/!?])", with: "< ", options: .regularExpression)
         if display, inlineOnlyDepth == 0 { return "\n\n$$\(tex)$$\n\n" }
         guard !TeXSource.hasTag(tex) else { throw MathConversionError.unusableTeX("\\tag 只能用在獨立成行的公式") }
-        let tex = isInLink ? TeXSource.replacingUnmatchedBrackets(in: tex) : tex
-        return "$\(isInTableCell ? TeXSource.replacingVerticalBars(in: tex) : tex)$"
+        if isInLink { tex = TeXSource.replacingUnmatchedBrackets(in: tex) }
+        if isInTableCell { tex = TeXSource.replacingVerticalBars(in: tex) }
+        return "$\(tex)$"
     }
 
     /// 整理 `wrap` 留下的空行。
@@ -269,9 +297,10 @@ final class ArticleMath {
         ["h1", "h2", "h3", "h4", "h5", "h6"].contains(element.tagName().lowercased())
     }
 
-    /// 轉不了的公式留下的原始碼。已經在程式碼裡時不再加反引號。
+    /// 轉不了的公式留下的原始碼，寫成一行程式碼：頁面上的標籤與屬性在 Markdown 裡才不會生效。
+    /// 已經在程式碼裡時不再加反引號。
     private func code(_ source: String) -> String {
-        isInCode ? source : MarkdownInline.code(collapse(source))
+        isInCode ? collapse(source) : MarkdownInline.code(collapse(source))
     }
 
     private func collapse(_ text: String) -> String {

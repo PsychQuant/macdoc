@@ -228,7 +228,10 @@ final class HTMLArticleTests: XCTestCase {
         <code><math><mfrac><mi>a</mi><mi>b</mi></mfrac></math></code></p>\
         <pre><code>y = <math><menclose><mi>z</mi></menclose></math></code></pre></article>
         """)
-        XCTAssertTrue(result.markdown.contains("`f($x^2$)` and `$\\frac{a}{b}$`"), result.markdown)
+        // 程式碼裡放不了公式，所以留下原始碼，和 stderr 說的一樣。
+        XCTAssertTrue(result.markdown.contains(
+            "`f(x^2)` and `<math><mfrac><mi>a</mi><mi>b</mi></mfrac></math>`"
+        ), result.markdown)
         XCTAssertTrue(result.markdown.contains("```\ny = <math>"), result.markdown)
         XCTAssertEqual(result.unconvertedMath.map(\.index), [1, 2, 3])
         XCTAssertEqual(result.unconvertedMath.map(\.heading), ["Code", "Code", "Code"])
@@ -317,5 +320,97 @@ final class HTMLArticleTests: XCTestCase {
 
     func testSuperscriptsSurviveWithoutHTMLExtensions() throws {
         XCTAssertEqual(try markdown("<p>10<sup>-3</sup> H<sub>2</sub>O</p>"), "10<sup>-3</sup> H<sub>2</sub>O")
+    }
+
+    // MARK: - 區塊之間的行內內容
+
+    /// 展示公式是 `div` 時，HTML 解析器會提早關掉 `p`，公式後面的文字變成散落的行內節點。
+    func testInlineNodesBetweenBlocksAreOneParagraph() throws {
+        let rest = "where <math><mi>a</mi></math> is the <i>intercept</i>, and \\(b\\) is the <a href=\"#s\">slope</a>."
+        let expected = "The model is\n\n$$y$$\n\nwhere $a$ is the _intercept_, and $b$ is the [slope](#s)."
+        let formula = "<div><math display=\"block\"><mi>y</mi></math></div>"
+        for html in [
+            "<div>The model is \(formula) \(rest)</div>",
+            "<p>The model is \(formula) \(rest)</p>",
+            "The model is \(formula) \(rest)",
+            "<section>\n  The model is\n  \(formula)\n  \(rest)\n</section>",
+        ] {
+            XCTAssertEqual(try markdown(html), expected, html)
+        }
+        XCTAssertEqual(
+            try markdown("<blockquote>A <i>b</i> c<p>D</p>e <b>f</b></blockquote>"), "> A _b_ c\n>\n> D\n>\n> e **f**"
+        )
+        XCTAssertEqual(try markdown("<div>A<br>B<!-- note --> <span>C</span><p>D</p></div>"), "A\nB C\n\nD")
+    }
+
+    /// 空白照 HTML 的規則：連續的併成一個，標記裡頭尾的空白仍然隔開前後的字。
+    func testWhitespaceBetweenInlineNodes() throws {
+        XCTAssertEqual(try markdown("<div>A <span> b</span> <b> c </b>d<p>E</p> \n </div>"), "A b **c** d\n\nE")
+        XCTAssertEqual(try markdown("<p>x<i> y</i>.</p>"), "x _y_.")
+        XCTAssertEqual(try markdown("<p>x<i>y</i>.</p>"), "x_y_.")
+        XCTAssertEqual(try markdown("<p>x<code>\n y\n\n&lt;b&gt; </code>z</p>"), "x `y <b>` z")
+        XCTAssertEqual(
+            try article("<article><p>A<br> B</p></article>", options: ConversionOptions(hardLineBreaks: true)).markdown,
+            "A  \nB\n\n"
+        )
+    }
+
+    /// 放不下區塊的地方把區塊攤成一行，前後的字不能黏在一起。
+    func testBlocksFlattenedIntoOneLineStayApart() throws {
+        XCTAssertEqual(try markdown("<ul><li><p>One.</p><p>Two.</p></li></ul>"), "- One. Two.")
+        XCTAssertEqual(
+            try markdown("<table><tr><th>M</th></tr><tr><td><p>0.05</p><p>0.06</p></td></tr></table>"),
+            "| M |\n|---|\n| 0.05 0.06 |"
+        )
+    }
+
+    func testTableInAFigure() throws {
+        let table = """
+        <table><caption>Scores <math><mi>x</mi></math></caption><tr><th>M</th><th>SD</th></tr>\
+        <tr><td>0.05</td><td>0.06</td></tr></table>
+        """
+        let rows = "| M | SD |\n|---|---|\n| 0.05 | 0.06 |"
+        XCTAssertEqual(
+            try markdown("<figure>\(table)<figcaption><b>Note.</b> N = 9</figcaption></figure>"),
+            "Scores $x$\n\n\(rows)\n\n**Note.** N = 9"
+        )
+        XCTAssertEqual(try markdown("<figure><div>\(table)</div></figure>"), "Scores $x$\n\n\(rows)")
+        XCTAssertEqual(
+            try markdown("<figure><img src=\"f.png\" alt=\"F\"><figcaption>Figure 1</figcaption></figure>"),
+            "![F](f.png)\n\nFigure 1"
+        )
+        XCTAssertEqual(try markdown("<dl><dt>Term</dt><dd>Meaning</dd></dl>"), "Term\n\nMeaning")
+    }
+
+    // MARK: - 轉不了的公式的原始碼
+
+    /// 原始碼放在程式碼裡，頁面上的標籤與屬性不會在 Markdown 裡生效。
+    func testUnconvertedMathIsACodeSpan() throws {
+        let math = "<math onclick=\"f()\"><mi>x</mi></math>"
+        let escaped = math.replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: "\"", with: "&quot;")
+        for html in [
+            math,
+            "<math><menclose><mi>`x`</mi></menclose></math>",
+            "<math><menclose><mi>x</mi></menclose><annotation-xml encoding=\"text/html\"><script>f()</script></annotation-xml></math>",
+            "<span class=\"MathJax\" data-mathml=\"\(escaped)\"><nobr>x</nobr></span>",
+        ] {
+            let result = try article("<article><p>A \(html) b</p></article>")
+            let line = result.markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+            XCTAssertTrue(line.hasPrefix("A `") && line.hasSuffix("` b"), line)
+            XCTAssertTrue(line.contains("<math"), line)
+            XCTAssertEqual(result.unconvertedMath.count, 1, line)
+        }
+        XCTAssertTrue(try markdown("<p>A <math><menclose><mi>`</mi></menclose></math></p>").hasPrefix("A ``<math"))
+    }
+
+    /// `<` 後面直接接字母時會被讀成 HTML 標籤。
+    func testLessThanBeforeALetter() throws {
+        XCTAssertEqual(try markdown("<p>\\(&lt;b title=x&gt;\\) \\(a&lt;1\\)</p>"), "$< b title=x>$ $a<1$")
+        XCTAssertEqual(try markdown("<p><math><mi>a</mi><mo>&lt;</mo><mi>b</mi></math></p>"), "$a< b$")
+        XCTAssertEqual(try markdown("<p>\\[\\text{&lt;/b&gt; &lt;!-- &lt;?}\\]</p>"), "$$\\text{< /b> < !-- < ?}$$")
+    }
+
+    func testFormulaEndingWithABracketInALink() throws {
+        XCTAssertEqual(try markdown("<p><a href=\"#e\">on \\((0,1]\\)</a></p>"), "[on $(0,1\\rbrack$](#e)")
     }
 }
