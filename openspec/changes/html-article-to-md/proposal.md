@@ -10,7 +10,7 @@ Scholarly articles are often available as HTML, whose headings, paragraphs and t
 
 ## Non-Goals
 
-- Comparing the Markdown with a PDF. That is its own issue, as the maintainer decided on 2026-12-25.
+- Comparing the Markdown with a PDF or with OCR text (points 3 and 4 of #346). The maintainer moved them to PsychQuant/macdoc#366 on 2026-12-25.
 - Publisher-specific selectors, fetching pages, and rewriting the input.
 - Math in the plain route. #346 requires that route's output to stay as it is.
 - Equation numbers (`mlabeledtr`) and content MathML: kept as source and reported.
@@ -23,7 +23,7 @@ Scholarly articles are often available as HTML, whose headings, paragraphs and t
 
 ### Modified Capabilities
 
-(none)
+(none here) The list of refused options in `md-to-pdf-conversion` gets `article` once that spec's pending changes are archived (task 2.4).
 
 ## Impact
 

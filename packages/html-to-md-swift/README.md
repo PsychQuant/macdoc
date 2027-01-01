@@ -57,8 +57,16 @@ result.unconvertedMath  // formulas kept as source, with index, heading and reas
   the whole page.
 - Formulas come from a TeX annotation, `script[type^="math/tex"]`, `\(…\)` / `\[…\]` / `$$…$$` /
   `\begin{equation}`-like text, a `math/mml` script, `data-latex` or `data-mathml`, or the closed
-  list of MathML elements in `MathMLConverter`. Anything else keeps its source and is reported,
-  as is a formula inside `code`.
+  list of MathML elements in `MathMLConverter`. Anything else keeps its source in a code span and is
+  reported, as is a formula inside `code`.
+- Text between single `$` signs is **not** read as math, because it may be an amount of money. On a
+  page that uses them as delimiters the formulas stay escaped text and are **not** reported.
+- Page-supplied TeX is kept as the page wrote it, commands such as `\input` included. Read it before
+  compiling output from a page you do not trust.
+- Inline content between two blocks is one paragraph. Tables inside a `figure` are output as tables,
+  with the table's `caption` before them.
+- Known limits: an `article` that is only a teaser card wins over the `main` that holds the text, and
+  a menu inside the article's `header` stays unless it is marked as `nav`.
 - Display math becomes its own paragraph; in headings, lists, tables and emphasis it is `$…$`.
 - `<sup>` / `<sub>` are kept as raw HTML, so `10<sup>-3</sup>` does not become `10-3`.
 - `convert(input:output:options:)` is unchanged.

@@ -16,6 +16,10 @@
 
 Known limit: when `main` holds the real text and an `article` is only a teaser card, the card is chosen. Telling them apart needs a size threshold or a publisher rule, and both were left out.
 
+### Inline content between blocks is one paragraph, in article mode only
+
+An HTML parser closes a `p` at the first `div` inside it, so the words after a display formula are loose nodes of the container. They are collected up to the next block and rendered together. The plain route writes each of them as a paragraph of its own and keeps doing so, because #346 asks for unchanged output there; the same goes for a table inside a `figure` and for a `caption`.
+
 ### Math is converted in article mode only
 
 #346 asks for unchanged output without the flag, so the formula code is reached only through `convertArticle`.
@@ -23,6 +27,10 @@ Known limit: when `main` holds the real text and an `article` is only a teaser c
 ### Page-supplied TeX first, then a closed element list
 
 A TeX annotation is what the author's toolchain wrote, so it wins over a reconstruction from MathML. It is used only if it survives inside `$…$`: braces balance, no bare `$` or second pair of delimiters is left, and no `\tag` ends up inside `aligned`. `\label` is dropped. Otherwise the MathML is converted. An element, an attribute that is not known to be harmless, a letter the TeX font has no glyph for, or a private-use character fails the whole formula rather than producing part of it. A formula of which the page only has the rendered copy is reported too. The formula's source then stays in the Markdown and is reported with its number, the nearest heading and the reason. Byte or line positions are not reported because the HTML parser does not keep them.
+
+The source is written as a code span, like the TeX that could not be used. A code span reads the same everywhere, while a reader without MathML support runs the characters of raw MathML together.
+
+Known limit: text between single `$` signs is not read as math, even on a page that sets MathJax up for it, because the signs may be amounts of money. Such a formula is escaped like other text and not reported.
 
 ### Display math is a paragraph of its own
 

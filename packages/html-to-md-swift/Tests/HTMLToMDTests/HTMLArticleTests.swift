@@ -382,6 +382,13 @@ final class HTMLArticleTests: XCTestCase {
         XCTAssertEqual(try markdown("<dl><dt>Term</dt><dd>Meaning</dd></dl>"), "Term\n\nMeaning")
     }
 
+    func testFormulasThatLoseALabelOrAnEnvironment() throws {
+        XCTAssertEqual(try markdown("<p>\\[x=1.\\ \\label{a}\\] where \\(a\\)</p>"), "$$x=1.$$\n\nwhere $a$")
+        XCTAssertEqual(
+            try markdown("<p>\\begin{align}a&amp;=b\\ \\end{align}</p>"), "$$\\begin{aligned}a&=b\\end{aligned}$$"
+        )
+    }
+
     // MARK: - 轉不了的公式的原始碼
 
     /// 原始碼放在程式碼裡，頁面上的標籤與屬性不會在 Markdown 裡生效。
