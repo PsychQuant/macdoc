@@ -63,6 +63,7 @@ pip install playwright && playwright install chromium
 | `--hard-breaks` | 軟換行視為硬換行 |
 | `--frontmatter` | 包含 YAML frontmatter |
 | `--html-extensions` | MD 中保留 `<u>/<sup>/<sub>/<mark>` |
+| `--article` | HTML→MD 只輸出文章正文（沒有選單與頁尾），公式轉成 `$…$`／`$$…$$`；轉不了的公式保留原始內容並列在 stderr，找不到正文時失敗；用單一 `$` 當界線的公式不轉也不列出（需要比 1.15.2 新的 CLI，1.15.2 以前都沒有這個旗標）|
 | `--profile inherit\|official` | 轉 DOCX 時套用的文件格式 profile（CLI 0.9.0+；見下方 `config document`）|
 | `--document-config <path>` | 改用指定的文件設定檔（CLI 0.9.0+）|
 

@@ -11,14 +11,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
+### Added
 
-- `macdoc word reverse --slot` 拒絕沒有名稱的指定（PsychQuant/macdoc#399）：`--slot =title=0000A001` 原本略過最前面的等號，當成名稱 `title` 接受。現在名稱或段落 ID 是空的都會報錯，仍只以第一個等號分隔。
-- `macdoc word reverse --slot` 的內容遺失警告，遇到相容格式（`mc:AlternateContent`）時只計算第一個有內容的選項（PsychQuant/macdoc#325）：原本在 run 裡一律算成 1 個圖或物件，只有文字也算，裡面的 tab 與符號則漏算；包住整個 run 時會把各個選項加起來。`w16se:symEx` 算符號，`w14:contentPart` 算圖或物件。
+- `macdoc convert --to md --article file.html`（需要比 1.15.2 新的 CLI，PsychQuant/macdoc#346）：只輸出文章正文，不含網站的選單、側欄與頁尾；MathML 與網頁附的 TeX 寫成 `$…$`／`$$…$$`，上標下標保留。轉不了的公式保留原始內容，並在 stderr 逐一列出第幾個、在哪個標題下與原因；頁面沒有 `article`、`main` 或 `role="main"` 時失敗，不寫檔。不加 `--article` 時輸出不變。
 
 ### Changed
 
 - `swiftify` skill 的 Slot 一節寫明還沒有的兩項行為：值含換行或 tab 時不會被擋下（PsychQuant/macdoc#325），待填空格的底線可能蓋到整段（PsychQuant/macdoc#343）。兩項都要等 ooxml-swift 發布新版本。
+
+### Fixed
+
+- `macdoc word reverse --slot` 拒絕沒有名稱的指定（PsychQuant/macdoc#399）：`--slot =title=0000A001` 原本略過最前面的等號，當成名稱 `title` 接受。現在名稱或段落 ID 是空的都會報錯，仍只以第一個等號分隔。
+- `macdoc word reverse --slot` 的內容遺失警告，遇到相容格式（`mc:AlternateContent`）時只計算第一個有內容的選項（PsychQuant/macdoc#325）：原本在 run 裡一律算成 1 個圖或物件，只有文字也算，裡面的 tab 與符號則漏算；包住整個 run 時會把各個選項加起來。`w16se:symEx` 算符號，`w14:contentPart` 算圖或物件。
 
 ## [1.15.2] - 2026-12-27
 

@@ -131,7 +131,7 @@ A successful single-model command SHALL emit one base-10 integer followed by a n
 
 ### Requirement: Token-route option validation
 
-The CLI SHALL accept `--model` and `--allow-network` only with `--to tokens`. The token route SHALL reject format-specific flags `--css`, `--hard-breaks`, `--full`, `--frontmatter`, and `--html-extensions` when their values differ from defaults. It SHALL ignore the input filename extension and SHALL operate only on admitted UTF-8 bytes.
+The CLI SHALL accept `--model` and `--allow-network` only with `--to tokens`. The token route SHALL reject format-specific flags `--css`, `--hard-breaks`, `--full`, `--frontmatter`, `--html-extensions`, and `--article` when their values differ from defaults. It SHALL ignore the input filename extension and SHALL operate only on admitted UTF-8 bytes.
 
 #### Scenario: Reject token options on a conversion route
 

@@ -79,7 +79,7 @@ Notability 轉換目前支援舊版 plist-based `.note`（`Session.plist`）。�
 | Source → Target | Package | Status | Notes |
 |-----------------|---------|--------|-------|
 | Word → Markdown | `word-to-md-swift` | ✅ implemented | Layer 3 converter |
-| HTML → Markdown | `html-to-md-swift` | ✅ implemented | SwiftSoup-based streaming emitter |
+| HTML → Markdown | `html-to-md-swift` | ✅ implemented | SwiftSoup-based streaming emitter；`--article` 只輸出文章正文，公式轉成 TeX，轉不了的保留原始內容並在 stderr 逐一列出 |
 | Markdown → HTML | `md-to-html-swift` | ✅ implemented | swift-markdown AST renderer |
 | SRT → HTML | `srt-to-html-swift` | ✅ implemented | structured HTML with timestamp + speaker detection |
 | PDF → LaTeX | `pdf-to-latex-swift` | ✅ implemented | Phase 1 + Phase 2 pipeline |
