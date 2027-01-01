@@ -92,11 +92,13 @@ struct SlotInlineContent: Equatable {
     }
 
     /// Counts, per requested paragraph id, the run children that are not
-    /// text: `w:tab`/`w:ptab`, `w:sym`, `w:br`/`w:cr`, and pictures or
-    /// embedded objects (`w:drawing`, `w:pict`, `w:object`). Use the first
-    /// choice of each `mc:AlternateContent` for these advisory counts.
-    /// Other choices and the fallback are alternative representations.
-    /// The wrapper itself is not a picture. Tab stops in
+    /// text: `w:tab`/`w:ptab`, `w:sym`/`w16se:symEx`, `w:br`/`w:cr`, and
+    /// pictures or embedded objects (`w:drawing`, `w:pict`, `w:object`,
+    /// `w14:contentPart`). Of each `mc:AlternateContent`, nested ones
+    /// included, only the first alternative that holds an element is read:
+    /// the others are different representations of the same content. The
+    /// fallback is read when every choice is empty. The wrapper itself is not
+    /// a picture. Tab stops in
     /// `w:pPr` are not run children and are not counted. Paragraphs nested in
     /// a counted picture (text boxes) belong to the picture. A paragraph id
     /// that is not found, or a document that cannot be parsed, yields no entry.
@@ -123,7 +125,8 @@ struct SlotInlineContent: Equatable {
         /// starting with the paragraph itself; empty outside a target.
         private var stack: [String] = []
         private var current: (paraId: String, content: SlotInlineContent)?
-        /// Stack depths of alternate-content wrappers with a choice already read.
+        /// Positions in `stack` of the open alternate-content wrappers that
+        /// already had an alternative with content.
         private var chosenAlternatives: Set<Int> = []
         /// Depth of a counted object or an unused alternative we are skipping.
         private var skipFromDepth: Int?
@@ -160,21 +163,26 @@ struct SlotInlineContent: Equatable {
             defer { stack.append(local) }
             if skipFromDepth != nil { return }
             if stack.last == "AlternateContent" {
-                if local == "Fallback" || (local == "Choice" && !chosenAlternatives.insert(stack.count).inserted) {
-                    skipFromDepth = stack.count
-                }
+                if chosenAlternatives.contains(stack.count - 1) { skipFromDepth = stack.count }
                 return
             }
-            // A choice can wrap whole runs or take the place of children
-            // inside one run. Count its contents at the original level.
-            guard stack.last == "r" ||
-                    (stack.last == "Choice" && stack.suffix(3).elementsEqual(["r", "AlternateContent", "Choice"]))
-            else { return }
+            // An alternative can wrap whole runs or stand for children inside
+            // one run, so its elements count as children of what is around the
+            // wrapper. Any element but a further wrapper settles the choice.
+            var parent = stack.count - 1
+            if local != "AlternateContent" {
+                while parent > 1, stack[parent] == "Choice" || stack[parent] == "Fallback",
+                      stack[parent - 1] == "AlternateContent" {
+                    chosenAlternatives.insert(parent - 1)
+                    parent -= 2
+                }
+            }
+            guard stack[parent] == "r" else { return }
             switch local {
             case "tab", "ptab": current?.content.tabs += 1
-            case "sym": current?.content.symbols += 1
+            case "sym", "symEx": current?.content.symbols += 1
             case "br", "cr": current?.content.breaks += 1
-            case "drawing", "pict", "object":
+            case "drawing", "pict", "object", "contentPart":
                 current?.content.objects += 1
                 skipFromDepth = stack.count
             default: break
@@ -187,7 +195,7 @@ struct SlotInlineContent: Equatable {
                 outside.removeLast()
                 return
             }
-            if stack.last == "AlternateContent" { chosenAlternatives.remove(stack.count) }
+            if stack.last == "AlternateContent" { chosenAlternatives.remove(stack.count - 1) }
             stack.removeLast()
             if let depth = skipFromDepth, stack.count <= depth { skipFromDepth = nil }
             if stack.isEmpty, let finished = current {
