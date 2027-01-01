@@ -748,11 +748,20 @@ final class WordFormCommandTests: XCTestCase {
         "0000A0A0\tlist-checkbox\t-\t第一個選項",
     ]
 
-    /// The whole stderr when table 2 has unreadable positions and every one of
-    /// their `count` paragraphs is skipped for its id.
-    private func allSkippedNotes(_ count: Int) -> String {
+    /// The note for the paragraphs without a `w14:paraId` (macdoc#373). Table 1
+    /// of `makeForm` always holds one, an empty `<w:p/>`. It comes after the
+    /// notes about tables and before the count of malformed ids, and the two
+    /// counts never share a paragraph.
+    private func missingNote(_ count: Int) -> String {
+        "note: 有 \(count) 個段落缺少 w14:paraId，未列出。請用 Word 另存為新的 .docx，再執行 classify 確認識別碼。\n"
+    }
+
+    /// The whole stderr when table 2 has unreadable positions, the one paragraph
+    /// there is skipped for its id, and `missing` paragraphs have no id.
+    private func allSkippedNotes(missing: Int) -> String {
         "note: 第 2 張表格有段落的欄列位置無法判讀；其中帶 w14:paraId 的段落都因 paraId 不合格而略過，沒有印在輸出裡\n"
-            + "note: 略過 \(count) 個 w14:paraId 不是 8 位十六進位的段落\n"
+            + missingNote(missing)
+            + "note: 略過 1 個 w14:paraId 不是 8 位十六進位的段落\n"
     }
 
     /// An unreadable table is reported even when every paragraph id in it is
@@ -772,7 +781,7 @@ final class WordFormCommandTests: XCTestCase {
         // Both streams in full: no line for the skipped paragraph, and nothing
         // taken from its id or text (macdoc#298).
         XCTAssertEqual(result.stdout.split(separator: "\n").map(String.init), Self.formGridLines)
-        XCTAssertEqual(result.stderr, allSkippedNotes(1))
+        XCTAssertEqual(result.stderr, allSkippedNotes(missing: 2))
         // Nothing on stdout carries t2:?, so the note must not point there (macdoc#283).
         XCTAssertFalse(result.stderr.contains("座標印 t2:?"), result.stderr)
         XCTAssertTrue(result.stderr.contains("略過 1 個 w14:paraId"), result.stderr)
@@ -800,7 +809,7 @@ final class WordFormCommandTests: XCTestCase {
         XCTAssertEqual(result.exitCode, 0, result.stderr)
         XCTAssertEqual(result.stdout.split(separator: "\n").map(String.init),
                        Self.formGridLines + ["0000E701\tbody\t-\tt2:?"])
-        XCTAssertEqual(result.stderr, allSkippedNotes(1))
+        XCTAssertEqual(result.stderr, allSkippedNotes(missing: 1))
     }
 
     /// One printed `t2:?` line is enough for the note to point there, even
@@ -819,6 +828,7 @@ final class WordFormCommandTests: XCTestCase {
                        Self.formGridLines + ["0000E401\ttable-field\tt2:?\t印出"])
         XCTAssertEqual(result.stderr,
                        "note: 第 2 張表格有段落的欄列位置無法判讀，座標印 t2:?；如果是格線讀不出，apply --table-defaults 會說明原因\n"
+                           + missingNote(2)
                            + "note: 略過 1 個 w14:paraId 不是 8 位十六進位的段落\n")
     }
 
@@ -830,14 +840,15 @@ final class WordFormCommandTests: XCTestCase {
     func testClassifyGridNoteCoversOnlyTheCellsOutsideAReadableGrid() throws {
         let stray = cell(paragraph("BAD", run("游離")))
         let good = paragraph("0000E501", run("正常"))
-        let cases: [(name: String, rows: String)] = [
-            ("w:tc directly in w:tbl", "<w:tr>" + cell(good) + "</w:tr>" + stray),
+        let cases: [(name: String, rows: String, missing: Int)] = [
+            ("w:tc directly in w:tbl", "<w:tr>" + cell(good) + "</w:tr>" + stray, 2),
             ("w:tc in mc:AlternateContent",
              "<w:tr>" + cell(good) + "<mc:AlternateContent><mc:Choice Requires=\"w14\">" + stray
-                + "</mc:Choice></mc:AlternateContent></w:tr>"),
+                + "</mc:Choice></mc:AlternateContent></w:tr>", 2),
+            // The paragraph around the text box has no id either.
             ("w:tc in a text box",
              "<w:tr>" + cell(good + "<w:p><w:r><w:pict><v:shape><v:textbox><w:txbxContent>" + stray
-                + "</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>") + "</w:tr>"),
+                + "</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>") + "</w:tr>", 3),
         ]
         for item in cases {
             let dir = try tempDir()
@@ -848,7 +859,7 @@ final class WordFormCommandTests: XCTestCase {
             XCTAssertEqual(result.exitCode, 0, "\(item.name): \(result.stderr)")
             XCTAssertEqual(result.stdout.split(separator: "\n").map(String.init),
                            Self.formGridLines + ["0000E501\ttable-field\tt2:r1c1\t正常"], item.name)
-            XCTAssertEqual(result.stderr, allSkippedNotes(1), item.name)
+            XCTAssertEqual(result.stderr, allSkippedNotes(missing: item.missing), item.name)
         }
     }
 
@@ -868,7 +879,8 @@ final class WordFormCommandTests: XCTestCase {
         XCTAssertEqual(result.stdout.split(separator: "\n").map(String.init),
                        Self.formGridLines + ["0000E501\ttable-field\tt2:r1c1\t正常", "0000E502\ttable-field\tt2:?\t游離"])
         XCTAssertEqual(result.stderr,
-                       "note: 第 2 張表格有段落的欄列位置無法判讀，座標印 t2:?；如果是格線讀不出，apply --table-defaults 會說明原因\n")
+                       "note: 第 2 張表格有段落的欄列位置無法判讀，座標印 t2:?；如果是格線讀不出，apply --table-defaults 會說明原因\n"
+                           + missingNote(2))
         let apply = try CLITestHelper.run(["word", "form", "apply", form.path, "--to-docx", output.path,
                                            "--table-defaults", "0000E502=col:1", "--field-size", "10"])
         XCTAssertEqual(apply.exitCode, 0, apply.stderr)
@@ -894,8 +906,8 @@ final class WordFormCommandTests: XCTestCase {
                 XCTAssertEqual(result.stdout.split(separator: "\n").map(String.init),
                                Self.formGridLines + (printed ? ["\(id)\ttable-field\tt2:?\t包裝"] : []), "\(name) \(id)")
                 XCTAssertEqual(result.stderr, printed
-                    ? "note: 第 2 張表格有段落的欄列位置無法判讀，座標印 t2:?；如果是格線讀不出，apply --table-defaults 會說明原因\n"
-                    : allSkippedNotes(1), "\(name) \(id)")
+                    ? "note: 第 2 張表格有段落的欄列位置無法判讀，座標印 t2:?；如果是格線讀不出，apply --table-defaults 會說明原因\n" + missingNote(2)
+                    : allSkippedNotes(missing: 2), "\(name) \(id)")
             }
         }
     }
@@ -908,30 +920,32 @@ final class WordFormCommandTests: XCTestCase {
     /// paraId.
     /// spec-example: docx-form-normalization / paragraphs that are not in a cell of the hMerge table
     func testClassifyGridWritesNoNoteForParagraphsOutsideTheUnreadableTablesCells() throws {
+        // Each document has two paragraphs without an id, makeForm's and the one
+        // after table 2, and the content adds its own.
         let cases: [(name: String, content: String, line: String?, stderr: String)] = [
             ("text box",
              "<w:p><w:r><w:pict><v:shape><v:textbox><w:txbxContent>" + paragraph("0000E301", run("方塊"))
                 + "</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>",
-             "0000E301\tbody\t-\t方塊", ""),
-            // Not in a cell of table 2 and skipped for its id: only the count.
+             "0000E301\tbody\t-\t方塊", missingNote(3)),
+            // Not in a cell of table 2 and skipped for its id: only the counts.
             ("text box, malformed id",
              "<w:p><w:r><w:pict><v:shape><v:textbox><w:txbxContent>" + paragraph("BAD", run("略過"))
                 + "</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>",
-             nil, "note: 略過 1 個 w14:paraId 不是 8 位十六進位的段落\n"),
+             nil, missingNote(3) + "note: 略過 1 個 w14:paraId 不是 8 位十六進位的段落\n"),
             ("block-level mc:AlternateContent",
              "<mc:AlternateContent><mc:Choice Requires=\"w14\">" + paragraph("0000E302", run("替代"))
                 + "</mc:Choice></mc:AlternateContent><w:p/>",
-             "0000E302\tbody\t-\t替代", ""),
+             "0000E302\tbody\t-\t替代", missingNote(3)),
             ("nested table",
              "<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"1000\"/></w:tblGrid><w:tr>"
                 + "<w:tc>" + paragraph("0000E303", run("巢狀")) + "</w:tc></w:tr></w:tbl><w:p/>",
-             "0000E303\ttable-field\tt3:r1c1\t巢狀", ""),
+             "0000E303\ttable-field\tt3:r1c1\t巢狀", missingNote(3)),
             // The nested table is itself unreadable: the note names it, not table 2.
             ("nested hMerge table",
              "<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"1000\"/></w:tblGrid><w:tr>"
                 + cell(paragraph("0000E303", run("巢狀")), tcPr: "<w:hMerge w:val=\"restart\"/>") + "</w:tr></w:tbl><w:p/>",
              "0000E303\ttable-field\tt3:?\t巢狀",
-             "note: 第 3 張表格有段落的欄列位置無法判讀，座標印 t3:?；如果是格線讀不出，apply --table-defaults 會說明原因\n"),
+             "note: 第 3 張表格有段落的欄列位置無法判讀，座標印 t3:?；如果是格線讀不出，apply --table-defaults 會說明原因\n" + missingNote(3)),
         ]
         for item in cases {
             let dir = try tempDir()
