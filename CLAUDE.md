@@ -37,6 +37,8 @@ This file provides guidance to Claude Code when working with code in this reposi
 
 本 repo 同時是 **Claude Code plugin marketplace**（`.claude-plugin/marketplace.json` + `plugins/`，2026-07 起，#112）：發布 `che-word-mcp`、`che-pdf-mcp`、`che-pptx-mcp`、`macdoc`、`docflow`、`che-latex-mcp` 六個 plugins（`docflow` 2026-11、`che-latex-mcp` 2026-12 由 psychquant-claude-plugins 移入，#256、#258），使用者以 `claude plugin marketplace add PsychQuant/macdoc` 安裝。注意 `plugins/`（plugin shells，正常入版控）與 `packages/`（部分套件在本 repo 追蹤、其餘是 gitignored 的本地 clone，見 Package Update Workflow）的差異；MCP shells 的 wrapper 從各 binary repo 的 GitHub Releases 自動下載 binary，安裝前強制驗證 sha256 + Developer ID 簽章鏈（requirement-based codesign，Team `6W377FS7BS`）。**binary-backed plugin 的 binary pin 只在 binary repo 發新 release 後才改，一律用 `scripts/marketplace-pins.sh update <plugin>`**（`make pins-update PLUGIN=…`，#279）：它同時改 `plugin.json`、marketplace 條目、MCP 的 submodule gitlink、plugin 的 CHANGELOG 與 [`docs/marketplace-pin-history.md`](docs/marketplace-pin-history.md)，改完做全表比對，只 commit 不推送。`status`（`make pins-status`）對照 pin、上游最新 release 與本機已安裝版本，不改工作目錄、index 與本機分支，但會 `git fetch`（更新 remote-tracking refs）。`sync-local`（`make pins-sync`）在本機單純落後時快轉、已同步時略過這一步，接著更新本機已安裝的 plugin；本機領先、分岔、有 `index.lock`、有進行中的 git 操作、沒有 upstream、upstream 分支已不在遠端，或狀態無法判定時一律拒絕。和 `harness-devtools:plugin-update` 的分工：這個 marketplace 的 binary pin 由這支腳本改；`plugin-update` 只用在不動 binary 的 shell-only 版本 bump（skill、wrapper、hook 的變更 bump `version`，仍要同步 `plugin.json` 與 marketplace 條目兩處，#116 解耦契約）與本機安裝，不拿它改 `binary_version`。
 
+**plugin 與它帶的 binary 一律同號**（MCP server 與 CLI 都算；規定在 harness-devtools 的 `rules/mcp-binary-distribution.md`〈一律同號〉）：先以新號碼發布 binary，再用 `marketplace-pins.sh update` 把 plugin 改成同一個號碼。新號碼要大過 binary 與 plugin 目前的版本；只改了 skill 也一樣，binary 以新號碼重新發布一次。macdoc CLI 因此由 0.18.0 直接到 1.15.0（plugin 當時已經是 1.14.0）。還沒改過來的地方見 #382。
+
 `che-latex-mcp`（#258）的 binary 來自 `PsychQuant/che-latex-mcp` 的 GitHub Releases，但 shell 與上面三個 MCP shells 不同：`plugin.json` 沒有 `binary_version`（要下載的版本寫在 wrapper 的 `DESIRED_VERSION`），所以不由 `scripts/marketplace-pins.sh` 管理；wrapper 把 binary 裝在 `~/bin`。下載後同樣強制驗證 sha256 與 Developer ID 簽章，啟動前再驗一次簽章，驗不過就拒絕；測試在 `scripts/tests/che-latex-mcp-wrapper.sh`。
 
 ## Project Structure
@@ -165,6 +167,9 @@ swift run macdoc pdf consolidate --project /path/to/project [--dry-run] [--agent
 
 # 執行 CLI — Bib（APA 7 格式轉換）
 swift run macdoc bib list paper.bib [--show-type]
+swift run macdoc bib validate paper.bib [--key cheng2025]   # APA 7 欄位檢查；有錯誤時結束碼 1（#379）
+swift run macdoc bib fix paper.bib [--key …] [--apply]      # 預設只顯示，--apply 才寫回
+swift run macdoc bib diff-zotero paper.bib [--database …]   # 比對本機 Zotero，只讀取
 swift run macdoc bib to-html paper.bib -o refs.html [--full] [--css minimal|web]
 swift run macdoc bib to-md paper.bib -o refs.md [--heading]
 swift run macdoc bib to-html paper.bib --key cheng2025 --key yang2024
@@ -280,7 +285,7 @@ swift package clean && swift build
 - **用途**：CLI 工具，整合各套件功能
 - **Convert**：統一轉換入口（`macdoc convert --to <format> <file>`），textutil-compatible 語法，18 種轉換
 - **PDF**：簡化 pipeline（init → render → ocr → chapters → assemble）+ Phase 2（normalize → fix-envs → compile-check → consolidate）。舊的 block-level transcribe 已 deprecated，改用整頁 GLM-OCR。另有表單疊印與逐像素比對（form-skeleton → form-fill，visual-diff；#240），compare 會列頁面幾何。
-- **Bib**：BibLaTeX → APA 7 HTML/Markdown（to-html, to-md, list，支援 --key 過濾）
+- **Bib**：BibLaTeX → APA 7 HTML/Markdown（to-html, to-md, list，支援 --key 過濾）；檢查與修正（validate, fix, diff-zotero，#379，取代 che-biblatex-mcp）
 - **Config**：AI 後端設定管理
 - **依賴**：word-to-md-swift + marker-word-converter-swift + word-to-html-swift + html-to-word-swift + md-to-word-swift + md-to-pdf-swift + pdf-to-md-swift + pdf-to-docx-swift + marker-swift + pdf-to-latex-swift + html-to-md-swift + md-to-html-swift + srt-to-html-swift + bib-apa-to-html-swift + bib-apa-to-json-swift + bib-apa-to-md-swift + pdf-visual-diff-swift + pdf-form-fill-swift + ArgumentParser
 

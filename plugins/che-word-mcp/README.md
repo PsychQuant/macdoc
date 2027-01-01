@@ -16,7 +16,7 @@ macdoc#185／che-word-mcp#223 替 `create_document`、`open_document`、`execute
 
 新建 adapter 在首次序列化前套用 profile；`inherit` 只移除記憶體中可證明由 factory 產生的預設字型，保留 caller 明示字型。provenance 不寫入 OOXML，讀回文件的字型視為來源文件所有，不以 style ID 或相同字型值猜測來源。既有文件明示 inherit 不會因 profile 觸發 dirty 或 autosave；official 成功套用後沿用正常 autosave 與存檔保護。`execute_script` 仍保留既有 overwrite／驗證錯誤契約。自訂設定路徑可由 MCP server constructor 的 `documentConfigURL` 注入；CLI 文件設定命令使用 `--config`，convert/render 使用 `--document-config`。
 
-**Word MCP Server** — Swift 原生 OOXML 操作，**248 個工具**（binary 4.10.0 `tools/list` 實測），支援 Dual-Mode 存取 + preserve-by-default round-trip fidelity + programmatic Track Changes 生成 + `document.xml` lossless round-trip。
+**Word MCP Server** — Swift 原生 OOXML 操作，**248 個工具**（binary 5.0.0 `tools/list` 實測），支援 Dual-Mode 存取 + preserve-by-default round-trip fidelity + programmatic Track Changes 生成 + `document.xml` lossless round-trip。
 
 **Plugin shell v3.23.0 / Binary v3.23.0（歷史紀錄；目前版本見下方「版本」段）**（Plugin shell + Binary 同步）— closes [PsychQuant/che-word-mcp#177](https://github.com/PsychQuant/che-word-mcp/issues/177)，`get_tables` 修正截斷政策違規：舊版無條件截斷回傳（表格列/欄/文字皆砍到 3），不提供 `summarize` 參數、不揭露省略——違反本 repo `summarize: Bool` 反向預設慣例（v3.1.0 起 `truncateText()` 的既有紀律，見 [#1](https://github.com/PsychQuant/che-word-mcp/issues/1)/[#5](https://github.com/PsychQuant/che-word-mcp/issues/5)）。新版預設回傳全部列/欄/完整文字，header 標最大寬度並標示不齊列（`(ragged: min..max columns per row)`）；`summarize: true` 才截斷至 3/3，並揭露全部三種省略類型。同族缺口（`get_paragraphs`/`list_footnotes`/`list_endnotes`/`list_all_formatted_text`）另追蹤於 [#178](https://github.com/PsychQuant/che-word-mcp/issues/178)。
 
@@ -208,7 +208,7 @@ v3.0.0+ session state 追蹤：dirty tracking、autosave、`finalize_document`�
 
 ### 帶 `source_path` 的工具分三類
 
-binary 4.10.0 有 38 個工具帶 `source_path` 參數，用法不同：
+binary 5.0.0 有 38 個工具帶 `source_path` 參數，用法不同：
 
 - **Direct Mode（33 個）**：讀磁碟上的檔案，不用先開 session；`source_path` 與 `doc_id` 擇一（其中 4 個只有 `source_path`，見下方清單）。都不改來源文件，但 `export_markdown` 會寫出 Markdown 檔，並把圖片抽到 figures 資料夾。
 - **file-to-file（3 個）**：`classify_form`、`apply_form`、`export_script` 只吃 `source_path`（`apply_form`、`export_script` 另寫到 `output_path`），不用 `doc_id`。它們讀的是磁碟上的檔案，session 裡還沒存檔的編輯看不到，要先 `save_document`。
@@ -255,7 +255,7 @@ get_revisions / accept_revision / reject_revision / accept_all_revisions / rejec
 
 ## Direct Mode 支援的工具
 
-以 binary 4.10.0 為準，共 38 個工具帶 `source_path`，分三類。
+以 binary 5.0.0 為準，共 38 個工具帶 `source_path`，分三類。
 
 ### Direct Mode（33 個，`source_path` 或 `doc_id` 擇一）
 
@@ -468,7 +468,7 @@ get_revisions / accept_revision / reject_revision / accept_all_revisions / rejec
 
 ## 技術細節
 
-- **語言**: Swift（macOS 13.0+）
+- **語言**: Swift（macOS 15.0+；macOS 13 與 14 會裝 4.10.0）
 - **MCP SDK**: swift-sdk 0.12+
 - **OOXML 引擎**: [`ooxml-swift`](https://github.com/PsychQuant/ooxml-swift)（版本以 binary repo 的 `Package.swift` 為準；preserve-by-default + dirty tracking + revision generation + `document.xml` lossless round-trip）
 - **LaTeX parser**: [`latex-math-swift v0.1.0+`](https://github.com/PsychQuant/latex-math-swift)（v3.2.0+）
@@ -480,7 +480,7 @@ get_revisions / accept_revision / reject_revision / accept_all_revisions / rejec
   `binary_version`。**這裡不再寫死版號** —— 寫死的那兩行曾同時過期（shell 停在 3.20.2、
   binary 停在 3.20.0 且工具數寫 242 而非 245），而且與當時本文開頭的「245 個工具」互相矛盾。
   每次 bump 都要記得回來改的東西，遲早不會被改到。
-- **工具數**：248（binary 4.10.0 `tools/list` 實測）
+- **工具數**：248（binary 5.0.0 `tools/list` 實測）
 - **GitHub**: https://github.com/PsychQuant/che-word-mcp
 - **完整 CHANGELOG**: https://github.com/PsychQuant/che-word-mcp/blob/main/CHANGELOG.md
 

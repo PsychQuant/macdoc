@@ -6,7 +6,7 @@
 schema_version: 1
 tool:
   name: macdoc
-  version: "0.17.0"
+  version: "1.15.2"
   abstract: "原生 macOS 文件處理工具"
 source:
   authority: "ArgumentParser declarations in Sources/MacDocCLI (code-first)"
@@ -712,12 +712,13 @@ commands:
         default: "."
         help: "專案資料夾。"
   - path: "macdoc bib"
-    abstract: "BibLaTeX (.bib) → APA 7 格式轉換（支援 --key filtering，無 --key 時可用 convert）"
-    subcommands: [to-html, to-json, to-md, list]
+    abstract: "BibLaTeX (.bib) → APA 7 格式轉換、檢查與修正（支援 --key filtering，無 --key 時可用 convert）"
+    subcommands: [to-html, to-json, to-md, list, validate, fix, diff-zotero]
     project:
       status: active
       notes:
         - "`macdoc convert --to html|md|json file.bib` converts a whole file; these subcommands add repeatable --key filtering and `list`."
+        - "`bib validate`, `fix` and `diff-zotero` replace the che-biblatex-mcp server (#379). `fix` writes only with --apply."
   - path: "macdoc bib to-html"
     abstract: "將 .bib 轉換為 APA 7 HTML 參考文獻列表"
     arguments:
@@ -794,6 +795,45 @@ commands:
       - names: ["--show-type"]
         required: false
         help: "顯示 entry type"
+  - path: "macdoc bib validate"
+    abstract: "檢查 entry 是否符合 APA 7 的欄位要求；有錯誤時結束碼為 1，只有警告時為 0"
+    arguments:
+      - name: input
+        required: true
+        help: "輸入 .bib 檔案路徑"
+    options:
+      - names: ["--key"]
+        value_name: key
+        required: false
+        repeating: true
+        help: "只檢查指定 entry key（可多次使用）"
+  - path: "macdoc bib fix"
+    abstract: "依 APA 7 修正 entry 的類型、欄位名稱、作者與日期格式；預設只顯示，不寫入"
+    arguments:
+      - name: input
+        required: true
+        help: "輸入 .bib 檔案路徑"
+    options:
+      - names: ["--key"]
+        value_name: key
+        required: false
+        repeating: true
+        help: "只修正指定 entry key（可多次使用）"
+    flags:
+      - names: ["--apply"]
+        required: false
+        help: "把修正寫回檔案"
+  - path: "macdoc bib diff-zotero"
+    abstract: "比對 .bib 檔案與本機的 Zotero 資料庫（先比 DOI，再比標題；只讀取）"
+    arguments:
+      - name: input
+        required: true
+        help: "輸入 .bib 檔案路徑"
+    options:
+      - names: ["--database"]
+        value_name: database
+        required: false
+        help: "zotero.sqlite 的路徑（預設自動尋找）"
   - path: "macdoc config"
     abstract: "macdoc 設定管理"
     subcommands: [ai, ocr, document]
@@ -1088,7 +1128,7 @@ commands:
     abstract: "表單整理：依段落類型分類，統一填寫欄格式"
     subcommands: [classify, apply]
   - path: "macdoc word form classify"
-    abstract: "列出帶 w14:paraId 的段落與類型（list-checkbox / checkbox-line / table-field / body）"
+    abstract: "列出帶 w14:paraId 的段落與類型（list-checkbox / checkbox-line / table-field / body）。table-field 也包含標籤格。缺少識別碼的段落數會列在 stderr"
     arguments:
       - name: input
         required: true
@@ -1116,7 +1156,7 @@ commands:
       - names: ["--field-size"]
         value_name: pt
         required: false
-        help: "填寫欄字級（pt，0.5 為單位）；省略時取指定欄位字級的眾數，同票取大"
+        help: "填寫欄字級（pt，0.5 為單位）。省略時只統計明確指定的字級，取眾數，同票取大。繼承自樣式或文件預設的字級不計入"
       - names: ["--table-defaults"]
         value_name: "paraId=col:欄/row:列"
         required: false

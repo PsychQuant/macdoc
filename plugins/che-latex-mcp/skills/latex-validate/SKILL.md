@@ -41,10 +41,12 @@ box_warnings(project_path, main_file)    # overfull/underfull box
 
 ```
 detect_layout_issues(pdf_path, page_range?)
-# → widow heading / empty page / bottom gap / overlap 一次抓完
+# → widow heading / empty page / bottom gap / overlap，另外列出無法判斷的頁面與頁首短行
 ```
 
-這是主力 detector。報告會分四類列出問題 page 跟原因。
+`page_range` 也可以寫成數字或陣列。寫錯的部分會列在報告裡並寫原因，最多列 20 段，並寫出總數；看到「沒有檢查任何一頁」要改範圍重跑，不算通過。
+
+這是主力 detector。⚠️ 的四類是問題；ℹ️ 的「無法判斷」要看 PDF 再下結論，「頁首短行」不一定是問題。
 
 ### Step 4: 重疊細查（如果 detect 報告 overlap）
 
@@ -80,5 +82,6 @@ find_overlaps(pdf_path, problematic_pages, threshold=4.0)
 ## 注意事項
 
 - **不要對 reading section / appendix 過度報警**：那些 section 通常排版較鬆，留白比例高是正常。可以在報告中標明「（reading section）」加註。
-- **widow heading 誤報**：tikz 流程圖、章標題前後常有短 block 但不是真的 widow heading。看 Step 4 找 block 文字確認。
+- **widow heading 誤報**：頁底是表格的粗體列、圖裡的粗體字或粗體清單項目時，也會被報成標題。看 PDF 確認。
+- **bottom gap 會漏報**：有頁碼的頁面量到的是頁碼，不是正文的最後一行，所以正文很短的頁面不會列（PsychQuant/che-latex-mcp#4）。章的最後幾頁要看 PDF。
 - **threshold 調整**：`find_overlaps` 預設 threshold=4 pt²，數學環境會有偽陽性。如果偽陽性多，調 threshold=50 只看明顯重疊。
