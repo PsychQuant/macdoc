@@ -23,6 +23,7 @@ description: |
 | `config` | 設定管理 | AI CLI 工具、OCR host/model 預設值、文件格式 profile |
 | `pdf` | PDF→LaTeX；空白表單疊印與逐像素比對（`pdf form-skeleton`／`form-fill`／`visual-diff`，CLI 0.17.0+） | 學術 PDF 處理（較少用）；在只有 PDF 的空白表單上打字並證明原表沒被動到 |
 | `bib` | BibLaTeX→APA；檢查與修正 `.bib`（CLI 0.18.0+） | 參考文獻格式轉換；改完 `.bib` 之後驗證 |
+| `docx` | 依 manifest 修改 .docx（`docx apply`／`plan`／`verify`／`diff`）；依 schema 檢查（`docx validate`，需要 1.15.2 之後的 CLI） | 改完 .docx 之後，確認改動的地方符合 WordprocessingML |
 | `word` | docx ⇄ `.mdocx.swift` 腳本；表單整理（`word form`，CLI 0.17.0+） | 把文件變成可重播的重建腳本、再放回 docx；填好的官方表單統一字級、置中與方框 |
 
 ---
@@ -207,6 +208,24 @@ macdoc word form apply filled.docx --to-docx final.docx \
 | `--truncate-from <paraId>` | 從本文這一段刪到結尾，被刪範圍裡第一個有效的分節設定（不含修訂歷史裡的舊設定）成為本文最後的分節設定；保留內容的最後一個區塊是自己帶分節符的段落時（從某一節的第一段截斷），改用那個分節設定，不留下空白的最後一節；最後一個區塊是表格、`w:altChunk` 等其他內容時不搬（書籤、註解範圍這類標記不算區塊）；被刪範圍裡的範圍標記，另一半在保留內容裡（或沒有另一半）的移到保留內容的結尾、最後的分節設定之前 | 不是 `w:body` 的直屬段落；是本文第一個元素；之前的內容全部列在 `--remove` 裡；會把一個欄位拆開；會刪掉註解的引用而註解範圍留在保留內容裡；要移到結尾的標記本身或外層被刪的元素帶 Markup Compatibility 標記；違反下方的本文層結構規則（保留內容會以表格結尾時改成補一個空段落） |
 
 **全有全無**：所有 paraId 先對照原檔驗過（恰好一個 `w:p` 帶它）；被 `--remove` 的段落又被其他選項點名、被點名的段落位在要刪的段落裡（例如文字方塊）、或落在 `--truncate-from` 會截掉的範圍內，都整次拒絕。輸出已存在時預設拒絕；不支援排他 rename 的磁碟（exFAT、FAT）改用「存在檢查 + rename」，指向不存在目標的 symlink 也算已存在；暫存檔寫在輸出目錄旁權限 0700 的暫存資料夾裡（程序被強制終止時這個隱藏資料夾會留下，可自行刪除），輸出檔沿用輸入檔的權限；`--force` 遇到 symlink 時取代的是 link 本身，不寫入它指向的檔案。之後依固定順序執行 field（含 `--table-defaults` 選到的段落）→ tick-list → insert → checkbox-font → remove（段落與表格）→ truncate；任何一步失敗（包括前一步讓後一步的條件不再成立）都整次不寫檔，輸出路徑維持原狀。**本文層的結構**（`--remove`、`--remove-table`、`--truncate-from` 合起來判斷，原檔本來就是這樣的不擋，PsychQuant/macdoc#250）：原本被表格以外的區塊隔開的兩張表，刪完後會緊鄰（Word 會把它們併成一張）時拒絕，原本就緊鄰的表格之間可以刪；本文刪到沒有內容時拒絕；本文原本以段落結尾、刪完會以表格（或 `w:altChunk` 等其他區塊）結尾時，在最後、緊接最後的分節設定之前補一個空段落並在 stderr 註明；沒有截斷時，保留的最後一段帶分節符、本文另有最後的分節設定，而那一段之後的區塊都被刪掉時（最後一節會沒有內容）拒絕。`word reverse --slot` 在 full-fidelity 模式下會為 `table-field`、`checkbox-line`、`list-checkbox` 的 slot 各印一行 note，指出對應的選項（CLI 0.18.0 起只在腳本寫出之後印，同一類超過 5 個時合併成一行，PsychQuant/macdoc#332）。讀取上限（兩個命令都適用）：封裝最多 10,000 個 entry、解壓後 512 MB（`classify` 只解壓並計算 `word/document.xml` 與 `word/numbering.xml`）；entry 名稱以 `/`、`\` 或磁碟機代號（英文字母加 `:`）開頭，或任一段是 `..` 時整次拒絕（名稱逐個 Unicode scalar 判讀）；XML part 最多 257 層巢狀、5,000,000 個 tag；字元參照只接受純數字（十進位，或小寫 `x` 後的十六進位）且落在 XML 1.0 允許的字元範圍，其餘照原文保留（PsychQuant/macdoc#252）。MCP 那一面從 che-word-mcp 4.10.0 起有對應的 `classify_form` 與 `apply_form`（PsychQuant/che-word-mcp#300）。已知限制：只認 □ ■ ☐ ☑ ☒ 五個方框字元，符號字型（如 Wingdings）私用區的方框不算；沒有 `w14:paraId` 的段落無法點名；`--table-defaults` 的欄號是格線欄，不規則的表單上不一定等於在 Word 裡數到的欄，先用 `classify --grid` 查看；工具不從內容判斷哪一格是填寫欄（PsychQuant/macdoc#250）；`--remove-table` 只刪本文層的表格，儲存格裡的巢狀表格變得緊鄰不檢查；表格是本文層內容控制項裡唯一的內容時，刪掉後留下空的內容控制項；空段落判定只看段落自己的 `w:numPr`，樣式繼承來的編號看不到（PsychQuant/macdoc#260）；行內的內容控制項也會讓整格不清空段落（PsychQuant/macdoc#261）；整個落在被刪範圍裡的註解連同引用一起刪掉，`word/comments.xml` 裡的條目留著不改。
+
+---
+
+## docx validate — 依 schema 檢查（需要 1.15.2 之後的 CLI）
+
+```bash
+# 檢查整份
+macdoc docx validate out.docx --schemas ~/ecma376/xsd
+# 只報改動前的檔案沒有的問題
+macdoc docx validate out.docx --original in.docx --schemas ~/ecma376/xsd
+```
+
+檢查元素順序、必要的子元素與屬性、屬性值，印出 part、位置與原因（PsychQuant/macdoc#354）。有問題，或應該檢查的 part 無法檢查時，以非 0 結束。
+
+- **要先自備 schema**：macdoc 不附。從 [ECMA-376 頁面](https://ecma-international.org/publications-and-standards/standards/ecma-376/)下載**第 5 版的 Part 4**，解開裡面的 `OfficeOpenXML-XMLSchema-Transitional.zip`；沒給 `--schemas` 時讀 `~/.config/macdoc/schemas/docx`。使用者沒有這些檔時，先請使用者下載，不要略過這一步就說檢查過。
+- **通過不代表 Word 打得開**，只能說符合 schema。
+- **`--original` 分不出同類的錯**：比對看元素與問題種類，不看位置。原檔的錯修好、別處又出現同類的錯時，會算在「原檔本來就有的問題」裡，結束碼是 0。這個數字不是 0 時，不加 `--original` 再跑一次，就會列出全部的位置。
+- 不檢查的內容：Word 自己的延伸元素（`w14` 等）、`mc:Ignorable` 標示的內容、給新版 Word 的 `mc:Choice`（改查 `mc:Fallback`，輸出會說明）、不屬於 WordprocessingML 的 part（佈景主題、自訂 XML）。
 
 ---
 

@@ -55,13 +55,23 @@ extension MacDoc.PDF {
             if !passed { throw ExitCode.failure }
         }
 
+        private static func firstPage(of url: URL) throws -> (document: CGPDFDocument, page: CGPDFPage) {
+            guard let document = CGPDFDocument(url as CFURL) else { throw PDFVisualDiffError.unreadablePDF(url.path) }
+            guard let page = document.page(at: 1) else {
+                throw PDFVisualDiffError.pageOutOfRange(index: 0, pageCount: document.numberOfPages)
+            }
+            return (document, page)
+        }
+
         /// Prints the comparison and returns whether every applicable check passed.
         private func compare(_ originalURL: URL, _ reproducedURL: URL, _ overlayURL: URL?, _ regions: [CGRect]) throws -> Bool {
             // One bitmap height for every render compared: anti-aliasing is
             // not invariant under the height, and the pages may differ in size.
-            let pages = try ([originalURL, reproducedURL] + (overlayURL.map { [$0] } ?? [])).map {
-                try PageRaster.page(url: $0, index: 0)
-            }
+            // A page does not keep its document alive, so the documents are
+            // held until the comparison is done.
+            let opened = try ([originalURL, reproducedURL] + (overlayURL.map { [$0] } ?? [])).map(Self.firstPage)
+            defer { withExtendedLifetime(opened) {} }
+            let pages = opened.map(\.page)
             let canvas = PageRaster.canvasHeight(heights: pages.map { $0.getBoxRect(.cropBox).height }, dpi: dpi)
             let originalRaster = try PageRaster.render(page: pages[0], dpi: dpi, canvasHeight: canvas)
             let reproducedRaster = try PageRaster.render(page: pages[1], dpi: dpi, canvasHeight: canvas)
@@ -71,10 +81,10 @@ extension MacDoc.PDF {
             var passed = true
             let diff: SignedDiff
             var checks: [CheckResult]?
-            if let overlayURL {
+            if overlayURL != nil {
                 let verification = try OverlayVerifier.verify(
                     original: originalRaster, output: reproducedRaster,
-                    overlay: PageRaster.render(url: overlayURL, pageIndex: 0, dpi: dpi, canvasHeight: canvas))
+                    overlay: PageRaster.render(page: pages[2], dpi: dpi, canvasHeight: canvas))
                 diff = verification.diff
                 checks = verification.report.checks
             } else {
@@ -86,7 +96,7 @@ extension MacDoc.PDF {
             }
             let preserved = regions.isEmpty ? nil : try PreservedRegions.check(regions, diff: diff)
             for result in preserved ?? [] {
-                var line = String(format: "%@ preserved region %d (%.1f, %.1f)–(%.1f, %.1f) bp: %d px",
+                var line = String(format: "%@ preserved region %d (%.2f, %.2f)–(%.2f, %.2f) bp: %d px",
                                   result.passed ? "✓" : "✗", result.index, result.left, result.top,
                                   result.right, result.bottom, result.changedPixels)
                 if result.uncheckedPixels > 0 {
