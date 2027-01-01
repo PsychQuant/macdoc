@@ -28,14 +28,25 @@ final class SchemaCheckTests: XCTestCase {
             <xsd:element name="pStyle" type="Value" minOccurs="0"/><xsd:element name="jc" type="Jc" minOccurs="0"/>
           </xsd:sequence></xsd:complexType>
           <xsd:complexType name="Text"><xsd:simpleContent><xsd:extension base="xsd:string"><xsd:attribute ref="xml:space"/></xsd:extension></xsd:simpleContent></xsd:complexType>
-          <xsd:complexType name="Run"><xsd:choice maxOccurs="unbounded"><xsd:element name="t" type="Text"/><xsd:element name="pict" type="Value"/><xsd:element name="f" type="Fraction"/></xsd:choice></xsd:complexType>
+          <xsd:complexType name="Run"><xsd:choice maxOccurs="unbounded"><xsd:element name="t" type="Text"/><xsd:element name="pict" type="Value"/><xsd:element name="f" type="Fraction"/><xsd:element name="data" type="Data"/></xsd:choice></xsd:complexType>
+          <xsd:complexType name="Data"><xsd:sequence><xsd:any minOccurs="0" maxOccurs="unbounded" processContents="strict"/></xsd:sequence></xsd:complexType>
           <xsd:complexType name="Fraction"><xsd:sequence>
             <xsd:element name="fPr" type="Text" minOccurs="0"/><xsd:element name="num" type="Text"/><xsd:element name="den" type="Text"/>
           </xsd:sequence></xsd:complexType>
           <xsd:complexType name="Paragraph"><xsd:sequence>
             <xsd:element name="pPr" type="Properties" minOccurs="0"/><xsd:element name="r" type="Run" minOccurs="0" maxOccurs="unbounded"/>
           </xsd:sequence></xsd:complexType>
-          <xsd:complexType name="Body"><xsd:sequence><xsd:element name="p" type="Paragraph" maxOccurs="unbounded"/></xsd:sequence></xsd:complexType>
+          <xsd:group name="Marks"><xsd:choice><xsd:element name="mark" type="Value" minOccurs="0" maxOccurs="unbounded"/></xsd:choice></xsd:group>
+          <xsd:complexType name="TableStart"><xsd:sequence>
+            <xsd:group ref="Marks" minOccurs="0"/><xsd:element name="tblPr" type="Text"/><xsd:element name="tblGrid" type="Value"/>
+          </xsd:sequence></xsd:complexType>
+          <xsd:complexType name="Table"><xsd:complexContent><xsd:extension base="TableStart"><xsd:sequence>
+            <xsd:element name="tr" minOccurs="0" maxOccurs="unbounded"><xsd:complexType><xsd:sequence>
+              <xsd:element name="p" type="Paragraph" maxOccurs="unbounded"/></xsd:sequence></xsd:complexType></xsd:element>
+            <xsd:element ref="end"/>
+          </xsd:sequence></xsd:extension></xsd:complexContent></xsd:complexType>
+          <xsd:element name="end" type="Text"/>
+          <xsd:complexType name="Body"><xsd:choice maxOccurs="unbounded"><xsd:element name="p" type="Paragraph"/><xsd:element name="tbl" type="Table"/></xsd:choice></xsd:complexType>
           <xsd:element name="document"><xsd:complexType><xsd:sequence><xsd:element name="body" type="Body"/></xsd:sequence></xsd:complexType></xsd:element>
         </xsd:schema>
         """
@@ -188,6 +199,8 @@ final class SchemaCheckTests: XCTestCase {
         }
         func broken(_ text: String) throws -> URL { try docx("", others: ["word/document.xml": "<w:document>\(text)"]) }
         XCTAssertEqual(try report(broken("b"), original: broken("a")).incompleteParts, ["word/document.xml"])
+        let start = String(repeating: "x", count: 1000)
+        XCTAssertEqual(try report(broken(start + "b"), original: broken(start + "a")).incompleteParts, ["word/document.xml"])
     }
 
     func testAnOldMistakeDoesNotHideAMissingElement() throws {
@@ -214,6 +227,122 @@ final class SchemaCheckTests: XCTestCase {
         let lacking = try self.report(docx(fraction("fPr", "num")), original: docx(fraction("num")))
         XCTAssertEqual(lacking.violations, [])
         XCTAssertEqual(lacking.knownViolations, 1)
+    }
+
+    // MARK: Missing children, and what comes after them
+
+    private func table(_ children: String...) -> String {
+        "<w:tbl>" + children.map { $0.hasPrefix("<") ? $0 : $0 == "tblGrid" || $0 == "mark" ? "<w:\($0) w:val=\"1\"/>" : "<w:\($0)/>" }.joined() + "</w:tbl>"
+    }
+
+    private static let row = "<w:tr>\(inOrder)</w:tr>"
+
+    func testEveryMissingElementIsNamed() throws {
+        func missing(_ body: String) throws -> [String] {
+            let violations = try report(docx(body)).violations
+            XCTAssertEqual(Set(violations.map(\.kind)), [.missingElement], body)
+            XCTAssertEqual(Set(violations.map(\.path)), ["/w:document/w:body/w:tbl"], body)
+            return violations.map { String($0.message.drop { $0 != ":" }.split(separator: " ").last ?? "") }.sorted()
+        }
+        XCTAssertEqual(try missing(table()), ["w:end.", "w:tblGrid.", "w:tblPr."])
+        XCTAssertEqual(try missing(table("mark", "tblPr")), ["w:end.", "w:tblGrid."])
+        XCTAssertEqual(try missing(table("tblPr", Self.row, Self.row, "end")), ["w:tblGrid."])
+        XCTAssertEqual(try missing(table("tblGrid", "end")), ["w:tblPr."])
+        XCTAssertEqual(try missing(table(Self.row)), ["w:end.", "w:tblGrid.", "w:tblPr."])
+    }
+
+    func testOneMissingElementDoesNotHideAnother() throws {
+        // Left out of each: what the original lacks, what else the new one lacks.
+        for (before, after, lost) in [
+            (["tblPr", "end"], ["end"], "w:tblPr"),
+            (["tblGrid", Self.row, "end"], [Self.row, "end"], "w:tblGrid"),
+            (["tblPr", "tblGrid"], ["tblPr"], "w:tblGrid"),
+            (["mark", "tblPr", Self.row, "end"], ["mark", "tblPr", Self.row], "w:end"),
+        ] {
+            func file(_ children: [String]) throws -> URL { try docx("<w:tbl>" + table().dropLast("<w:tbl></w:tbl>".count) + children.map { String(table($0).dropFirst(7).dropLast(8)) }.joined() + "</w:tbl>") }
+            let report = try report(file(after), original: file(before))
+            XCTAssertEqual(report.violations.map(\.kind), [.missingElement], "\(after)")
+            XCTAssertTrue(report.violations.first?.message.contains("Missing child element: \(lost).") == true, "\(report.violations)")
+            XCTAssertEqual(report.knownViolations, 1, "\(after)")
+            XCTAssertEqual(report.incompleteParts, [], "\(after)")
+            // The other way round, one of two mistakes is gone.
+            let better = try self.report(file(before), original: file(after))
+            XCTAssertEqual(better.violations, [], "\(before)")
+            XCTAssertEqual(better.knownViolations, 1, "\(before)")
+        }
+    }
+
+    func testWhatFollowsAMissingElementIsNotAMistake() throws {
+        let original = try docx(table("tblPr", Self.row, Self.row, "end"))
+        let new = Self.row.replacingOccurrences(of: " text", with: " new")
+        for body in [table("tblPr", new, Self.row, Self.row, "end"), table("tblPr", Self.row, Self.row, new, "end"), table("mark", "tblPr", new, "end")] {
+            let report = try report(docx(body), original: original)
+            XCTAssertEqual(report.violations, [], body)
+            XCTAssertEqual(report.knownViolations, 1, body)
+            XCTAssertEqual(report.incompleteParts, [], body)
+        }
+        // Another table with the same mistake is another mistake.
+        let second = try report(docx(table("tblPr", Self.row, Self.row, "end") + table("tblPr", "end")), original: original)
+        XCTAssertEqual(second.violations.map(\.path).count, 1)
+    }
+
+    func testWhatFollowsAMissingElementIsChecked() throws {
+        let wrong = "<w:tr>\(Self.swapped)</w:tr>"
+        let original = try docx(table("tblPr", Self.row, "end"))
+        XCTAssertEqual(try paths(report(docx(table("tblPr", Self.row, wrong, "end")), original: original)), ["/w:document/w:body/w:tbl/w:tr[2]/w:p/w:pPr/w:pStyle"])
+        // So an old mistake there does not look new once the missing element is put in.
+        let mended = try report(docx(table("tblPr", "tblGrid", wrong, "end")), original: docx(table("tblPr", wrong, "end")))
+        XCTAssertEqual(mended.violations, [])
+        XCTAssertEqual(mended.knownViolations, 1)
+    }
+
+    func testMissingAndMisplacedElementsTogether() throws {
+        // `tblGrid` is in the wrong place, `end` is nowhere, `x` does not belong.
+        let report = try report(docx(table("<w:x/>", "tblGrid", "tblPr", Self.row)))
+        XCTAssertEqual(report.violations.filter { $0.kind == .unexpectedElement }.map(\.path), ["/w:document/w:body/w:tbl/w:x", "/w:document/w:body/w:tbl/w:tblGrid"])
+        let missing = report.violations.filter { $0.kind == .missingElement }
+        XCTAssertEqual(missing.count, 1)
+        XCTAssertTrue(missing.first?.message.contains("w:end.") == true, "\(missing)")
+        XCTAssertEqual(report.incompleteParts, [])
+    }
+
+    func testRepeatedUnknownElementsAreReportedOnce() throws {
+        func body(_ count: Int) -> String {
+            "<w:p><w:r><w:data>" + String(repeating: "<x:f xmlns:x=\"urn:x\"><x:g/></x:f>", count: count) + "</w:data></w:r></w:p>"
+        }
+        for count in [1, 2, 3] {
+            let report = try report(docx(body(count) + Self.swapped))
+            XCTAssertEqual(report.violations.count, count + 1)
+            XCTAssertEqual(Set(paths(report)).count, count + 1)
+            XCTAssertEqual(report.incompleteParts, [])
+        }
+        XCTAssertEqual(try report(docx(body(3000))).violations.count, 3000)
+        XCTAssertEqual(try report(docx(body(3)), original: docx(body(2))).violations.count, 1)
+    }
+
+    // MARK: Limits
+
+    func testPartsBeyondTheParsersLimitsAreNotCalledBroken() throws {
+        let long = "<w:p><w:r><w:t>" + String(repeating: "x", count: 10_000_001) + "</w:t></w:r></w:p>"
+        let deep = String(repeating: "<w:x>", count: 300) + String(repeating: "</w:x>", count: 300)
+        XCTAssertEqual(try report(docx(deep)).violations, [])
+        XCTAssertEqual(try report(docx(deep)).missedParts, ["word/document.xml"])
+        // Whether a long text is beyond them depends on the version of libxml2.
+        let text = try report(docx(long))
+        XCTAssertEqual(text.violations, [])
+        XCTAssertEqual(text.checkedParts + text.missedParts, ["word/document.xml"])
+        let other = try report(docx(Self.inOrder, others: ["customXml/item1.xml": deep.replacingOccurrences(of: "w:", with: "")]))
+        XCTAssertEqual(other.violations, [])
+        XCTAssertEqual(other.uncheckedParts, ["customXml/item1.xml"])
+        XCTAssertEqual(other.missedParts, [])
+    }
+
+    func testRefusesMoreXMLThanTheLimit() throws {
+        let check = try SchemaCheck(schemas: SchemaSet(directory: directory), maximumBytes: 1_048_576)
+        let small = try docx(Self.inOrder), large = try docx(String(repeating: Self.inOrder, count: 10_000))
+        XCTAssertEqual(try check.check(small).violations, [])
+        XCTAssertThrowsError(try check.check(large)) { XCTAssertEqual($0 as? DocxSchemaError, .packageTooLarge(large.path, megabytes: 1)) }
+        XCTAssertThrowsError(try check.check(small, original: large)) { XCTAssertEqual($0 as? DocxSchemaError, .packageTooLarge(large.path, megabytes: 1)) }
     }
 
     func testPartsThatShouldHaveBeenCheckedAreNamed() throws {
@@ -249,6 +378,24 @@ final class SchemaCheckTests: XCTestCase {
         XCTAssertThrowsError(try SchemaSet(directory: directory)) { XCTAssertEqual($0 as? DocxSchemaError, .wrongEdition(namespace: Self.w)) }
     }
 
+    func testSaysWhereItCannotWrite() throws {
+        let file = directory.appendingPathComponent("wml.xsd")
+        XCTAssertThrowsError(try SchemaSet(directory: directory, scratch: file)) { error in
+            guard case .scratchNotWritable(let path)? = error as? DocxSchemaError else { return XCTFail("\(error)") }
+            XCTAssertTrue(path.hasPrefix(file.path), path)
+        }
+    }
+
+    func testSchemasAreReadFromTheDirectoryOnly() throws {
+        let server = try LocalListener()
+        defer { server.close() }
+        try Self.schema.replacingOccurrences(of: "<xsd:import namespace=\"http://www.w3.org/XML/1998/namespace\"/>",
+                                             with: "<xsd:import namespace=\"http://www.w3.org/XML/1998/namespace\"/><xsd:import namespace=\"urn:other\" schemaLocation=\"http://127.0.0.1:\(server.port)/other.xsd\"/>")
+            .write(to: directory.appendingPathComponent("wml.xsd"), atomically: true, encoding: .utf8)
+        _ = try? SchemaSet(directory: directory)
+        XCTAssertFalse(server.wasContacted)
+    }
+
     func testStandardSchemas() throws {
         guard let path = ProcessInfo.processInfo.environment["DOCX_SCHEMA_DIR"] else { throw XCTSkip("DOCX_SCHEMA_DIR is not set") }
         let check = try SchemaCheck(schemas: SchemaSet(directory: URL(fileURLWithPath: path)))
@@ -257,5 +404,23 @@ final class SchemaCheckTests: XCTestCase {
         XCTAssertEqual(try paths(check.check(docx(text + Self.swapped))), ["/w:document/w:body/w:p[2]/w:pPr/w:pStyle"])
         let section = "<w:sectPr><w:cols w:space=\"720\"/><w:pgSz w:w=\"11906\" w:h=\"16838\"/></w:sectPr>"
         XCTAssertEqual(try paths(check.check(docx(text + section))), ["/w:document/w:body/w:sectPr/w:pgSz"])
+
+        let properties = "<w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr>", grid = "<w:tblGrid><w:gridCol w:w=\"100\"/></w:tblGrid>"
+        func table(_ start: String, rows: Int) -> String {
+            "<w:tbl>\(start)" + String(repeating: "<w:tr><w:tc>\(text)</w:tc></w:tr>", count: rows) + "</w:tbl>\(text)"
+        }
+        XCTAssertEqual(try check.check(docx(table(properties + grid, rows: 2))).violations, [])
+        for (start, name) in [(grid, "w:tblGrid"), (properties, "w:tblPr")] {
+            let original = try docx(table(start, rows: 2))
+            let more = try check.check(docx(table(start, rows: 3)), original: original)
+            XCTAssertEqual(more.violations, [], name)
+            XCTAssertEqual(more.knownViolations, 1, name)
+            let less = try check.check(docx(table("", rows: 2)), original: original)
+            XCTAssertEqual(less.violations.map(\.message), ["Element 'w:tbl': Missing child element: \(name)."])
+        }
+        let picture = "<w:p><w:r><w:drawing><wp:inline xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\"><wp:extent cx=\"1\" cy=\"1\"/><wp:docPr id=\"1\" name=\"a\"/>"
+            + "<a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"x\"><x:a xmlns:x=\"urn:x\"/><x:a xmlns:x=\"urn:x\"/></a:graphicData></a:graphic>"
+            + "</wp:inline></w:drawing></w:r></w:p>"
+        XCTAssertEqual(try check.check(docx(picture)).violations.count, 2)
     }
 }

@@ -6,5 +6,9 @@ public enum DocxSchemaError: Error, Equatable {
     /// whose schemas refuse what current versions of Word write.
     case wrongEdition(namespace: String)
     case unusableSchemas(String)
+    /// The files this package adds to the schemas could not be written there.
+    case scratchNotWritable(String)
     case unreadablePackage(String)
+    /// The XML parts take up more than `megabytes`.
+    case packageTooLarge(String, megabytes: Int)
 }

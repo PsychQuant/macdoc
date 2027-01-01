@@ -20,8 +20,9 @@ public struct SchemaCheck {
         /// the search was given up.
         public internal(set) var incompleteParts: [String] = []
         /// Unchecked parts without which the document cannot be said to follow the
-        /// schema: the main one, one in Strict WordprocessingML, and one that could
-        /// be checked in the original.
+        /// schema: the main one, one in Strict WordprocessingML, one that could be
+        /// checked in the original, and one beyond libxml2's limits: more than 256
+        /// levels or, in some versions, a text over 10 MB.
         public internal(set) var missedParts: [String] = []
         /// Parts with an `mc:Choice` for a newer version of Word that these schemas do
         /// not describe; what older versions show instead was checked.
@@ -29,9 +30,17 @@ public struct SchemaCheck {
     }
 
     private let validator: PartValidator
+    private let maximumBytes: Int
 
     public init(schemas: SchemaSet) {
+        // libxml2's tree of many small elements takes about 20 times the bytes it is
+        // read from, and both files are in memory.
+        self.init(schemas: schemas, maximumBytes: 256 * 1024 * 1024)
+    }
+
+    init(schemas: SchemaSet, maximumBytes: Int) {
         validator = PartValidator(schemas: schemas)
+        self.maximumBytes = maximumBytes
     }
 
     /// With `original`, checks only the parts that differ from it, and reports only
@@ -41,14 +50,14 @@ public struct SchemaCheck {
     /// which moves when text is added. So a violation that goes away in one place and
     /// comes up the same in another counts as the old one.
     public func check(_ url: URL, original: URL? = nil) throws -> Report {
-        let (parts, main) = try Self.xmlParts(of: url), before = try original.map { try Self.xmlParts(of: $0).parts } ?? [:]
+        let (parts, main) = try xmlParts(of: url), before = try original.map { try xmlParts(of: $0).parts } ?? [:]
         var report = Report()
         if parts[main] == nil { report.missedParts.append(main) }
         for (name, data) in parts.sorted(by: { $0.key < $1.key }) where before[name] != data {
             let old = before[name].flatMap { check($0, part: name) }
             guard let result = check(data, part: name) else {
                 report.uncheckedParts.append(name)
-                if name == main || old != nil || Self.isStrict(data) { report.missedParts.append(name) }
+                if name == main || old != nil || Self.isWordprocessing(data) { report.missedParts.append(name) }
                 continue
             }
             report.checkedParts.append(name)
@@ -70,22 +79,25 @@ public struct SchemaCheck {
         String(path[..<(path.lastIndex(of: "/") ?? path.startIndex)])
     }
 
-    private static func isStrict(_ data: Data) -> Bool {
-        guard let document = try? PartDocument(data) else { return false }
-        // The nodes live only as long as the document.
-        return withExtendedLifetime(document) { document.root.namespace == "http://purl.oclc.org/ooxml/wordprocessingml/main" }
+    private static func isWordprocessing(_ data: Data) -> Bool {
+        [SchemaSet.wordprocessing, "http://purl.oclc.org/ooxml/wordprocessingml/main"].contains(PartDocument.rootNamespace(of: data))
     }
 
-    /// Nil for a part these schemas do not describe.
+    /// Nil for a part these schemas do not describe, or one that is beyond libxml2's limits.
     private func check(_ data: Data, part: String) -> PartValidator.Result? {
         do {
             let document = try PartDocument(data)
             guard document.root.namespace == SchemaSet.wordprocessing else { return nil }
             return validator.findings(in: document, part: part)
+        } catch is PartDocument.BeyondLimits {
+            return nil
         } catch {
             let message = (error as? PartDocument.Malformed)?.message ?? "\(error)"
             let violation = SchemaViolation(part: part, path: "/", kind: .malformedXML, message: message)
-            return .init(findings: [.init(violation: violation, identity: message, context: 0, unchecked: data.hashValue)])
+            // `Data.hashValue` covers only the beginning.
+            var hasher = Hasher()
+            data.withUnsafeBytes { hasher.combine(bytes: $0) }
+            return .init(findings: [.init(violation: violation, identity: message, context: 0, unchecked: hasher.finalize())])
         }
     }
 
@@ -121,30 +133,28 @@ public struct SchemaCheck {
 
     // MARK: Package
 
-    /// Far beyond any real document; a stop for files built to exhaust memory.
-    private static let maximumBytes = 1024 * 1024 * 1024
-
     /// The parts whose names end in `.xml`, and the name of the main one.
-    private static func xmlParts(of url: URL) throws -> (parts: [String: Data], main: String) {
-        struct TooLarge: Error {}
+    private func xmlParts(of url: URL) throws -> (parts: [String: Data], main: String) {
         do {
             let archive = try Archive(url: url, accessMode: .read)
             var parts: [String: Data] = [:], total = 0
             func isWanted(_ path: String) -> Bool {
-                path == packageRelationships || ((path as NSString).pathExtension.lowercased() == "xml" && path != "[Content_Types].xml")
+                path == Self.packageRelationships || ((path as NSString).pathExtension.lowercased() == "xml" && path != "[Content_Types].xml")
             }
             for entry in archive where entry.type == .file && isWanted(entry.path) {
                 var data = Data()
                 _ = try archive.extract(entry) { chunk in
                     data.append(chunk)
                     total += chunk.count
-                    guard total <= maximumBytes else { throw TooLarge() }
+                    guard total <= maximumBytes else { throw DocxSchemaError.packageTooLarge(url.path, megabytes: maximumBytes / 1_048_576) }
                 }
                 // Two parts of one name would leave one unchecked.
                 guard parts.updateValue(data, forKey: entry.path) == nil else { throw DocxSchemaError.unreadablePackage(url.path) }
             }
-            let relationships = parts.removeValue(forKey: packageRelationships)
-            return (parts, relationships.flatMap(mainPart) ?? "word/document.xml")
+            let relationships = parts.removeValue(forKey: Self.packageRelationships)
+            return (parts, relationships.flatMap(Self.mainPart) ?? "word/document.xml")
+        } catch let error as DocxSchemaError {
+            throw error
         } catch {
             throw DocxSchemaError.unreadablePackage(url.path)
         }

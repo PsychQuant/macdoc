@@ -2,4 +2,6 @@
 #include <libxml/parser.h>
 #include <libxml/tree.h>
 #include <libxml/xmlerror.h>
+#include <libxml/xmlIO.h>
+#include <libxml/xmlreader.h>
 #include <libxml/xmlschemas.h>

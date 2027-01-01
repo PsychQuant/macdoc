@@ -5,8 +5,9 @@ typealias Node = UnsafeMutablePointer<xmlNode>
 
 /// One XML part, as libxml2's tree.
 ///
-/// Nodes taken out of the tree are kept until the end, because ones left in it
-/// may use a namespace declared on them.
+/// A node is either in the tree or in `removed`, and is freed with it once. Nodes
+/// taken out are kept until the end, because ones left in the tree may use a
+/// namespace declared on them.
 final class PartDocument {
     let document: xmlDocPtr
     let root: Node
@@ -18,6 +19,9 @@ final class PartDocument {
     static let compatibility = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 
     struct Malformed: Error { let message: String }
+    /// libxml2 stops at more than 256 levels, and some versions at a text over 10 MB.
+    /// XML allows both.
+    struct BeyondLimits: Error {}
 
     init(_ data: Data) throws {
         xmlInitParser()
@@ -29,6 +33,7 @@ final class PartDocument {
         }
         guard let read else {
             let message = xmlCtxtGetLastError(parser)?.pointee.message.map { String(cString: $0) } ?? ""
+            if message.contains("XML_PARSE_HUGE") || message.contains("huge text node") { throw BeyondLimits() }
             throw Malformed(message: message.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         // A package's parts may not have a document type.
@@ -45,9 +50,38 @@ final class PartDocument {
         xmlFreeDoc(document)
     }
 
+    /// Takes over the node, which must be in the tree.
     func remove(_ node: Node) {
         xmlUnlinkNode(node)
         removed.append(node)
+    }
+
+    /// Puts an empty element where one is missing, so that what comes after it can be
+    /// checked. Nil when memory runs out.
+    func insertPlaceholder(_ expandedName: String, before sibling: Node) -> Node? {
+        let parts = expandedName.dropFirst().split(separator: "}", maxSplits: 1, omittingEmptySubsequences: false)
+        guard parts.count == 2, let node = xmlNewDocNode(document, nil, String(parts[1]), nil) else { return nil }
+        if !parts[0].isEmpty {
+            let namespace = String(parts[0])
+            xmlSetNs(node, xmlSearchNsByHref(document, sibling, namespace) ?? xmlNewNs(node, namespace, "placeholder"))
+        }
+        xmlAddPrevSibling(sibling, node)
+        return node
+    }
+
+    /// Reads no further than the root element, so it works for any size.
+    static func rootNamespace(of data: Data) -> String? {
+        data.withUnsafeBytes { bytes in
+            let options = XML_PARSE_NONET.rawValue | XML_PARSE_NOERROR.rawValue | XML_PARSE_NOWARNING.rawValue
+            guard let reader = xmlReaderForMemory(bytes.bindMemory(to: CChar.self).baseAddress, Int32(clamping: bytes.count), nil, nil, Int32(options)) else { return nil }
+            defer { xmlFreeTextReader(reader) }
+            while xmlTextReaderRead(reader) == 1 {
+                if xmlTextReaderNodeType(reader) == Int32(XML_READER_TYPE_ELEMENT.rawValue) {
+                    return xmlTextReaderConstNamespaceUri(reader).map { String(cString: $0) } ?? ""
+                }
+            }
+            return nil
+        }
     }
 
     // MARK: Positions

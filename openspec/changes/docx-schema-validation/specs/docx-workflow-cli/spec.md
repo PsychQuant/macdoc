@@ -34,4 +34,5 @@ Inner subcommand surfaces SHALL be:
 
 - **WHEN** `macdoc docx validate` finds no violation
 - **THEN** the exit code is 0 and stdout says that following the schema does not mean Word opens the file
+- **AND** text taken from the file adds no line of its own to the output
 - **AND** the exit code is not 0 when there is a violation, when a part could not be checked to the end, when a missed part is named, or when without `--original` no part could be checked

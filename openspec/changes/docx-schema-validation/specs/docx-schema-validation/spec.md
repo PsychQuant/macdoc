@@ -2,7 +2,7 @@
 
 ### Requirement: WordprocessingML parts are checked against caller-supplied schemas
 
-`SchemaCheck` SHALL validate every XML part whose root element is in the Transitional WordprocessingML namespace against the schemas in a directory the caller names. It SHALL list the other XML parts as unchecked, and name as missed those without which the document cannot be said to follow the schema: the main part, a part in the Strict namespace, and a part the original has in the Transitional one. The schemas SHALL NOT be part of the repository. A directory without a schema for that namespace, or with more than one file for any namespace, SHALL be refused.
+`SchemaCheck` SHALL validate every XML part whose root element is in the Transitional WordprocessingML namespace against the schemas in a directory the caller names. It SHALL list the other XML parts as unchecked, and name as missed those without which the document cannot be said to follow the schema: the main part, a part in the Strict namespace, and a part the original has in the Transitional one. The schemas SHALL NOT be part of the repository. A directory without a schema for that namespace, or with more than one file for any namespace, SHALL be refused. Loading the schemas SHALL NOT use the network. A part that libxml2 refuses for its depth or the length of a text SHALL NOT be reported as malformed: it is unchecked, and missed when it is in a WordprocessingML namespace.
 
 #### Scenario: Swapped paragraph properties are reported
 
@@ -35,7 +35,7 @@ Before validating, the check SHALL resolve markup compatibility: it drops elemen
 
 ### Requirement: Only what the original does not have is reported
 
-With an original, the check SHALL validate only the parts whose bytes differ from it, and SHALL report only violations it does not have, comparing by element path without positions and by kind. It SHALL count the others. A violation already in the original SHALL NOT keep a later one in the same part from being reported.
+With an original, the check SHALL validate only the parts whose bytes differ from it, and SHALL report only violations it does not have, comparing by element path without positions and by kind. It SHALL count the others. A violation already in the original SHALL NOT keep a later one in the same part from being reported. A required child that an element has nowhere SHALL be one violation that names it, for each such child; what follows the gap SHALL be checked as if the child were there and SHALL NOT be reported for the gap. Because positions are not compared, a violation that goes away in one place and comes up with the same path and kind in another counts as the old one; the command's help and its output SHALL say so.
 
 #### Scenario: A mistake the original has
 
@@ -54,6 +54,18 @@ With an original, the check SHALL validate only the parts whose bytes differ fro
 - **GIVEN** an original where one child of an element is misplaced and no required child is missing
 - **WHEN** a required child of that element is removed
 - **THEN** the missing child is reported
+
+#### Scenario: A second missing element
+
+- **GIVEN** an original with a table that lacks `w:tblGrid`
+- **WHEN** its `w:tblPr` is removed as well
+- **THEN** the missing `w:tblPr` is reported and one known violation is counted
+
+#### Scenario: A legal change behind a missing element
+
+- **GIVEN** an original with a table that lacks `w:tblGrid`
+- **WHEN** a row that follows the schema is added to it
+- **THEN** no violation is reported, one known violation is counted and the part is not listed as incompletely checked
 
 #### Scenario: A change out of reach
 

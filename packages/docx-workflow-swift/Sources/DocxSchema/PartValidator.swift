@@ -31,33 +31,68 @@ struct PartValidator {
 
     /// libxml2 stops checking an element's children at the first one that does not
     /// belong, so an old mistake would hide every new one after it. Each round takes
-    /// those children out, and the next one checks what was behind them.
+    /// those children out, and the next one checks what was behind them. A child that
+    /// is only wrong because one that must come before it is missing stays; the round
+    /// puts in an empty element for the missing one.
     func findings(in document: PartDocument, part: String) -> Result {
         document.notePositions()
         document.resolveCompatibility(known: schemas.namespaces)
         var result = Result(hasSkippedChoice: document.hasSkippedChoice)
         var takenOut: [Node: Set<String>] = [:]
+        var putIn: [(parent: Node, name: String, node: Node)] = []
+        // Where that did not help: the schema asks for more than an order there.
+        var refusing: Set<Node> = []
         for round in 1... {
             guard let found = validate(document) else {
                 result.isIncomplete = true
                 return result
             }
-            let errors = Self.withoutRepeats(found)
+            let placeholders = Set(putIn.map(\.node))
+            // What a placeholder itself lacks is no mistake of the document's.
+            let errors = Self.withoutRepeats(found).filter { $0.kind == .unexpectedElement || !placeholders.contains($0.node) }
             // The tree stays as it is within a round, and many findings can share a parent.
             var contexts: [Node: Int] = [:]
             func finding(_ error: RawError) -> Finding {
                 self.finding(error, part: part, takenOut: takenOut[error.node] ?? [], contexts: &contexts)
             }
-            let misplaced = errors.filter { $0.kind == .unexpectedElement && $0.node != document.root }.flatMap(Self.withRepeats)
-            result.findings += misplaced.map(finding)
-            if misplaced.isEmpty || round == Self.maximumRounds {
-                result.isIncomplete = !misplaced.isEmpty
-                result.findings += errors.filter { $0.kind != .unexpectedElement || $0.node == document.root }.map { error in
-                    var found = finding(error)
-                    found.mayFollowFromRemoval = error.kind == .missingElement && takenOut[error.node] != nil
-                    return found
+            var misplaced: [RawError] = [], missing: [(names: [String], before: Node)] = [], refused: Set<Node> = []
+            var seen: Set<Node> = []
+            for error in errors where error.kind == .unexpectedElement && error.node != document.root {
+                guard let parent = error.node.pointee.parent else { continue }
+                if placeholders.contains(error.node) { refused.insert(parent); continue }
+                let names = refusing.contains(parent) ? [] : missingNames(before: error.node, in: parent)
+                if names.isEmpty {
+                    // An element can come up twice, by itself and as a repeat.
+                    misplaced += Self.withRepeats(error).filter { !placeholders.contains($0.node) && seen.insert($0.node).inserted }
+                } else {
+                    missing.append((names, error.node))
                 }
+            }
+            result.findings += misplaced.map(finding)
+            let isDone = misplaced.isEmpty && missing.isEmpty && refused.isEmpty
+            if isDone || round == Self.maximumRounds {
+                result.isIncomplete = !isDone
+                for error in errors where error.kind != .unexpectedElement || error.node == document.root {
+                    let names = error.kind == .missingElement ? missingNames(in: error.node, takenOut: takenOut[error.node] ?? []) : []
+                    if names.isEmpty {
+                        var found = finding(error)
+                        found.mayFollowFromRemoval = error.kind == .missingElement && takenOut[error.node] != nil
+                        result.findings.append(found)
+                    }
+                    result.findings += names.map { finding(.missing($0, in: error.node)) }
+                }
+                // One that is only in the wrong place is not missing as well.
+                result.findings += putIn.filter { takenOut[$0.parent]?.contains($0.name) != true }.map { finding(.missing($0.name, in: $0.parent)) }
                 return result
+            }
+            for place in putIn where refused.contains(place.parent) { document.remove(place.node) }
+            putIn.removeAll { refused.contains($0.parent) }
+            refusing.formUnion(refused)
+            for (names, sibling) in missing {
+                guard let parent = sibling.pointee.parent else { continue }
+                for name in names {
+                    if let node = document.insertPlaceholder(name, before: sibling) { putIn.append((parent, name, node)) }
+                }
             }
             for error in misplaced {
                 if let parent = error.node.pointee.parent { takenOut[parent, default: []].insert(error.node.expandedName) }
@@ -67,9 +102,32 @@ struct PartValidator {
         return result
     }
 
+    /// The children an element must have and has nowhere, in the schema's order.
+    private func missingNames(in element: Node, takenOut: Set<String> = []) -> [String] {
+        let present = takenOut.union(element.childElements.map(\.expandedName))
+        var names: [String] = []
+        for child in schemas.models.children(of: element) where child.isRequired && !present.contains(child.expandedName) && !names.contains(child.expandedName) {
+            names.append(child.expandedName)
+        }
+        return names
+    }
+
+    /// The ones that must come before `child` and are not in the tree, when nothing
+    /// else is wrong about its place: none of those that must come before it is after it.
+    private func missingNames(before child: Node, in parent: Node) -> [String] {
+        let model = schemas.models.children(of: parent)
+        guard let place = model.firstIndex(where: { $0.expandedName == child.expandedName }) else { return [] }
+        let earlier = Set(parent.childElements.prefix { $0 != child }.map(\.expandedName))
+        let needed = Set(model[..<place].filter(\.isRequired).map(\.expandedName)).subtracting(earlier)
+        let missing = missingNames(in: parent)
+        return needed.isSubset(of: missing) ? missing.filter(needed.contains) : []
+    }
+
     /// The same error for the elements of the same name right after it: they come
-    /// up where nothing has changed about what may follow.
+    /// up where nothing has changed about what may follow. Where any defined element
+    /// may be, libxml2 reports each one itself.
     private static func withRepeats(_ error: RawError) -> [RawError] {
+        guard error.code == XML_SCHEMAV_ELEMENT_CONTENT.rawValue else { return [error] }
         var errors = [error]
         var next = xmlNextElementSibling(error.node)
         while let node = next, node.localName == error.node.localName, node.namespace == error.node.namespace {
@@ -84,6 +142,13 @@ struct PartValidator {
         let kind: SchemaViolation.Kind
         let code: UInt32
         let message: String
+        /// The child that is nowhere in the element; nil when libxml2's message has to do.
+        var missingName: String?
+
+        static func missing(_ name: String, in element: Node) -> RawError {
+            RawError(node: element, kind: .missingElement, code: XML_SCHEMAV_ELEMENT_CONTENT.rawValue,
+                     message: "Element '\(element.expandedName)': Missing child element: \(name).", missingName: name)
+        }
     }
 
     private final class ErrorLog {
@@ -162,7 +227,7 @@ struct PartValidator {
         switch error.kind {
         // What could have come instead depends on the elements before it.
         case .unexpectedElement: detail = ""
-        case .missingElement: detail = Self.misplacedOnes(error, takenOut: takenOut)
+        case .missingElement: detail = error.missingName.map { "nowhere: \($0)" } ?? Self.misplacedOnes(error, takenOut: takenOut)
         default: detail = message
         }
         let around = error.node.pointee.parent.flatMap { $0.pointee.type == XML_ELEMENT_NODE ? $0 : nil } ?? error.node

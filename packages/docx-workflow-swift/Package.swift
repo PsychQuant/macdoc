@@ -25,7 +25,7 @@ let package = Package(
         // relying on it transitively would let a standalone build resolve an
         // ooxml-swift that lacks the parameter.
         .package(url: "https://github.com/PsychQuant/ooxml-swift.git", from: "3.20.0"),
-        .package(url: "https://github.com/weichsel/ZIPFoundation.git", from: "0.9.0"),
+        .package(url: "https://github.com/weichsel/ZIPFoundation.git", from: "0.9.20"),
     ],
     targets: [
         .target(

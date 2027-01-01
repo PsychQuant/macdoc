@@ -19,6 +19,7 @@ public struct SchemaViolation: Equatable, Sendable {
     /// counts siblings of the same name.
     public let path: String
     public let kind: Kind
-    /// libxml2's own words, in English, with the usual prefixes for namespaces.
+    /// libxml2's own words, in English, with the usual prefixes for namespaces. For a
+    /// missing child, its name instead of everything that could have come next.
     public let message: String
 }
