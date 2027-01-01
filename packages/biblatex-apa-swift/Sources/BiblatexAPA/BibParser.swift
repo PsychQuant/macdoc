@@ -75,7 +75,8 @@ public struct BibParseResult {
     public let file: BibFile
     /// Ranges in file.rawContent in the same order as file.entries.
     public let entryRanges: [Range<String.Index>]
-    /// One-based start lines of malformed records, including a truncated final record.
+    /// One-based start lines of malformed records, including a truncated final record,
+    /// and lines with fields that are not inside any record.
     public let unreadEntryLines: [Int]
 }
 
@@ -101,6 +102,10 @@ public struct BibParser {
         scan(content, filePath: filePath, includeRanges: true)
     }
 
+    /// BibTeX reads bytes, so the parser reads Unicode scalars: a brace next to a joiner or
+    /// combining mark is one Character that does not equal `"}"`.
+    private typealias Scalars = Substring.UnicodeScalarView
+
     private static func scan(_ content: String, filePath: String?, includeRanges: Bool) -> BibParseResult {
         var entries: [BibEntry] = []
         var entryRanges: [Range<String.Index>] = []
@@ -109,69 +114,84 @@ public struct BibParser {
         // Substrings retain their source indices, including when adjacent lines
         // use different terminators.
         let lines = content.split(omittingEmptySubsequences: false, whereSeparator: isLineBreak)
-        var remainder: Substring?
+        /// Where to go on in line `i`, behind a record that ended there.
+        var position: String.Index?
+        var outside = Outside()
         var i = 0
 
         while i < lines.count {
-            var line = remainder ?? lines[i]
-            remainder = nil
-            if line.startIndex == content.startIndex, line.first == "\u{FEFF}" {
-                line = line.dropFirst()   // byte order mark
+            var line = lines[i].unicodeScalars
+            if let position {
+                line = line[position...]
+            } else {
+                if i == 0, line.first == "\u{FEFF}" { line = line.dropFirst() }   // byte order mark
+                let trimmed = lines[i].trimmingCharacters(in: .whitespaces)
+                if trimmed.hasPrefix("%") { comments.append(trimmed) }
             }
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
 
-            // Skip empty lines and pure comment lines
-            if trimmed.isEmpty || trimmed.hasPrefix("%") {
-                if trimmed.hasPrefix("%") {
-                    comments.append(trimmed)
-                }
+            // A record starts at any `@type{`, also behind other text on the line.
+            let (text, found) = nextRecord(in: line, at: i, of: lines)
+            if outside.losesText(text) { unreadEntryLines.append(i + 1) }
+            guard let record = found else {
                 i += 1
+                position = nil
                 continue
             }
 
-            // Detect entry start: @TYPE{key,
-            if trimmed.hasPrefix("@") {
-                let startLine = i
-                // Preserve the delimiter state across lines. A quote in a braced
-                // title (e.g. {A 5" disk}) is just text, even on a line by itself.
-                let directive = trimmed.range(
-                    of: #"^@\s*(?i:comment|string|preamble)\b"#, options: .regularExpression
-                ).map { trimmed[$0].dropFirst().trimmingCharacters(in: .whitespaces).lowercased() }
-                var delimiters = Delimiters(directive: directive)
-                var nestedRecord = false
-                delimiters.scanLine(line)
-                while delimiters.depth > 0 && i + 1 < lines.count {
-                    i += 1
-                    // At the field level a second record means the first one
-                    // was never closed. Inside a value it can be a literal example.
-                    if delimiters.depth == 1, !delimiters.inQuote, looksLikeRecord(lines[i]) {
-                        nestedRecord = true
-                    }
-                    delimiters.scanLine(lines[i])
+            // Preserve the delimiter state across lines. A quote in a braced
+            // title (e.g. {A 5" disk}) is just text, even on a line by itself.
+            let startLine = i
+            var delimiters = Delimiters(record)
+            var nestedRecord = false
+            i = record.bodyLine
+            var close = delimiters.scanLine(lines[i].unicodeScalars[record.body...])
+            while close == nil && i + 1 < lines.count {
+                i += 1
+                // At the field level a second record means the first one
+                // was never closed. Inside a value or a comment it can be a literal example.
+                if record.directive != "comment", delimiters.depth == 1, !delimiters.inQuote, startsRecord(i, of: lines) {
+                    nestedRecord = true
                 }
+                close = delimiters.scanLine(lines[i].unicodeScalars)
+            }
 
-                let range = line.startIndex..<(delimiters.recordEnd ?? lines[i].endIndex)
-                let entryText = String(content[range])
-                if let next = delimiters.nextRecord {
-                    remainder = lines[i][next...]
-                }
-                let closed = delimiters.depth == 0 && !delimiters.inQuote
-                if !closed || directive == nil {
-                    if closed, !nestedRecord, let entry = parseEntry(entryText, lineNumber: startLine + 1) {
+            // The text behind a record belongs to its range, unless another record follows on the line.
+            var end = lines[i].endIndex
+            position = nil
+            if let close {
+                let behind = content.unicodeScalars.index(after: close)
+                position = behind
+                if nextRecord(in: lines[i].unicodeScalars[behind...], at: i, of: lines).record != nil { end = behind }
+            }
+            let isIndent = text.startIndex == lines[startLine].startIndex && text.allSatisfy(\.properties.isWhitespace)
+            let range = (isIndent ? text.startIndex : record.start)..<end
+
+            var isRead = false
+            if let close, !nestedRecord, !delimiters.hasStrayRecord {
+                let body = content[record.body..<close].unicodeScalars
+                switch record.directive {
+                case nil:
+                    if let entry = parseEntry(body, type: record.type, rawText: String(content[range]), lineNumber: startLine + 1) {
                         entries.append(entry)
                         if includeRanges { entryRanges.append(range) }
-                    } else {
-                        unreadEntryLines.append(startLine + 1)
-                        // Retain the line numbers of records swallowed by a
-                        // broken opener. Never reinterpret them as valid input.
-                        for line in (startLine + 1)..<(i + 1) where looksLikeRecord(lines[line]) {
-                            unreadEntryLines.append(line + 1)
-                        }
+                        isRead = true
+                    }
+                case "string": isRead = parseFields(body) != nil
+                default: isRead = true
+                }
+            }
+            outside = Outside(isReported: !isRead)
+            if !isRead {
+                unreadEntryLines.append(startLine + 1)
+                // Retain the line numbers of records swallowed by a
+                // broken opener. Never reinterpret them as valid input.
+                if i > startLine {
+                    for line in (startLine + 1)...i where startsRecord(line, of: lines) {
+                        unreadEntryLines.append(line + 1)
                     }
                 }
             }
-
-            if remainder == nil { i += 1 }
+            if position == nil { i += 1 }
         }
 
         let file = BibFile(entries: entries, filePath: filePath, rawContent: content, comments: comments)
@@ -184,196 +204,282 @@ public struct BibParser {
         ch == "\n" || ch == "\r\n" || ch == "\r"
     }
 
+    // MARK: - Finding Records
+
+    /// `@type{` or `@type(`.
+    private struct Record {
+        let type: String
+        /// The index of the `@`.
+        let start: String.Index
+        /// The index behind the opening delimiter, and the line that holds it.
+        let body: String.Index
+        let bodyLine: Int
+        let isParenthesized: Bool
+
+        /// `comment`, `string` or `preamble`; nil for an entry.
+        var directive: String? {
+            let name = type.lowercased()
+            return ["comment", "string", "preamble"].contains(name) ? name : nil
+        }
+    }
+
+    /// The first record in a line, or in the rest of one, and the text before it.
+    /// Outside the records `%` hides the rest of the line, but not `\%`.
+    private static func nextRecord(in line: Scalars, at row: Int, of lines: [Substring]) -> (text: Scalars, record: Record?) {
+        for index in line.indices {
+            if line[index] == "%", line[..<index].last != "\\" { return (line[..<index], nil) }
+            if line[index] == "@", let record = record(at: index, in: line, at: row, of: lines) {
+                return (line[..<index], record)
+            }
+        }
+        return (line, nil)
+    }
+
+    /// Other uses of `@`, such as an e-mail address or a note, start no record.
+    private static func record(at start: String.Index, in line: Scalars, at row: Int, of lines: [Substring]) -> Record? {
+        var rest = line[start...].dropFirst().drop(while: \.properties.isWhitespace)
+        let type = rest.prefix { !$0.properties.isWhitespace && !"@{}(),=\"#%".unicodeScalars.contains($0) }
+        guard !type.isEmpty else { return nil }
+        rest = rest[type.endIndex...].drop(while: \.properties.isWhitespace)
+        var bodyLine = row
+        while rest.isEmpty, bodyLine + 1 < lines.count {
+            bodyLine += 1
+            rest = lines[bodyLine].unicodeScalars.drop(while: \.properties.isWhitespace)
+            guard rest.isEmpty || rest.first == "{" else { return nil }
+        }
+        guard let opener = rest.first, opener == "{" || opener == "(" else { return nil }
+        if opener == "(", let before = line[..<start].last, before.properties.isAlphabetic || before.properties.numericType != nil {
+            return nil   // name@host (note)
+        }
+        return Record(type: String(type), start: start, body: rest.dropFirst().startIndex,
+                      bodyLine: bodyLine, isParenthesized: opener == "(")
+    }
+
+    /// Whether the line begins with an entry.
+    private static func startsRecord(_ row: Int, of lines: [Substring]) -> Bool {
+        let line = lines[row].unicodeScalars
+        guard let first = line.firstIndex(where: { !$0.properties.isWhitespace }), line[first] == "@",
+              let record = record(at: first, in: line, at: row, of: lines) else { return false }
+        return record.directive == nil
+    }
+
+    /// The text between two records. BibTeX skips it, and it can hold notes. But the
+    /// fields behind a brace too many, or behind a type without its opening brace, end up here as well.
+    private struct Outside {
+        /// One message for each stretch of text is enough, and none behind a record that has its own.
+        var isReported = false
+        private var depth = 0
+        private var hasWords = false
+
+        init(isReported: Bool = false) { self.isReported = isReported }
+
+        mutating func losesText(_ text: Scalars) -> Bool {
+            guard !isReported else { return false }
+            let start = text.drop(while: \.properties.isWhitespace).prefix(8)
+            if start.count == 8, String(start).lowercased() == "@comment" { return false }
+            var hasEqualsSign = false
+            for ch in text {
+                switch ch {
+                case "{": depth += 1
+                case "}":
+                    if depth == 0, hasWords { isReported = true }
+                    depth = max(0, depth - 1)
+                case "=":
+                    hasEqualsSign = true
+                    if depth > 0, hasWords { isReported = true }   // a record without its `@`
+                default: if ch.properties.isAlphabetic || ch.properties.numericType != nil { hasWords = true }
+                }
+            }
+            if hasEqualsSign, String(text).range(of: Self.field, options: .regularExpression) != nil { isReported = true }
+            return isReported
+        }
+
+        /// `name = {` or `name = "` anywhere, `name = word` only where a field can start, and either on two lines.
+        private static let field =
+            #"(^|[\s,{}(])[A-Za-z][\w:+-]*\s*=\s*["{]|(^|[,}])\s*[A-Za-z][\w:+-]*\s*=\s*(\w|$)|^\s*=\s*["{]"#
+    }
+
     // MARK: - Entry Parsing
 
-    private static func looksLikeRecord(_ line: Substring) -> Bool {
-        guard line.first(where: { !$0.isWhitespace }) == "@" else { return false }
-        return line.range(
-            of: #"^\s*@\s*(?!(?i:comment|string|preamble)\b)\w+\s*[{(]"#, options: .regularExpression
-        ) != nil
+    private static func parseEntry(_ body: Scalars, type: String, rawText: String, lineNumber: Int) -> BibEntry? {
+        // The key is everything before the first comma.
+        guard let comma = body.firstIndex(of: ",") else { return nil }
+        let key = String(body[..<comma]).trimmingCharacters(in: .whitespacesAndNewlines)
+        // Without the comma behind the key, or without a key, a field would become part of it.
+        guard !key.isEmpty, !key.contains(where: { isLineBreak($0) }),
+              !key.unicodeScalars.contains(where: { $0 == "{" || $0 == "}" }),
+              key.range(of: #"(^|\s)[A-Za-z][\w:+-]*\s*=|=\s*""#, options: .regularExpression) == nil,
+              let fields = parseFields(body[comma...]) else { return nil }
+        return BibEntry(entryType: type, key: key, fields: fields, rawText: rawText, lineNumber: lineNumber)
     }
 
-    private static func parseEntry(_ text: String, lineNumber: Int) -> BibEntry? {
-        // Match @TYPE{key, ... }
-        // Allow flexible whitespace
-        guard let atIndex = text.firstIndex(of: "@") else { return nil }
-        let afterAt = text[text.index(after: atIndex)...]
-
-        guard let braceIndex = afterAt.firstIndex(of: "{") else { return nil }
-        let entryType = String(afterAt[afterAt.startIndex..<braceIndex])
-            .trimmingCharacters(in: .whitespaces)
-
-        let afterBrace = afterAt[afterAt.index(after: braceIndex)...]
-
-        // Find the key (everything before first comma)
-        guard let commaIndex = afterBrace.firstIndex(of: ",") else { return nil }
-        let key = String(afterBrace[afterBrace.startIndex..<commaIndex])
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-
-        // Parse fields from the remainder
-        let fieldsText = String(afterBrace[afterBrace.index(after: commaIndex)...])
-        guard !entryType.isEmpty, !key.isEmpty, let fields = parseFields(fieldsText) else { return nil }
-
-        return BibEntry(
-            entryType: entryType,
-            key: key,
-            fields: fields,
-            rawText: text,
-            lineNumber: lineNumber
-        )
-    }
-
-    private static func parseFields(_ text: String) -> OrderedDict? {
+    /// The fields of a body, or nil if there is anything in it that is not part of a field.
+    private static func parseFields(_ body: Scalars) -> OrderedDict? {
         var fields = OrderedDict()
-        var remaining = text.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        // Remove trailing }
-        if remaining.unicodeScalars.last == "}" {
-            remaining.unicodeScalars.removeLast()
-        }
-
+        var rest = body
         while true {
-            remaining = remaining.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let next = remaining.unicodeScalars.first, next != "}" else { break }
-
-            // Skip commas and whitespace between fields
+            skipSpaceAndComments(&rest)
+            guard let next = rest.first else { return fields }
             if next == "," {
-                remaining.unicodeScalars.removeFirst()
+                rest = rest.dropFirst()
                 continue
             }
-
-            // Skip comment lines within entry
-            if next == "%" {
-                remaining = afterComment(remaining)
-                continue
-            }
-
-            // Match: FIELD = {value} or FIELD = "value" or FIELD = number
-            guard let eqIndex = remaining.firstIndex(of: "=") else {
-                // Concatenated values remain outside the supported subset.
-                if remaining.hasPrefix("#") { break }
-                return nil
-            }
-            let fieldName = String(remaining[remaining.startIndex..<eqIndex])
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-
-            if fieldName.isEmpty { return nil }
-
-            remaining = String(remaining[remaining.index(after: eqIndex)...])
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            while remaining.unicodeScalars.first == "%" {
-                remaining = afterComment(remaining).trimmingCharacters(in: .whitespacesAndNewlines)
-            }
-
-            // Extract value
-            guard let (value, rest) = extractValue(from: remaining) else { return nil }
-            fields[fieldName] = value
-            remaining = rest
+            let name = rest.prefix(while: isNameScalar)
+            guard !name.isEmpty else { return nil }
+            rest = rest[name.endIndex...]
+            skipSpaceAndComments(&rest)
+            guard rest.first == "=" else { return nil }
+            rest = rest.dropFirst()
+            guard let value = readValue(&rest) else { return nil }
+            fields[String(name)] = value
         }
-
-        return fields
     }
 
-    /// What follows the `%` comment that `text` starts with.
-    private static func afterComment(_ text: String) -> String {
-        guard let end = text.firstIndex(where: isLineBreak) else { return "" }
-        return String(text[text.index(after: end)...])
+    /// The characters of a name in biber, and letters of any script.
+    private static func isNameScalar(_ ch: Unicode.Scalar) -> Bool {
+        ch.properties.isAlphabetic || ch.properties.numericType != nil || "!$&*+-./:;<>?[]^_`|'".unicodeScalars.contains(ch)
+    }
+
+    /// Returns whether there was a `%` comment.
+    @discardableResult
+    private static func skipSpaceAndComments(_ text: inout Scalars) -> Bool {
+        var hasComment = false
+        while true {
+            text = text.drop(while: \.properties.isWhitespace)
+            guard text.first == "%" else { return hasComment }
+            hasComment = true
+            text = text.drop { $0 != "\n" && $0 != "\r" }
+        }
+    }
+
+    /// Reads a value: parts in braces, in quotes or bare, joined with `#`. Joined literals are one text, as in
+    /// BibTeX. With an abbreviation among them the value stays as written, because only its definition has the text.
+    private static func readValue(_ rest: inout Scalars) -> String? {
+        skipSpaceAndComments(&rest)
+        let source = rest
+        var parts: [(text: String, source: String)] = []
+        var isLiteral = true, hasComment = false
+        while true {
+            guard let first = rest.first else { return nil }
+            let part: Scalars
+            if first == "{" || first == "\"" {
+                var delimiters = Delimiters()
+                delimiters.expectingValue = true
+                guard let close = rest.indices.first(where: {
+                    delimiters.consume(rest[$0])
+                    return delimiters.depth == 1 && !delimiters.inQuote
+                }) else { return nil }
+                part = rest[...close]
+                parts.append((String(part.dropFirst().dropLast()), String(part)))
+            } else {
+                guard let end = endOfBareValue(rest) else { return nil }
+                part = rest[..<end]
+                let text = String(part).trimmingCharacters(in: .whitespacesAndNewlines)
+                // Behind a `#` an `=` is the one of the next field: something is missing between them.
+                guard !text.isEmpty, parts.isEmpty || !text.contains("=") else { return nil }
+                if !text.unicodeScalars.allSatisfy({ ("0"..."9").contains($0) }) { isLiteral = false }
+                parts.append((text, text))
+            }
+            rest = rest[part.endIndex...]
+            var next = rest
+            let isInterrupted = skipSpaceAndComments(&next)
+            guard next.first == "#" else { break }
+            next = next.dropFirst()
+            hasComment = skipSpaceAndComments(&next) || isInterrupted || hasComment
+            rest = next
+        }
+        if parts.count == 1 { return parts[0].text }
+        if isLiteral { return parts.map(\.text).joined() }
+        if hasComment { return parts.map(\.source).joined(separator: " # ") }
+        return String(source[..<rest.startIndex]).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Where a value without delimiters ends: at a comma, a comment or a `#`, or before the next
+    /// field if the comma is missing. Nil if it runs into another record.
+    private static func endOfBareValue(_ text: Scalars) -> String.Index? {
+        var delimiters = Delimiters()
+        for index in text.indices {
+            let ch = text[index]
+            if delimiters.depth == 1, !delimiters.inQuote {
+                if ch == "," || ch == "%" && !delimiters.escaped || ch == "#" { return index }
+                if ch == "@", record(at: index, in: text[index...], at: 0, of: []) != nil { return nil }
+                if ch == "=", let name = nameOfNextField(in: text[..<index]) { return name }
+            }
+            delimiters.consume(ch)
+            if delimiters.depth < 1 { return nil }
+        }
+        return text.endIndex
+    }
+
+    /// In `2020 note`, read up to the `=`, the start of `note`. An `=` as in `http://host/?id=5` belongs to the value.
+    private static func nameOfNextField(in text: Scalars) -> String.Index? {
+        guard let last = text.lastIndex(where: { !$0.properties.isWhitespace }),
+              let space = text[...last].lastIndex(where: \.properties.isWhitespace) else { return nil }
+        let name = text[text.index(after: space)...last]
+        guard name.first?.properties.isAlphabetic == true, name.allSatisfy({
+            $0.properties.isAlphabetic || $0.properties.numericType != nil || "_:+-".unicodeScalars.contains($0)
+        }) else { return nil }
+        return name.startIndex
     }
 
     /// The entry scanner and the field reader must agree about where a
     /// quoted value ends. Braces inside quotes protect literal quote marks.
-    ///
-    /// Reads Unicode scalars, as BibTeX reads bytes: a brace next to a joiner or
-    /// combining mark is one Character that does not equal `"}"`.
     private struct Delimiters {
         /// `comment`, `string` or `preamble`; nil for an entry.
-        var directive: String?
-        var depth = 0
-        var inQuote = false
+        private var directive: String?
+        private var isParenthesized = false
+        /// 1 directly inside the record.
+        private(set) var depth = 1
+        private(set) var inQuote = false
         var expectingValue = false
-        var escaped = false
+        /// In a preamble there are no fields to check, only texts.
+        private(set) var hasStrayRecord = false
+        private(set) var escaped = false
         /// Up to the first comma an entry has its key, in which `%` is text
         /// (`doi%2F…`), as `parseEntry` reads it.
-        var inKey = true
+        private var inKey = true
 
-        var recordEnd: String.Index?
-        var nextRecord: String.Index?
+        init() {}
 
-        mutating func scanLine(_ line: Substring) {
-            let scalars = line.unicodeScalars
-            for index in scalars.indices {
-                let ch = scalars[index]
-                if ch == "%", startsComment { break }
-                consume(ch)
-                if ch == "}", depth <= 0 {
-                    // A trailing % comment belongs to this line. Only resume
-                    // when the next non-space character starts a new record.
-                    let end = scalars.index(after: index)
-                    if let next = scalars[end...].firstIndex(where: { !$0.properties.isWhitespace }), scalars[next] == "@" {
-                        recordEnd = end
-                        nextRecord = next
-                    }
-                    break
-                }
-            }
-            escaped = false
+        init(_ record: Record) {
+            directive = record.directive
+            isParenthesized = record.isParenthesized
+            expectingValue = directive == "preamble"
         }
 
-        /// Whether a `%` here hides the rest of the line. In `@comment` it is text.
+        /// Returns the index of the delimiter that closes the record.
+        mutating func scanLine(_ line: Scalars) -> String.Index? {
+            defer { escaped = false }
+            for index in line.indices {
+                if line[index] == "%", startsComment { return nil }
+                consume(line[index])
+                if depth == 0 { return index }
+            }
+            return nil
+        }
+
+        /// Whether a `%` here hides the rest of the line. In `@comment` it is text, and so is `\%`.
         private var startsComment: Bool {
-            depth == 1 && !inQuote && directive != "comment" && !(directive == nil && inKey)
+            depth == 1 && !inQuote && !escaped && directive != "comment" && !(directive == nil && inKey)
         }
 
         mutating func consume(_ ch: Unicode.Scalar) {
             if ch == "{" {
                 depth += 1
             } else if ch == "}" {
-                if !inQuote || depth > 1 { depth -= 1 }
+                if depth > 1 || !inQuote && !isParenthesized { depth -= 1 }
+            } else if ch == ")" {
+                if isParenthesized, depth == 1, !inQuote { depth = 0 }
             } else if ch == "\"", depth == 1, !escaped, inQuote || expectingValue {
                 inQuote.toggle()
+            } else if ch == "@", depth == 1, !inQuote, directive == "preamble" {
+                hasStrayRecord = true
             }
             if !ch.properties.isWhitespace {
-                let opensValue = ch == "=" || ch == "#" || ch == "{" && directive == "preamble"
-                expectingValue = opensValue && depth == 1 && !inQuote && directive != "comment"
+                expectingValue = (ch == "=" || ch == "#") && depth == 1 && !inQuote && directive != "comment"
                 if ch == ",", depth == 1 { inKey = false }
             }
             escaped = ch == "\\" && !escaped
-        }
-    }
-
-    /// Return nil on truncation instead of constructing a reversed String range.
-    private static func extractValue(from text: String) -> (value: String, remaining: String)? {
-        let s = text.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars
-        guard let first = s.first, first != "," else { return nil }
-
-        if first == "{" || first == "\"" {
-            var delimiters = Delimiters(depth: 1, expectingValue: true)
-            for idx in s.indices {
-                delimiters.consume(s[idx])
-                if delimiters.depth == 1, !delimiters.inQuote {
-                    let inner = String(s[s.index(after: s.startIndex)..<idx])
-                    let rest = String(s[s.index(after: idx)...])
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                    return (inner, rest)
-                }
-            }
-            return nil
-        } else {
-            // Numeric or simple value: until a comma, comment or closing brace
-            // that is not part of a value joined with #, as in jul # ", 2020".
-            var delimiters = Delimiters(depth: 1)
-            var endIdx = s.endIndex
-            for idx in s.indices {
-                if delimiters.depth == 1, !delimiters.inQuote, [",", "}", "%"].contains(s[idx]) {
-                    endIdx = idx
-                    break
-                }
-                delimiters.consume(s[idx])
-            }
-            let value = String(s[s.startIndex..<endIdx])
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            let rest = endIdx < s.endIndex ? String(s[endIdx...]) : ""
-            return (value, rest)
         }
     }
 }

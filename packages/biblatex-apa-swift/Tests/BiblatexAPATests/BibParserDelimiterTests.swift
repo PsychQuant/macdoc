@@ -221,4 +221,107 @@ final class BibParserDelimiterTests: XCTestCase {
         XCTAssertEqual(parsed.entryRanges.map { String(input[$0]) }, ["@misc{k, title={T}}", "@misc{b, title={T}}"])
         XCTAssertEqual(parsed.file.rawContent, input)
     }
+
+    private func read(_ content: String) -> (keys: [String], unread: [Int]) {
+        let parsed = BibParser.parseWithRanges(content: content)
+        XCTAssertEqual(parsed.entryRanges.map { String(content[$0]) }, parsed.file.entries.map(\.rawText), content)
+        return (parsed.file.entries.map(\.key), parsed.unreadEntryLines)
+    }
+
+    func testRecordBehindOtherTextOnTheLineIsRead() {
+        for gap in ["", ",", ", ", " ;", "}", "} ", " and ", "\n},", "\nnote: "] {
+            let first = "@misc{a, title={T}}", second = "@misc{b,\n title={U}\n}"
+            let parsed = BibParser.parseWithRanges(content: first + gap + second + "\n@misc{c, title={V}}")
+            XCTAssertEqual(parsed.file.entries.map(\.key), ["a", "b", "c"], gap)
+            XCTAssertEqual(parsed.file.entries.prefix(2).map(\.rawText), [first, second], gap)
+            XCTAssertEqual(parsed.unreadEntryLines, [], gap)
+        }
+        XCTAssertEqual(read("@misc{a, title={T}}, % @misc{b, title={U}}").keys, ["a"])
+    }
+
+    func testFieldsThatCannotBeReadAreReported() {
+        for bad in [
+            "@misc{a, title = \"A 5\" disk\",\n year = {2020}}", "@misc{a, title = \"A 5\", disk\", year = 2020}",
+            "@misc{a, title = \"A,\n author = \"B\", year = {2020}}", "@misc{a, title = {A} B, year = 2020}",
+            "@misc{a, title, date = {2026}}", "@misc{a, date added = {2026}}", "@misc{a, \u{200B}title = {T}}",
+            "@misc{a\n title = {A, B},\n year = 2020}", "@misc{title = {A, B}}", "@misc{title = {T}, year = 2020}", "@misc{a year = 2020, title = {T}}", "@misc{a, title = {T} #\n year = 2020}",
+            "@misc{a, title = \"50\" \\% of it\", year = 2020}",
+            "@misc{a, month = jan # , year = 2020}", "@misc{a, month = # jan}", "@misc{a, title = {A} # }",
+            "@misc{a, title={T}, @misc{b, title={U}}}", "@misc{a, year = 2020 @misc{b, title={U}}}", "@misc{, title={T}}"
+        ] {
+            let result = read("@misc{ok, title={T}}\n" + bad + "\n@misc{last, title={T}}")
+            XCTAssertEqual(result.keys, ["ok", "last"], bad)
+            XCTAssertEqual(result.unread, [2], bad)
+        }
+    }
+
+    func testTextThatFallsOutOfAnEntryIsReported() {
+        for (content, keys, lines) in [
+            ("@misc{a, title={T}},\n year = {2020},\n}\n@misc{b, title={T}}", ["a", "b"], [2]),
+            ("@misc{a, title={T}}, year=2020}", ["a"], [1]),
+            ("@misc{a, title={T}},\n year = {2020}", ["a"], [2]),
+            ("@misc{a,\n title={A} } of B},\n}", ["a"], [2]),
+            ("@misc{a, title={T}},\n note\n = {x}\n}", ["a"], [3]),
+            ("@misc a, title={T}}", [], [1]), ("misc{a,\n year\n = 2020\n}", [], [3]), ("@misc{a, title={T}},\n year =\n 2020", ["a"], [2]), ("@misc\na,\n title={T}\n}", [], [3])
+        ] {
+            let result = read(content)
+            XCTAssertEqual(result.keys, keys, content)
+            XCTAssertEqual(result.unread, lines, content)
+        }
+    }
+
+    func testNotesOutsideEntriesAreNotReported() {
+        for note in [
+            "@todo check these entries (all of them)", "Exported by name@host.example (see the manual), a {b} c",
+            "Sent by name@host (x = y), rate 5 = five", "@comment foo } title = {T}", "@misc{z, title={T}}} ", "@ 5"
+        ] {
+            let result = read(note + "\n@misc{a, title={T}}")
+            XCTAssertEqual(result.keys.last, "a", note)
+            XCTAssertEqual(result.unread, [], note)
+        }
+    }
+
+    func testJoinedValuesDoNotTakeTheNextField() {
+        for (source, value) in [
+            (##""10~" # jan"##, ##""10~" # jan"##), (##"jan # "~10""##, ##"jan # "~10""##), (##"{A, } # "B""##, "A, B"),
+            (##"12 # "a, b""##, "12a, b"), ("\"A\" % note, \"\n # {B}", "AB"), ("jan % note\n # {B}", "jan # {B}"),
+            (##"{C#}"##, "C#"), (#"50\% of it"#, #"50\% of it"#), ("\"x } y\"", "x } y")
+        ] {
+            let parsed = BibParser.parseWithRanges(content: "@misc{a, month = " + source + ",\n year = {2020}}")
+            XCTAssertEqual(parsed.file.entries.first?.fields.pairs.map(\.key), ["month", "year"], source)
+            XCTAssertEqual(parsed.file.entries.first?.fields.pairs.map(\.value), [value, "2020"], source)
+            XCTAssertEqual(parsed.unreadEntryLines, [], source)
+        }
+    }
+
+    func testMissingCommaDoesNotHideTheNextField() {
+        for year in ["2020", "{2020}", "\"2020\""] {
+            let parsed = BibParser.parseWithRanges(content: "@misc{a, year = " + year + "\n note = {x}, url = http://h/?id=5}")
+            XCTAssertEqual(parsed.file.entries.first?.fields.pairs.map(\.value), ["2020", "x", "http://h/?id=5"], year)
+            XCTAssertEqual(parsed.unreadEntryLines, [], year)
+        }
+    }
+
+    func testDirectiveThatSwallowsAnEntryIsReported() {
+        for directive in ["@string{j = \"J\"", "@string{j = \"J\",", "@preamble{\"x\""] {
+            XCTAssertEqual(read(directive + "\n@misc{a, title={T}}\n}").unread, [1, 2], directive)
+            XCTAssertEqual(read(directive + " @misc{a, title={T}}}").unread, [1], directive)
+        }
+        XCTAssertEqual(read("@comment{ note\n@misc{a, title={T}}").unread, [1, 2])
+    }
+
+    func testRecordsInParenthesesAndWithTheBraceOnTheNextLine() {
+        let parsed = BibParser.parseWithRanges(content: """
+        @string(
+          j = "J (1)"
+        )
+        @misc(a, title = {T) U}, note = "(x)")
+        @misc
+          {b, title = {T}}
+        """)
+        XCTAssertEqual(parsed.file.entries.map(\.key), ["a", "b"])
+        XCTAssertEqual(parsed.file.entries.first?.fields.pairs.map(\.value), ["T) U", "(x)"])
+        XCTAssertEqual(parsed.file.entries.map(\.lineNumber), [4, 5])
+        XCTAssertEqual(parsed.unreadEntryLines, [])
+    }
 }
