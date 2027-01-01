@@ -11,9 +11,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `macdoc convert --to pdf file.md --image-ppi <n>`（需要下一版 CLI，PsychQuant/macdoc#314）：擺放後每英寸像素數超過 n 的圖縮到 n，沒有透明部分的存成 JPEG。不帶時保留全部像素。
+- `macdoc convert --to pdf file.md --images-within-folder`（需要下一版 CLI，PsychQuant/macdoc#317）：只嵌入 Markdown 檔所在資料夾（含子資料夾）裡的圖片，其他的改顯示替代文字並警告。
+
+### Changed
+
+- Markdown → PDF 不帶選項時的輸出也有改變（需要下一版 CLI）。1.15.0 到 1.15.2 轉得出來的文件，升級後可能不同：
+  - 連結只寫入 `http`、`https`、`mailto` 與沒有 scheme 的目的地。`tel:`、`ftp:`、`file:` 等連結不再可以點，文字保留，並在 stderr 警告（PsychQuant/macdoc#318）。
+  - 超過 134,217,728 像素的圖不再解碼，改顯示替代文字並警告（PsychQuant/macdoc#319）。
+  - 巢狀超過 256 層的文件以錯誤結束，不寫出 PDF；清單每一層算兩層，所以清單最多 126 層（PsychQuant/macdoc#320）。
+  - 圖片照檔案裡的方向標記轉正（PsychQuant/macdoc#313）；引言與清單裡的表格跟著縮排（PsychQuant/macdoc#315）；程式碼裡的中文字用內文字型，粗體、斜體裡的行內程式碼跟著加粗、傾斜（PsychQuant/macdoc#316、PsychQuant/macdoc#322）。這幾項會改變版面，分頁可能不同。
+
 ### Fixed
 
-- macdoc skill 的 `convert` 表把 MD→PDF 寫成「純文字、textutil」，但沒有這條路徑。改寫成內建的 Markdown → PDF（需要下一版 CLI，PsychQuant/macdoc#305），並補上指令、`--images-within-folder` 與 `--image-ppi`（PsychQuant/macdoc#323）。
+- macdoc skill 的 `convert` 表把 MD→PDF 寫成「純文字、textutil」，但沒有這條路徑。改寫成內建的 Markdown → PDF（CLI 1.15.0+，PsychQuant/macdoc#305），並補上指令與上面兩個新選項（PsychQuant/macdoc#323）。
 
 ## [1.15.2] - 2026-12-27
 

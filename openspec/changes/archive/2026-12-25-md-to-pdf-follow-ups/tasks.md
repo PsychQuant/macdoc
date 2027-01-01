@@ -20,4 +20,5 @@
 
 ## 4. Completion check
 
-- [x] 4.1 Run the package tests in full and the tests of the repository. Verified by both passing and by every Example of the two specs appearing in exactly one spec-example marker.
+- [x] 4.1 Every Example of the two specs appears in exactly one spec-example marker. Verified by a script.
+- [ ] 4.2 Run the package tests in full and the tests of the repository. They had not both passed when this change was archived; they run on macOS in the checks of the pull request (PsychQuant/macdoc#358), which have to pass before it is merged.
