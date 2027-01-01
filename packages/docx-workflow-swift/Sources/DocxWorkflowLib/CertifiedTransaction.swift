@@ -632,7 +632,7 @@ public struct CertifiedTransaction {
         ]
         for (other, role) in postCommitPaths where filesAreIdentical(certificateURL, other) {
             certificateWarnHandler(
-                "憑證寫入已取消：--certificate 指定的路徑（\(certificateURL.path)）在 commit 之後與\(role)「\(other.path)」是同一個檔案（可能是大小寫不敏感檔案系統上的碰撞），寫入會覆蓋剛驗證過的內容或來源檔案。"
+                "憑證寫入已取消：--certificate 指定的路徑（\(certificateURL.path)）在 commit 之後與\(role)「\(other.path)」是同一個檔案（可能是大小寫不敏感檔案系統上的碰撞），寫入會覆蓋剛驗證過的內容或來源檔案"
             )
             return
         }

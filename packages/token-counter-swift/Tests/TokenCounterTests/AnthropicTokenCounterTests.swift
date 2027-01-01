@@ -135,8 +135,7 @@ struct AnthropicTokenCounterTests {
         } catch {
             Issue.record("Expected AnthropicTokenCountError.redirectRejected, got \(error)")
         }
-        try? await Task.sleep(for: .milliseconds(50))
-        #expect(RedirectingURLProtocol.stopCount >= 1)
+        #expect(await becomesTrue { RedirectingURLProtocol.stopCount >= 1 })
     }
 
     @Test("maps a 30-second request timeout without retrying")
@@ -253,9 +252,8 @@ struct AnthropicTokenCounterTests {
             Issue.record("Expected a typed AnthropicTokenCountError, got \(error)")
         }
 
-        try await Task.sleep(for: .milliseconds(150))
+        #expect(await becomesTrue { BoundedBodyURLProtocol.stopCount >= 1 })
         #expect(BoundedBodyURLProtocol.deliveredByteCount == 65_537)
-        #expect(BoundedBodyURLProtocol.stopCount >= 1)
     }
 
     @Test("production callback retains only limit plus one under immediate oversized delivery")
@@ -290,7 +288,7 @@ struct AnthropicTokenCounterTests {
         #expect(ImmediateOversizedBodyURLProtocol.deliveredByteCount == 2_000_000)
         #expect(observation.maximumCallbackByteCount > 65_537)
         #expect(observation.maximumRetainedByteCount == 65_537)
-        #expect(ImmediateOversizedBodyURLProtocol.stopCount >= 1)
+        #expect(await becomesTrue { ImmediateOversizedBodyURLProtocol.stopCount >= 1 })
     }
 
     @Test("rejects malformed, missing, negative, and non-integer input_tokens")
@@ -511,6 +509,18 @@ private final class CancellationProbe: @unchecked Sendable {
     }
 }
 
+/// Waits until `condition` holds, for at most 10 seconds. URLSession reports a
+/// cancellation some time after the load has failed, and how long that takes
+/// depends on the machine (macdoc#363).
+private func becomesTrue(_ condition: () -> Bool) async -> Bool {
+    let deadline = ContinuousClock.now + .seconds(10)
+    while !condition() {
+        guard ContinuousClock.now < deadline else { return false }
+        try? await Task.sleep(for: .milliseconds(5))
+    }
+    return true
+}
+
 private final class BoundedBodyURLProtocol: URLProtocol, @unchecked Sendable {
     private static let state = BoundedBodyURLProtocolState()
     private let cancellationLock = NSLock()
@@ -554,7 +564,9 @@ private final class BoundedBodyURLProtocol: URLProtocol, @unchecked Sendable {
         DispatchQueue.global().asyncAfter(deadline: .now() + 0.02) { [weak self] in
             guard let self, !self.isCancelled else { return }
             self.deliver(Data([0x42]))
-            DispatchQueue.global().asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            // Later than `becomesTrue` waits, so only a loader that never
+            // cancels gets this far, however busy the machine is.
+            DispatchQueue.global().asyncAfter(deadline: .now() + 30) { [weak self] in
                 guard let self, !self.isCancelled else { return }
                 self.deliver(Data("MUST_NOT_BE_DELIVERED".utf8))
                 self.client?.urlProtocolDidFinishLoading(self)

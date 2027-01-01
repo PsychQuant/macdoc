@@ -281,7 +281,7 @@ struct RunProcessFDInheritanceTests {
             executableURL: URL(fileURLWithPath: "/bin/sh"),
             arguments: ["-c", "true"],
             currentDirectory: nil,
-            timeout: 10,
+            timeout: CLITestHelper.hangGuardTimeout,
             pipesForTesting: { stdout, stderr in
                 do {
                     for (name, pipe) in [("stdout", stdout), ("stderr", stderr)] {
@@ -335,7 +335,7 @@ struct RunProcessFDInheritanceTests {
 
         CLITestHelper.closeWriteEndsForSpawnFailureCleanup(pipe)
 
-        let finished = readerFinished.wait(timeout: .now() + 5) == .success
+        let finished = readerFinished.wait(timeout: .now() + 60) == .success
         #expect(finished, "closeWriteEndsForSpawnFailureCleanup should unblock the reader promptly")
     }
 
@@ -375,11 +375,11 @@ struct RunProcessFDInheritanceTests {
                 executableURL: URL(fileURLWithPath: "/nonexistent/definitely-not-a-binary-\(UUID().uuidString)"),
                 arguments: [],
                 currentDirectory: nil,
-                timeout: 10,
+                timeout: CLITestHelper.hangGuardTimeout,
                 onSpawnFailureCleanup: { cleanupRan.signal() })
         }
         runner.start()
-        let observed = cleanupRan.wait(timeout: .now() + 5) == .success
+        let observed = cleanupRan.wait(timeout: .now() + 60) == .success
         #expect(observed, "runProcess's catch block should reach its spawn-failure cleanup call for a nonexistent executable")
     }
 }

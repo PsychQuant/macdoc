@@ -26,6 +26,8 @@ Filling a table-dense official form with swiftify puts every value in the right 
 
 ## Impact
 
+> This section describes the current state of the code and specs. What Changes above describes the change as first proposed.
+
 - Affected specs: `docx-form-normalization` (modified; the main spec was created by PsychQuant/macdoc#277), `swiftify-workflow` (modified)
 - Affected code:
   - New: Sources/MacDocCLI/MacDoc+Word+Form.swift, Sources/MacDocCLI/WordFormApplyOption.swift, Tests/MacDocCLITests/WordFormCommandTests.swift. The DocxForm library and its tests were first added to this repo; since PsychQuant/macdoc#274 they live in ooxml-swift's DocxForm product, so they are not files of this repo.

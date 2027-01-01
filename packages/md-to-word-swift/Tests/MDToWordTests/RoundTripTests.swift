@@ -490,6 +490,20 @@ final class RoundTripTests: XCTestCase {
             "Round-trip should be idempotent after first pass")
     }
 
+    /// macdoc#347: one link, both in memory (#155) and after writing the file.
+    func testRoundTripB_ExternalLinkAppearsOnce() throws {
+        let link = "[site](https://example.com)"
+        let doc = try reverse.convertMarkdown("See \(link) end.\n")
+        XCTAssertEqual(try toMarkdown(doc).components(separatedBy: link).count - 1, 1)
+
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("md-link-\(UUID().uuidString).docx")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try DocxWriter.write(doc, to: url)
+        let reread = try DocxReader.read(from: url)
+        XCTAssertEqual(try toMarkdown(reread).components(separatedBy: link).count - 1, 1)
+    }
+
     func testRoundTripB_ThematicBreak() throws {
         let md = "Before\n\n---\n\nAfter\n"
         let doc = try reverse.convertMarkdown(md)

@@ -110,7 +110,7 @@ extension MacDoc.Docx {
             } catch let error as CertificationError {
                 Self.reportCertificationFailure(error, to: stderr)
                 if let certificateWriteWarning {
-                    stderr.write(Data("警告：\(certificateWriteWarning)\n".utf8))
+                    stderr.write(Data("警告：\(certificateWriteWarning)。\n".utf8))
                 }
                 throw ExitCode.failure
             } catch {

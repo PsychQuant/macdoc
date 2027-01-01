@@ -4,6 +4,8 @@
 # macdoc needs PDFKit, AppKit and MLX, so everything runs on macOS. GitHub hands
 # out few macOS machines at a time and every job waits for one, so the packages
 # share a job. A package that gains tests is picked up without editing this file.
+# The packages use the Intel machines, which have a queue of their own; the root
+# needs Apple silicon for MLX.
 name: Tests
 
 on:
@@ -22,21 +24,36 @@ concurrency:
 jobs:
   tests:
     name: ${{ matrix.name }}
-    runs-on: macos-26
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: root
+            runner: macos-26
             command: swift test
           - name: packages
+            runner: macos-26-intel
             command: scripts/ci-gate.sh --skip-root
     steps:
       - uses: actions/checkout@v7
       - name: Install the Metal toolchain (mlx-swift)
         if: matrix.name == 'root'
         run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+      # The pdf form-fill tests skip themselves when xelatex is missing.
+      - name: Install xelatex (BasicTeX)
+        if: matrix.name == 'root'
+        run: |
+          brew install --cask basictex
+          echo /Library/TeX/texbin >> "$GITHUB_PATH"
+          # BasicTeX has no xeCJK, which every form-skeleton overlay loads.
+          sudo /Library/TeX/texbin/tlmgr update --self
+          sudo /Library/TeX/texbin/tlmgr install xecjk
+          /Library/TeX/texbin/xelatex --version
+          for style in tikz geometry hyperref xeCJK; do
+            /Library/TeX/texbin/kpsewhich "$style.sty"
+          done
       - run: swift --version
       - name: Test
         shell: bash

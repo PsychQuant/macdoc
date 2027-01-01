@@ -28,6 +28,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 標題裡的英吋符號（`title = {A 5" disk}`）不再讓 `macdoc bib` 的子命令漏讀後面的條目（PsychQuant/macdoc#381）。
 - 以下寫法原本會讓條目或欄位無聲消失，或把別的文字當成欄位名稱，現在都讀得到（PsychQuant/macdoc#381）：同一行的第二筆條目，前面有逗號或其他文字也一樣（`},@misc{…}`）；以 `#` 相接的值（`"10~" # jan`），全是文字或數字時接成一段，含縮寫時照原文保留；沒有大括號的值後面有註解，或數字後面漏了欄位之間的逗號；用圓括號的 `@misc(…)`；`{` 寫在下一行；檔案開頭有 BOM。
 - `macdoc bib fix --apply` 保留沒有選取的條目、換行與 BOM，逐位元組不變（PsychQuant/macdoc#381）。
+- 修正 Markdown 轉 Word 時，外部連結在段落結尾重複出現一次；現在每個連結只寫一次，位置與原文相同（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#347）。
+- 修正 Markdown 轉 Word 使用 `--math omath` 時，`<sup>`、`<sub>` 裡的公式照一般大小輸出；現在會變成上標、下標，連結文字裡的公式也一樣（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#350）。
+- `macdoc word form classify --grid`（需要 1.15.2 之後的 CLI）：表格裡有段落讀不出欄列位置時，提示只描述那些段落，不再說整張表都無法判讀、段落全部被略過；這些段落的 paraId 都不合格時，提示寫明它們沒有印在輸出裡（PsychQuant/macdoc#298）。
+- 書目標題裡的 TeX 引號（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#248）：前面有單獨的 `$`、後面有 `\$` 時，引號會正確轉成 “…”；`$$…$$` 裡的撇號（例如 `$$f''(x)$$`）不再被當成引號；數學裡的 `\text{…}` 含有 `$` 時也能正確配對。單一的 `'` 與 `` ` `` 維持原樣。
+- 書目標題轉成句首大寫時，`$…$` 與 `$$…$$` 裡的公式照原樣保留，和公式相連的單一大寫字母（例如 `H$_2$O` 的 `H` 與 `O`）也不再變成小寫（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#362）。
+- 修正 Markdown 轉 Word 時，連結文字的粗體、斜體、刪除線與硬換行會消失，自動推得的文件標題也會漏掉連結文字（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#361）。
+- 修正 Word 轉 HTML 時，段落裡的連結都被移到段落最後；現在留在原來的位置（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#360）。
+- `macdoc ocr` 的移除提示（需要 1.15.2 之後的 CLI）與 macdoc skill 改用實際存在的 `bestocr run <input>`（原本寫的 `bestocr ocr` 不存在），`bestocr recommend` 也補上必填的 `--doc-type`（PsychQuant/macdoc#345）。
+- `macdoc docx apply` 的憑證警告句尾固定只有一個句號（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#137）。
 - `macdoc bib fix` 重寫一筆條目之後會再讀一次，讀不回相同的內容時（例如引號裡多一個 `}`）不改那一筆，並列為需要手動修改。原本會寫出大括號不成對的條目（PsychQuant/macdoc#381）。
 - 一筆條目裡同時有 `title` 與 `Title`，或 `journal` 與 `journaltitle` 這類重寫後會變成同一個欄位的兩個值，而且兩個值不同時，`macdoc bib fix` 不改那一筆，並列為需要手動修改。原本會無聲丟掉其中一個。年份已經包含在完整日期裡時（`year` 與 `date`）照常修正（PsychQuant/macdoc#381）。
 - `macdoc bib to-html`、`to-md` 與 `to-json`，需要下一版 CLI（PsychQuant/macdoc#394）：

@@ -30,30 +30,24 @@ final class MarkdownMathScannerTests: XCTestCase {
     }
 
     func testEscapedDollarRecoveryRemainsBounded() throws {
-        let source = String(repeating: #"\$x\$"#, count: 10_000)
-        let clock = ContinuousClock()
-        var result: MarkdownMathScanner.Result?
+        let (source, result) = try assertRoughlyLinear(
+            largeSize: 10_000,
+            input: { String(repeating: #"\$x\$"#, count: $0) },
+            run: { try MarkdownMathScanner().scan($0) }
+        )
 
-        let elapsed = try clock.measure {
-            result = try MarkdownMathScanner().scan(source)
-        }
-
-        XCTAssertEqual(result?.tokens.count, 0)
-        XCTAssertEqual(result?.markdown, source)
-        XCTAssertLessThan(elapsed, .seconds(1))
+        XCTAssertEqual(result.tokens.count, 0)
+        XCTAssertEqual(result.markdown, source)
     }
 
     func testEvenBackslashMathRecoveryRemainsBounded() throws {
-        let source = String(repeating: #"\\$x\\$"#, count: 10_000)
-        let clock = ContinuousClock()
-        var result: MarkdownMathScanner.Result?
+        let (_, result) = try assertRoughlyLinear(
+            largeSize: 10_000,
+            input: { String(repeating: #"\\$x\\$"#, count: $0) },
+            run: { try MarkdownMathScanner().scan($0) }
+        )
 
-        let elapsed = try clock.measure {
-            result = try MarkdownMathScanner().scan(source)
-        }
-
-        XCTAssertEqual(result?.tokens.count, 10_000)
-        XCTAssertLessThan(elapsed, .seconds(1))
+        XCTAssertEqual(result.tokens.count, 10_000)
     }
 
     func testPublicMarkerPrefixLookupRemainsBounded() throws {
@@ -71,25 +65,29 @@ final class MarkdownMathScannerTests: XCTestCase {
                 )
             )
         })
-        let text = String(repeating: publicPrefix, count: 10_000)
-        let searchPrefix = scanned.placeholderSearchPrefix
-        let clock = ContinuousClock()
-        var match: (range: Range<String.Index>, token: RenderedMarkdownMathToken)? = nil
+        let searchPrefix = try XCTUnwrap(scanned.placeholderSearchPrefix)
+        XCTAssertTrue(searchPrefix.contains("FIXED"))
+        XCTAssertFalse(searchPrefix.contains("0TOKEN"))
 
-        let elapsed = clock.measure {
-            match = MarkdownInlineMathMatcher.nextMatch(
-                in: text,
-                from: text.startIndex,
-                tokensByPlaceholder: tokens,
-                searchPrefix: searchPrefix,
-                maximumPlaceholderLength: tokens.keys.map(\.count).max() ?? 0
+        // The public prefix alone is never a candidate. The search prefix is
+        // one every time, and none of them is a token, so the matcher's loop
+        // runs once per repetition (macdoc#363).
+        for unit in [publicPrefix, searchPrefix + "x\u{E000}"] {
+            let (_, match) = assertRoughlyLinear(
+                largeSize: 10_000,
+                input: { String(repeating: unit, count: $0) },
+                run: { text in
+                    MarkdownInlineMathMatcher.nextMatch(
+                        in: text,
+                        from: text.startIndex,
+                        tokensByPlaceholder: tokens,
+                        searchPrefix: searchPrefix,
+                        maximumPlaceholderLength: tokens.keys.map(\.count).max() ?? 0
+                    )
+                }
             )
+            XCTAssertNil(match)
         }
-
-        XCTAssertTrue(try XCTUnwrap(searchPrefix).contains("FIXED"))
-        XCTAssertFalse(try XCTUnwrap(searchPrefix).contains("0TOKEN"))
-        XCTAssertNil(match)
-        XCTAssertLessThan(elapsed, .seconds(1))
     }
 
     func testInlineTokenRecordsBodyKindAndOneBasedLocation() throws {
@@ -359,60 +357,50 @@ final class MarkdownMathScannerTests: XCTestCase {
     }
 
     func testUnterminatedHTMLLikePrefixesDoNotRescanLineSuffixes() throws {
-        let source = String(repeating: "<a", count: 10_000)
-        let clock = ContinuousClock()
-
-        let elapsed = try clock.measure {
-            _ = try MarkdownMathScanner().scan(source)
-        }
-
-        XCTAssertLessThan(elapsed, .seconds(1.5), "Elapsed: \(elapsed)")
+        try assertRoughlyLinear(
+            largeSize: 10_000,
+            input: { String(repeating: "<a", count: $0) },
+            run: { try MarkdownMathScanner().scan($0) }
+        )
     }
 
     func testDenseOpaqueDoubleDollarsRemainBounded() throws {
-        let source = "`" + String(repeating: "$$x", count: 10_000) + "`"
-        let clock = ContinuousClock()
-        var result: MarkdownMathScanner.Result?
+        let (source, result) = try assertRoughlyLinear(
+            largeSize: 10_000,
+            input: { "`" + String(repeating: "$$x", count: $0) + "`" },
+            run: { try MarkdownMathScanner().scan($0) }
+        )
 
-        let elapsed = try clock.measure {
-            result = try MarkdownMathScanner().scan(source)
-        }
-
-        XCTAssertTrue(try XCTUnwrap(result).tokens.isEmpty)
-        XCTAssertEqual(result?.markdown, source)
-        XCTAssertLessThan(elapsed, .seconds(1))
+        XCTAssertTrue(result.tokens.isEmpty)
+        XCTAssertEqual(result.markdown, source)
     }
 
     func testUnicodeWhitespacePrefixedOpaqueDollarsRemainBounded() throws {
-        let source = "```text\n"
-            + String(repeating: "\u{00A0}", count: 5_000)
-            + String(repeating: "$$x", count: 5_000)
-            + "\n```\n"
-        let clock = ContinuousClock()
-        var result: MarkdownMathScanner.Result?
+        let (source, result) = try assertRoughlyLinear(
+            largeSize: 5_000,
+            input: { count in
+                "```text\n"
+                    + String(repeating: "\u{00A0}", count: count)
+                    + String(repeating: "$$x", count: count)
+                    + "\n```\n"
+            },
+            run: { try MarkdownMathScanner().scan($0) }
+        )
 
-        let elapsed = try clock.measure {
-            result = try MarkdownMathScanner().scan(source)
-        }
-
-        XCTAssertTrue(try XCTUnwrap(result).tokens.isEmpty)
-        XCTAssertEqual(result?.markdown, source)
-        XCTAssertLessThan(elapsed, .seconds(1))
+        XCTAssertTrue(result.tokens.isEmpty)
+        XCTAssertEqual(result.markdown, source)
     }
 
     func testMultilineLinkContinuationRecoveryRemainsBounded() throws {
         let fixture = "[link](\nhttps://example.com/$x$\n)"
-        let source = Array(repeating: fixture, count: 4_000).joined(separator: "\n\n")
-        let clock = ContinuousClock()
-        var result: MarkdownMathScanner.Result?
+        let (source, result) = try assertRoughlyLinear(
+            largeSize: 4_000,
+            input: { Array(repeating: fixture, count: $0).joined(separator: "\n\n") },
+            run: { try MarkdownMathScanner().scan($0) }
+        )
 
-        let elapsed = try clock.measure {
-            result = try MarkdownMathScanner().scan(source)
-        }
-
-        XCTAssertTrue(try XCTUnwrap(result).tokens.isEmpty)
-        XCTAssertEqual(result?.markdown, source)
-        XCTAssertLessThan(elapsed, .seconds(2))
+        XCTAssertTrue(result.tokens.isEmpty)
+        XCTAssertEqual(result.markdown, source)
     }
 
     func testMathTokenConsumptionRequiresExactlyOneCarrier() throws {
@@ -543,13 +531,13 @@ final class MarkdownMathScannerTests: XCTestCase {
     }
 
     func testDenseMarkerAllocationDoesNotRescanSourcePerToken() throws {
-        let source = Array(repeating: "$x$", count: 10_000).joined(separator: " ")
-        let started = Date()
-        let result = try MarkdownMathScanner(markerNonce: "PERF").scan(source)
-        let elapsed = Date().timeIntervalSince(started)
+        let (_, result) = try assertRoughlyLinear(
+            largeSize: 10_000,
+            input: { Array(repeating: "$x$", count: $0).joined(separator: " ") },
+            run: { try MarkdownMathScanner(markerNonce: "PERF").scan($0) }
+        )
 
         XCTAssertEqual(result.tokens.count, 10_000)
-        XCTAssertLessThan(elapsed, 1.5, "Dense marker allocation took \(elapsed) seconds")
     }
 }
 #endif

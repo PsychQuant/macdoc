@@ -449,7 +449,7 @@ struct MarkdownOMathRouteTests {
             executableURL: URL(fileURLWithPath: "/usr/bin/unzip"),
             arguments: ["-p", archiveURL.path, path],
             currentDirectory: nil,
-            timeout: 10
+            timeout: CLITestHelper.hangGuardTimeout
         )
         guard result.succeeded else {
             throw ArchiveReadError(path: path, diagnostic: result.stderr)

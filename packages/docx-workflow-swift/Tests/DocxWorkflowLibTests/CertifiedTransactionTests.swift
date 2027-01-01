@@ -725,6 +725,8 @@ final class CertifiedTransactionTests: XCTestCase {
         // The transaction itself succeeded — that result is reported as-is.
         XCTAssertEqual(certificate.status, .layer1Verified)
         XCTAssertNotNil(certificateWarning, "expected a certificate-write warning naming the post-commit collision")
+        XCTAssertTrue(certificateWarning?.contains("憑證寫入已取消") == true)
+        XCTAssertFalse(certificateWarning?.hasSuffix("。") == true, "the caller ends the sentence (macdoc#137)")
 
         // The output must still be the committed, valid .docx — not
         // overwritten by certificate JSON that a case-insensitive

@@ -21,7 +21,7 @@ final class TokenCountCommandTests: XCTestCase {
                 "convert", "--to", "tokens", "--model", "gpt-4o", input.path,
             ],
             currentDirectory: CLITestHelper.repoRoot,
-            timeout: 30,
+            timeout: CLITestHelper.hangGuardTimeout,
             environment: isolation.environment
         )
 

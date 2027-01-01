@@ -5,7 +5,7 @@ description: Use when working with Microsoft Word (.docx) documents — reading 
 
 # che-word-mcp
 
-A Swift-native MCP server for Microsoft Word (.docx) document manipulation. **248 tools** (binary 4.10.0 `tools/list`) for reading, writing, and modifying Word documents without requiring Microsoft Word installation. Built on `ooxml-swift` (version per the binary repo's `Package.swift`).
+A Swift-native MCP server for Microsoft Word (.docx) document manipulation. **248 tools** (binary 5.0.0 `tools/list`) for reading, writing, and modifying Word documents without requiring Microsoft Word installation. Built on `ooxml-swift` (version per the binary repo's `Package.swift`).
 
 Office.js OOXML Roadmap P0 = **100% complete** ([PsychQuant/che-word-mcp#43](https://github.com/PsychQuant/che-word-mcp/issues/43)). 目前的 binary 版本見 `.claude-plugin/plugin.json` 的 `binary_version`；programmatic Track Changes 自 v3.12.0 起提供。
 
@@ -17,7 +17,7 @@ Office.js OOXML Roadmap P0 = **100% complete** ([PsychQuant/che-word-mcp#43](htt
 | **File-to-file** | `source_path` (+ `output_path`) | Tools that read the .docx on disk and never take `doc_id` | 3 tools: `classify_form`, `apply_form`, `export_script` |
 | **Session Mode** | `doc_id` | Full read/write with open→edit→save lifecycle | 237 tools (all except the 11 that take no `doc_id`) |
 
-38 tools take `source_path`, in three groups (binary 4.10.0):
+38 tools take `source_path`, in three groups (binary 5.0.0):
 
 - **Direct Mode (33)**: `source_path` or `doc_id`; `get_text`, `get_document_text`, `export_markdown` and `get_script_coverage` take only `source_path`. None changes the source document, but `export_markdown` writes the Markdown file and extracts images into a figures directory. `get_text`, `get_document_text`, `get_paragraphs`, `get_document_info`, `search_text`, `search_text_batch`, `estimate_paragraph_for_page`, `find_inline_math_gaps`, `list_images`, `list_styles`, `get_tables`, `get_cell_paragraphs`, `list_comments`, `find_unresolved_comments`, `list_hyperlinks`, `list_bookmarks`, `list_footnotes`, `list_endnotes`, `get_revisions`, `list_content_controls`, `get_content_control`, `list_custom_xml_parts`, `list_numbering_definitions`, `get_style_inheritance_chain`, `get_all_sections`, `get_section_header_map`, `get_document_properties`, `get_section_properties`, `get_word_count_by_section`, `export_markdown`, `export_revision_summary_markdown`, `export_comment_threads_markdown`, `get_script_coverage`.
 - **File-to-file (3)**: `classify_form`, `apply_form`, `export_script` take only `source_path` (the last two also write `output_path`). They read the file on disk, so unsaved session edits are not seen: `save_document` first.

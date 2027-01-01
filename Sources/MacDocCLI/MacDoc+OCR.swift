@@ -29,9 +29,9 @@ extension MacDoc {
             `macdoc ocr` 已移除（macdoc#145）。
 
             文字辨識改用 bestOCR：
-              bestocr ocr <input>            # 單檔 OCR
-              bestocr recommend              # 不確定用哪個引擎時
-              bestocr consensus <input>      # 高價值文件的多引擎互核
+              bestocr run <input>                          # 單檔 OCR
+              bestocr recommend --doc-type scanned_doc     # 不確定用哪個引擎時（換成你的文件類型）
+              bestocr consensus <input>                    # 高價值文件的多引擎互核
 
             安裝與說明：https://github.com/PsychQuant/bestOCR
             """
