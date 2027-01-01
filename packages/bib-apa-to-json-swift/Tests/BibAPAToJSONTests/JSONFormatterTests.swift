@@ -4,6 +4,25 @@ import BiblatexAPA
 
 final class JSONFormatterTests: XCTestCase {
 
+    func testArticleNumberSoftwareAndNarrativeSurviveJSONRoundTrip() throws {
+        let input = """
+        @article{luyten, title={A test}, journaltitle={PLOS ONE}, volume={12}, number={5}, eid={e0176218}, doi={10.1371/journal.pone.0176218}, date={2017}}
+        @software{rcore, author={{R Core Team}}, title={{R}: A language}, version={4.6.2}, titleaddon={Computer software}, publisher={R Foundation}, date={2026}}
+        @article{satorra, author={Satorra, Albert and Bentler, Peter M.}, date={2001}, title={A test}}
+        """
+        let json = try BibToAPAJSONFormatter.formatJSON(BibParser.parse(content: input).entries)
+        let items = try JSONDecoder().decode([APAJSONEntry].self, from: Data(json.utf8))
+        XCTAssertEqual(items.count, 3)
+        let article = try XCTUnwrap(items.first { $0.key == "luyten" })
+        XCTAssertTrue(article.rendered.contains("<em>PLOS ONE</em>, <em>12</em>(5), Article e0176218. <a href="), article.rendered)
+        let software = try XCTUnwrap(items.first { $0.key == "rcore" })
+        XCTAssertEqual(software.rendered, "R Core Team. (2026). <em>R: A language</em> (Version 4.6.2) [Computer software]. R Foundation.")
+        let pair = try XCTUnwrap(items.first { $0.key == "satorra" })
+        XCTAssertEqual(pair.citation, "<a href=\"#ref-satorra\">(Satorra &amp; Bentler, 2001)</a>")
+        XCTAssertEqual(pair.narrativeCitation, "<a href=\"#ref-satorra\">Satorra and Bentler (2001)</a>")
+        XCTAssertTrue(pair.rendered.contains("Satorra, A., &amp; Bentler, P. M."), pair.rendered)
+    }
+
     // MARK: - Single Entry
 
     func testSingleEntryHasAllFields() {

@@ -27,6 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `macdoc bib fix --apply` 保留沒有選取的條目、換行與 BOM，逐位元組不變（PsychQuant/macdoc#381）。
 - `macdoc bib fix` 重寫一筆條目之後會再讀一次，讀不回相同的內容時（例如引號裡多一個 `}`）不改那一筆，並列為需要手動修改。原本會寫出大括號不成對的條目（PsychQuant/macdoc#381）。
 - 一筆條目裡同時有 `title` 與 `Title`，或 `journal` 與 `journaltitle` 這類重寫後會變成同一個欄位的兩個值，而且兩個值不同時，`macdoc bib fix` 不改那一筆，並列為需要手動修改。原本會無聲丟掉其中一個。年份已經包含在完整日期裡時（`year` 與 `date`）照常修正（PsychQuant/macdoc#381）。
+- `macdoc bib to-html`、`to-md` 與 `to-json`，需要下一版 CLI（PsychQuant/macdoc#394）：
+  - 期刊論文沒有 `PAGES`、有 `EID` 時印出文章編號，例如 `Article e0176218`。兩個都有時只印頁碼。
+  - `@software` 在標題後面印出 `VERSION` 與 `TITLEADDON`，例如 `(Version 4.6.2) [Computer software]`。
+  - 敘述式引用的兩位作者用 `and` 連接；括號式引用與書目仍用 `&`。
+  - 作者寫成 `X and others` 時，引用印 `X et al.`。作者欄在 `and` 前後換行時，不再漏掉後面的作者。
 
 ## [1.15.2] - 2026-12-27
 

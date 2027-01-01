@@ -1,6 +1,7 @@
 // HTMLRenderer.swift — APAReference → HTML string
 // Uses semantic HTML: <em> for italics, <a href> for links.
 
+import Foundation
 import BibAPA
 
 public struct HTMLRenderer: APAReferenceRenderer {
@@ -22,8 +23,8 @@ public struct HTMLRenderer: APAReferenceRenderer {
                     journalPart += "(\(esc(issue)))"
                 }
             }
-            if let pages = ref.pages, !pages.isEmpty {
-                journalPart += ", \(esc(pages))"
+            if let locator = ref.locator {
+                journalPart += ", \(esc(locator))"
             }
             journalPart += "."
             sourceParts.append(journalPart)
@@ -135,7 +136,7 @@ public struct HTMLRenderer: APAReferenceRenderer {
     // MARK: - Online
 
     public func renderOnline(_ ref: APAOnlineRef) -> String {
-        let body = "<em>\(esc(ref.title))</em>."
+        let body = "<em>\(esc(ref.title))</em>\(esc(ref.titleSuffix))."
 
         var sourceParts: [String] = []
         if let pub = ref.publisher, !pub.isEmpty { sourceParts.append("\(esc(pub)).") }
@@ -153,11 +154,10 @@ public struct HTMLRenderer: APAReferenceRenderer {
     }
 
     private func appendLink(_ parts: inout [String], doi: String?, url: String?) {
-        if let doi = doi, !doi.isEmpty {
-            parts.append("<a href=\"\(esc(doi))\">\(esc(doi))</a>")
-        } else if let url = url, !url.isEmpty {
-            parts.append("<a href=\"\(esc(url))\">\(esc(url))</a>")
-        }
+        guard let link = [doi, url].compactMap({ $0 }).first(where: { !$0.isEmpty }) else { return }
+        let label = esc(link)
+        let href = label.replacingOccurrences(of: "\"", with: "&quot;")
+        parts.append("<a href=\"\(href)\">\(label)</a>")
     }
 
     private func assemble(authors: String, date: String, body: String, source: String) -> String {

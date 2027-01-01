@@ -22,8 +22,8 @@ public struct MarkdownRenderer: APAReferenceRenderer {
                     journalPart += "(\(issue))"
                 }
             }
-            if let pages = ref.pages, !pages.isEmpty {
-                journalPart += ", \(pages)"
+            if let locator = ref.locator {
+                journalPart += ", \(locator)"
             }
             journalPart += "."
             sourceParts.append(journalPart)
@@ -135,7 +135,7 @@ public struct MarkdownRenderer: APAReferenceRenderer {
     // MARK: - Online
 
     public func renderOnline(_ ref: APAOnlineRef) -> String {
-        let body = "*\(ref.title)*."
+        let body = "*\(ref.title)*\(ref.titleSuffix)."
 
         var sourceParts: [String] = []
         if let pub = ref.publisher, !pub.isEmpty { sourceParts.append("\(pub).") }
