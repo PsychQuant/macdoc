@@ -13,23 +13,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `macdoc convert --to md --article file.html`（需要比 1.15.2 新的 CLI，PsychQuant/macdoc#346）：只輸出文章正文，不含網站的選單、側欄與頁尾；MathML 與網頁附的 TeX 寫成 `$…$`／`$$…$$`，上標下標保留。轉不了的公式保留原始內容，並在 stderr 逐一列出第幾個、在哪個標題下與原因；頁面沒有 `article`、`main` 或 `role="main"` 時失敗，不寫檔。不加 `--article` 時輸出不變。
 - `macdoc convert --to pdf file.md --image-ppi <n>`（需要下一版 CLI，PsychQuant/macdoc#314）：擺放後每英寸像素數超過 n 的圖縮到 n，沒有透明部分的存成 JPEG。不帶時保留全部像素。
 - `macdoc convert --to pdf file.md --images-within-folder`（需要下一版 CLI，PsychQuant/macdoc#317）：只嵌入 Markdown 檔所在資料夾（含子資料夾）裡的圖片，其他的改顯示替代文字並警告。
+- `macdoc convert --to md --article file.html`（需要比 1.15.2 新的 CLI，PsychQuant/macdoc#346）：只輸出文章正文，不含網站的選單、側欄與頁尾；MathML 與網頁附的 TeX 寫成 `$…$`／`$$…$$`，上標下標保留。轉不了的公式保留原始內容，並在 stderr 逐一列出第幾個、在哪個標題下與原因；頁面沒有 `article`、`main` 或 `role="main"` 時失敗，不寫檔。不加 `--article` 時輸出不變。
+- `macdoc docx validate <in.docx> [--schemas <目錄>] [--original <改動前的 docx>]`（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#354）：依 WordprocessingML 的 schema 檢查元素順序、必要的子元素與屬性、屬性值，回報 part、位置與原因；有問題，或應該檢查的 part 無法檢查時，以非 0 結束。給 `--original` 時只報原檔沒有的問題；比對看元素與問題種類，不看位置。schema 檔（ECMA-376 第 5 版的 Part 4）要自己下載。符合 schema 不代表 Word 一定打得開。
 
 ### Changed
 
-- `swiftify` skill 的 Slot 一節寫明還沒有的兩項行為：值含換行或 tab 時不會被擋下（PsychQuant/macdoc#325），待填空格的底線可能蓋到整段（PsychQuant/macdoc#343）。兩項都要等 ooxml-swift 發布新版本。
-- `.bib` 裡有條目讀不出來時，`macdoc bib list`、`to-html`、`to-md`、`to-json`、`diff-zotero` 與 `macdoc convert` 會列出行號並以錯誤結束，不輸出也不寫入；原本會少掉那幾筆或其中的欄位，而且沒有訊息。`validate` 與 `fix` 原本遇到讀不出來的條目就會失敗並指出行號，現在認得的情形更多（PsychQuant/macdoc#381）。
-- 算作讀不出來的情形：引號或大括號不成對；值是空的、少了「=」、少了 key 或 key 後面的逗號；key 裡有「=」（例如 `smith=2020`）；沒有大括號的值裡有「%」或「名稱 =」，而看不出是值的一部分、註解還是下一個欄位（例如 `note = 50% off, year = 2020`、`title = a study of x = 5`）；欄位名稱裡有空白或標點（例如用引號包住的標題裡有英吋符號，`title = "A 5" disk"`）；多一個 `}` 而讓後面的欄位落在條目外；沒有關好的 `@string`、`@preamble` 吞掉條目。其中空值、少了「=」、空的 key、有「=」的 key、沒有大括號的這類值與這類欄位名稱，原本仍會讀出那一筆（可能少了欄位），現在整份檔案都不處理，要先改好。條目外的一般文字不受影響，`@` 開頭的也一樣（例如 `@todo check`）。但條目外的文字如果寫得像欄位（例如 `Version = 3`）或像條目（`@` 接名稱再接 `{` 或 `(`，例如 `@todo (check)`、`by me@host {x}`），也算讀不出來，整份檔案不處理；在那一行的行首加上 `%` 就會略過（PsychQuant/macdoc#381）。
 - Markdown → PDF 不帶選項時的輸出也有改變（需要下一版 CLI）。1.15.0 到 1.15.2 轉得出來的文件，升級後可能不同：
   - 連結只寫入 `http`、`https`、`mailto` 與沒有 scheme 的目的地。`tel:`、`ftp:`、`file:` 等連結不再可以點，文字保留，並在 stderr 警告（PsychQuant/macdoc#318）。
   - 超過 134,217,728 像素的圖不再解碼，改顯示替代文字並警告（PsychQuant/macdoc#319）。
   - 巢狀超過 256 層的文件以錯誤結束，不寫出 PDF；清單每一層算兩層，所以清單最多 126 層（PsychQuant/macdoc#320）。
   - 圖片照檔案裡的方向標記轉正（PsychQuant/macdoc#313）；引言與清單裡的表格跟著縮排（PsychQuant/macdoc#315）；程式碼裡的中文字用內文字型，粗體、斜體裡的行內程式碼跟著加粗、傾斜（PsychQuant/macdoc#316、PsychQuant/macdoc#322）。這幾項會改變版面，分頁可能不同。
+- `swiftify` skill 的 Slot 一節寫明還沒有的兩項行為：值含換行或 tab 時不會被擋下（PsychQuant/macdoc#325），待填空格的底線可能蓋到整段（PsychQuant/macdoc#343）。兩項都要等 ooxml-swift 發布新版本。
+- `.bib` 裡有條目讀不出來時，`macdoc bib list`、`to-html`、`to-md`、`to-json`、`diff-zotero` 與 `macdoc convert` 會列出行號並以錯誤結束，不輸出也不寫入；原本會少掉那幾筆或其中的欄位，而且沒有訊息。`validate` 與 `fix` 原本遇到讀不出來的條目就會失敗並指出行號，現在認得的情形更多（PsychQuant/macdoc#381）。
+- 算作讀不出來的情形：引號或大括號不成對；值是空的、少了「=」、少了 key 或 key 後面的逗號；key 裡有「=」（例如 `smith=2020`）；沒有大括號的值裡有「%」或「名稱 =」，而看不出是值的一部分、註解還是下一個欄位（例如 `note = 50% off, year = 2020`、`title = a study of x = 5`）；欄位名稱裡有空白或標點（例如用引號包住的標題裡有英吋符號，`title = "A 5" disk"`）；多一個 `}` 而讓後面的欄位落在條目外；沒有關好的 `@string`、`@preamble` 吞掉條目。其中空值、少了「=」、空的 key、有「=」的 key、沒有大括號的這類值與這類欄位名稱，原本仍會讀出那一筆（可能少了欄位），現在整份檔案都不處理，要先改好。條目外的一般文字不受影響，`@` 開頭的也一樣（例如 `@todo check`）。但條目外的文字如果寫得像欄位（例如 `Version = 3`）或像條目（`@` 接名稱再接 `{` 或 `(`，例如 `@todo (check)`、`by me@host {x}`），也算讀不出來，整份檔案不處理；在那一行的行首加上 `%` 就會略過（PsychQuant/macdoc#381）。
+- `macdoc pdf visual-diff --preserve` 的區域座標印到小數點後兩位；`pdf form-fill` 無法確認疊印層是否畫到頁外時，訊息會提到 Type3 字型與漸層（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#245）。
 
 ### Fixed
 
+- macdoc skill 的 `convert` 表把 MD→PDF 寫成「純文字、textutil」，但沒有這條路徑。改寫成內建的 Markdown → PDF（CLI 1.15.0+，PsychQuant/macdoc#305），並補上指令與上面兩個新選項（PsychQuant/macdoc#323）。
 - `macdoc word reverse --slot` 拒絕沒有名稱的指定（PsychQuant/macdoc#399）：`--slot =title=0000A001` 原本略過最前面的等號，當成名稱 `title` 接受。現在名稱或段落 ID 是空的都會報錯，仍只以第一個等號分隔。
 - `macdoc word reverse --slot` 的內容遺失警告，遇到相容格式（`mc:AlternateContent`）時只計算第一個有內容的選項（PsychQuant/macdoc#325）：原本在 run 裡一律算成 1 個圖或物件，只有文字也算，裡面的 tab 與符號則漏算；包住整個 run 時會把各個選項加起來。`w16se:symEx` 算符號，`w14:contentPart` 算圖或物件。
 - 標題裡的英吋符號（`title = {A 5" disk}`）不再讓 `macdoc bib` 的子命令漏讀後面的條目（PsychQuant/macdoc#381）。
@@ -51,7 +54,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `@software` 在標題後面印出 `VERSION` 與 `TITLEADDON`，例如 `(Version 4.6.2) [Computer software]`。
   - 敘述式引用的兩位作者用 `and` 連接；括號式引用與書目仍用 `&`。
   - 作者寫成 `X and others` 時，引用印 `X et al.`。作者欄在 `and` 前後換行時，不再漏掉後面的作者。
-- macdoc skill 的 `convert` 表把 MD→PDF 寫成「純文字、textutil」，但沒有這條路徑。改寫成內建的 Markdown → PDF（CLI 1.15.0+，PsychQuant/macdoc#305），並補上指令與上面兩個新選項（PsychQuant/macdoc#323）。
 
 ## [1.15.2] - 2026-12-27
 

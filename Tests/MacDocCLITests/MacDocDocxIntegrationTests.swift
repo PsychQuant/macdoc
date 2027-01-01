@@ -60,8 +60,8 @@ final class MacDocDocxIntegrationTests: XCTestCase {
 
     // MARK: - Help integration
 
-    func testHelpListsFourSubcommands() throws {
-        // Spec: "macdoc docx --help lists four inner subcommands"
+    func testHelpListsFiveSubcommands() throws {
+        // Spec: "macdoc docx --help lists five inner subcommands"
         guard let binary = macdocBinary else {
             throw XCTSkip("Built macdoc binary not found at .build/debug/macdoc")
         }
@@ -70,6 +70,7 @@ final class MacDocDocxIntegrationTests: XCTestCase {
         XCTAssertTrue(output.contains("plan"), "Expected `plan` in docx --help")
         XCTAssertTrue(output.contains("verify"), "Expected `verify` in docx --help")
         XCTAssertTrue(output.contains("diff"), "Expected `diff` in docx --help")
+        XCTAssertTrue(output.contains("validate"), "Expected `validate` in docx --help")
     }
 
     // MARK: - apply integration (fixture-dependent)
