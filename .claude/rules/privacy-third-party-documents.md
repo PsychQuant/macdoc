@@ -55,10 +55,10 @@ CHANGELOG、spec 與測試註解——每一處單看都「只是在交代背景
 
 ## 不屬於這份規則的：維護者自己的作者資訊（#303）
 
-`openspec/changes/**/.openspec.yaml` 的 `created_by`、`archived_by` 由 Spectra 從 git 設定寫入，
-內容是維護者本人的名字與 email，與每個 commit 的作者欄相同，本來就是公開的。它不是第三方資料，
+每個 Spectra change 的 `.openspec.yaml` 裡，`created_by` 與 `archived_by` 由 Spectra 從 git 設定寫入，
+內容是維護者本人的名字與 email，與維護者 commit 的作者欄相同，本來就是公開的。它不是第三方資料，
 照原樣保留，不必刪除，也不必改用 noreply 位址（維護者 2027-01-02 決定維持現狀）。審查遇到這一項時，
-引用 #303 即可，不再列為問題。別人的名字或位址出現在同樣的欄位時，仍照上面的規則處理。
+引用 #303 即可，不再列為問題。同樣的欄位出現別人的名字或 email 時，不適用這一節，仍照上面的規則處理。
 
 ## 跟其他規則的關係
 
