@@ -11,22 +11,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- 修正 Markdown 轉 Word 時，外部連結在段落結尾重複出現一次；現在每個連結只寫一次，位置與原文相同（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#347）。
+- 修正 Markdown 轉 Word 使用 `--math omath` 時，`<sup>`、`<sub>` 裡的公式照一般大小輸出；現在會變成上標、下標，連結文字裡的公式也一樣（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#350）。
+- `macdoc word form classify --grid`（需要 1.15.2 之後的 CLI）：表格裡有段落讀不出欄列位置時，提示只描述那些段落，不再說整張表都無法判讀、段落全部被略過；這些段落的 paraId 都不合格時，提示寫明它們沒有印在輸出裡（PsychQuant/macdoc#298）。
+- 書目標題裡的 TeX 引號（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#248）：前面有單獨的 `$`、後面有 `\$` 時，引號會正確轉成 “…”；`$$…$$` 裡的撇號（例如 `$$f''(x)$$`）不再被當成引號；數學裡的 `\text{…}` 含有 `$` 時也能正確配對。單一的 `'` 與 `` ` `` 維持原樣。
+- `macdoc ocr` 的移除提示（需要 1.15.2 之後的 CLI）與 macdoc skill 改用實際存在的 `bestocr run <input>`（原本寫的 `bestocr ocr` 不存在），`bestocr recommend` 也補上必填的 `--doc-type`（PsychQuant/macdoc#345）。
+- `macdoc docx apply` 的憑證警告句尾固定只有一個句號（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#137）。
+
+## [1.15.2] - 2026-12-27
+
+### Fixed
+
+- `macdoc bib fix --apply` 改的是連結指向的檔案，連結本身保留；原本連結會變成一般檔案，真正的 `.bib` 沒有改，卻回報成功。有兩個名字的檔案（硬連結）也一樣（PsychQuant/macdoc#391）。
+- 同時對同一個檔案執行幾次 `macdoc bib fix --apply`，不再遺失其中幾次的修正。檔案在執行期間被別的程式改過，或被鎖住超過 10 秒時，不寫入並以錯誤結束（PsychQuant/macdoc#391）。
+
+### Changed
+
+- CLI binary 1.15.1 → 1.15.2（與 plugin 同號）。
+
+## [1.15.1] - 2026-12-27
+
+### Fixed
+
+- session-start hook 改在背景下載 CLI，不再擋住 session 啟動（PsychQuant/macdoc#387）。原本網路慢時，每個新 session 都要等滿 300 秒，而且失敗後從頭再來。現在同一時間只有一個 session 下載，其他的等它做完再檢查；下載中斷時保留已經抓到的部分，下次接續。sha256 與 Developer ID 驗證不變。剛更新 plugin 的 session，前幾分鐘可能還在用舊的 CLI。
+- session-start hook 不再把較新的 `~/bin/macdoc` 換回舊版（PsychQuant/macdoc#385）。plugin 更新後，還開著的舊 session 會執行舊版的 hook；現在簽章有效、而且記錄的版本比 plugin 釘選的新時，保留現有的 CLI。1.15.0 以前的 hook 沒有這項保護，那些 session 要重開。要刻意裝回舊版：刪掉 `~/bin/.macdoc.installed_version`，再開新的 session。
+
+### Changed
+
+- CLI binary 1.15.0 → 1.15.1，程式內容不變（與 plugin 同號）。
+
+## [1.15.0] - 2026-12-27
+
 ### Added
 
-- `macdoc word form apply --table-defaults <paraId>=col:<欄>/row:<列>`（需要下一版 CLI，PsychQuant/macdoc#250）：以表格裡任一段落點名表格，用格線欄列號點名填寫欄，整格落在範圍內的儲存格一次照 `--field` 處理（字級、靠左、垂直置中、清空段落），和 `--field` 共用字級與衝突檢查；標籤欄與只有一部分在範圍內的儲存格不動，後者列在 stderr；同一張表點名多次取聯集。格線無法判讀、欄列號超出表格、沒有選到任何填寫欄、有內容的填寫格段落沒有 `w14:paraId` 時拒絕；全空且沒有 paraId 的格與沒有段落的格不動並列在 stderr，選取的填寫格全是這種格時拒絕。`--field-size` 現在也可以只搭配 `--table-defaults`。
-- `macdoc word form classify --grid`（需要下一版 CLI，PsychQuant/macdoc#250）：在類型與文字之間多印一欄儲存格的格線位置（`t1:r2c3`，合併儲存格寫範圍，不在儲存格裡印 `-`，格線讀不懂的表格印 `t<n>:?` 並在 stderr 註明）；不加 `--grid` 時輸出不變。
-- `macdoc docx apply` 的 `insert_paragraph` 可加 `"inherit_anchor_format": true`（需要下一版 CLI）：新段落沿用錨點的段落與文字格式，規則與 `word form apply --insert-after` 相同；插在錨點之後時，錨點的分節符移到新段落。沒寫這個欄位時輸出不變。CLI 依賴的 ooxml-swift 下限升到 3.20.0（PsychQuant/macdoc#251）。
+- CLI binary **0.17.0 → 1.15.0**。plugin 與 CLI 從這一版起同號（PsychQuant/macdoc#382）；下面寫「CLI 0.18.0+」的功能都包含在內。
+- `macdoc bib validate`、`fix`、`diff-zotero`（CLI 0.18.0+，PsychQuant/macdoc#379）：檢查與修正 `.bib` 檔，取代 `che-biblatex-mcp` 的 server，用同一份函式庫。`validate` 有錯誤時結束碼 1，只有警告時 0；檔案沒有任何條目、或指定的 key 不存在時算失敗。`fix` 預設只顯示，`--apply` 才寫回；引號或大括號不成對而讀不出某一筆時，`validate` 與 `fix` 都失敗並指出行號，不寫入。條目裡有註解、縮寫（`month = jan`）、重複的欄位或以 `#` 相接的值時不改那一筆並說明，因為重寫會遺失（原本的 server 會直接改掉）。查詢、新增、修改、刪除與純文字匯入沒有子命令：直接編輯檔案，再用 `validate` 檢查。
+- `macdoc word form apply --table-defaults <paraId>=col:<欄>/row:<列>`（CLI 0.18.0+，PsychQuant/macdoc#250）：以表格裡任一段落點名表格，用格線欄列號點名填寫欄，整格落在範圍內的儲存格一次照 `--field` 處理（字級、靠左、垂直置中、清空段落），和 `--field` 共用字級與衝突檢查；標籤欄與只有一部分在範圍內的儲存格不動，後者列在 stderr；同一張表點名多次取聯集。格線無法判讀、欄列號超出表格、沒有選到任何填寫欄、有內容的填寫格段落沒有 `w14:paraId` 時拒絕；全空且沒有 paraId 的格與沒有段落的格不動並列在 stderr，選取的填寫格全是這種格時拒絕。`--field-size` 現在也可以只搭配 `--table-defaults`。
+- `macdoc word form classify --grid`（CLI 0.18.0+，PsychQuant/macdoc#250）：在類型與文字之間多印一欄儲存格的格線位置（`t1:r2c3`，合併儲存格寫範圍，不在儲存格裡印 `-`，格線讀不懂的表格印 `t<n>:?` 並在 stderr 註明）；不加 `--grid` 時輸出不變。
+- `macdoc docx apply` 的 `insert_paragraph` 可加 `"inherit_anchor_format": true`（CLI 0.18.0+）：新段落沿用錨點的段落與文字格式，規則與 `word form apply --insert-after` 相同；插在錨點之後時，錨點的分節符移到新段落。沒寫這個欄位時輸出不變。CLI 依賴的 ooxml-swift 下限升到 3.20.0（PsychQuant/macdoc#251）。
 - `mdocx-author` skill：從零手寫 `.mdocx.swift`，第一版只教操作行（`// @op`）。內容有段落版面、`setRuns` 混排格式、外部超連結的寫法、id 規則、寫完後的驗證步驟（照 Word 的頭尾空白規則檢查、再 reverse 一次），以及目前的限制（PsychQuant/macdoc#337，決定見 #336）。
-- `macdoc word reverse --slot`（需要下一版 CLI）：slot 的段落含 tab、`w:sym` 符號、換行或圖時，為那個 slot 印一行警告，寫明會消失的內容種類與數量；腳本照常產生。`--paragraphs-only` 用位置指定的 slot（`p1`、`p2`…）與有 oplog sidecar 時也會檢查；`--paragraphs-only` 的腳本本來就只有文字，警告會寫明不改值也會消失（PsychQuant/macdoc#325 的 reverse 部分）。
-- `macdoc word form apply --remove-table <paraId>`（需要下一版 CLI）：刪掉段落所在的整張本文層表格，和 `--remove`、`--truncate-from` 一起判斷；表格裡另一半留下的書籤等範圍標記留在表格原本的位置，巢狀表格、文字方塊裡的表格與段落、帶分節符的表格內段落，以及被其他選項點名的段落會拒絕（PsychQuant/macdoc#250）。
+- `macdoc word reverse --slot`（CLI 0.18.0+）：slot 的段落含 tab、`w:sym` 符號、換行或圖時，為那個 slot 印一行警告，寫明會消失的內容種類與數量；腳本照常產生。`--paragraphs-only` 用位置指定的 slot（`p1`、`p2`…）與有 oplog sidecar 時也會檢查；`--paragraphs-only` 的腳本本來就只有文字，警告會寫明不改值也會消失（PsychQuant/macdoc#325 的 reverse 部分）。
+- `macdoc word form apply --remove-table <paraId>`（CLI 0.18.0+）：刪掉段落所在的整張本文層表格，和 `--remove`、`--truncate-from` 一起判斷；表格裡另一半留下的書籤等範圍標記留在表格原本的位置，巢狀表格、文字方塊裡的表格與段落、帶分節符的表格內段落，以及被其他選項點名的段落會拒絕（PsychQuant/macdoc#250）。
 
 ### Changed
 
 - `swiftify` skill 的〈相關〉加上指向 che-word-mcp plugin 的 `track-changes-edit`：要給人審閱的修改用那個 skill，不用 slot（PsychQuant/macdoc#242）。
-- `macdoc word reverse --slot`（需要下一版 CLI）：兩個 slot 指到同一段落時，錯誤訊息寫出兩個 slot 名稱與段落，只帶 `--coverage` 時也會拒絕（PsychQuant/macdoc#331）；slot 的整理提示與警告只在腳本寫出之後印，`reverse` 失敗時不印；同一類超過 5 個 slot 時合併成一行，寫明數量與所有 slot 名稱（PsychQuant/macdoc#332）。
+- `macdoc word reverse --slot`（CLI 0.18.0+）：兩個 slot 指到同一段落時，錯誤訊息寫出兩個 slot 名稱與段落，只帶 `--coverage` 時也會拒絕（PsychQuant/macdoc#331）；slot 的整理提示與警告只在腳本寫出之後印，`reverse` 失敗時不印；同一類超過 5 個 slot 時合併成一行，寫明數量與所有 slot 名稱（PsychQuant/macdoc#332）。
 - `macdoc word form` 背後的表單整理函式庫改用 ooxml-swift 3.21.0 的 `DocxForm` product（PsychQuant/macdoc#274，PsychQuant/ooxml-swift#238），行為不變。
 - `word reverse --slot` 的整理提示改由 CLI 內的一份對照（`ParagraphKind.applyOption`）產生，輸出不變。swiftify skill 的分流表有測試比對這份對照：每個類別恰好一列、列出同一個選項，沒有整理選項的類別不提任何類別的整理選項。macdoc SKILL.md 以選項為列的說明表仍是手寫（PsychQuant/macdoc#255）。
-- `macdoc word form apply`（需要下一版 CLI）的刪除會守住本文層的結構（PsychQuant/macdoc#250）。原檔本來就是這樣的情況不擋：
+- `macdoc word form apply`（CLI 0.18.0+）的刪除會守住本文層的結構（PsychQuant/macdoc#250）。原檔本來就是這樣的情況不擋：
   - 刪完後原本被表格以外的區塊隔開的兩張表會緊鄰時拒絕（Word 會把它們併成一張）；以前 `--remove` 刪掉兩張表之間唯一的段落會照樣寫出。
   - 刪到本文沒有內容時拒絕。
   - 本文原本以段落結尾、刪完會以表格或 `w:altChunk` 結尾時，在最後補一個空段落並在 stderr 註明；以前 `--truncate-from` 切在表格後的段落時，輸出以表格結尾。
@@ -36,18 +71,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- 修正 Markdown 轉 Word 時，外部連結在段落結尾重複出現一次；現在每個連結只寫一次，位置與原文相同（需要下一版 CLI，PsychQuant/macdoc#347）。
-- 修正 Markdown 轉 Word 使用 `--math omath` 時，`<sup>`、`<sub>` 裡的公式照一般大小輸出；現在會變成上標、下標，連結文字裡的公式也一樣（需要下一版 CLI，PsychQuant/macdoc#350）。
-- `macdoc word form classify --grid`（需要下一版 CLI）：表格裡有段落讀不出欄列位置時，提示只描述那些段落，不再說整張表都無法判讀、段落全部被略過；這些段落的 paraId 都不合格時，提示寫明它們沒有印在輸出裡（PsychQuant/macdoc#298）。
-- 書目標題裡的 TeX 引號（需要下一版 CLI，PsychQuant/macdoc#248）：前面有單獨的 `$`、後面有 `\$` 時，引號會正確轉成 “…”；`$$…$$` 裡的撇號（例如 `$$f''(x)$$`）不再被當成引號；數學裡的 `\text{…}` 含有 `$` 時也能正確配對。單一的 `'` 與 `` ` `` 維持原樣。
-- `macdoc ocr` 的移除提示（需要下一版 CLI）與 macdoc skill 改用實際存在的 `bestocr run <input>`（原本寫的 `bestocr ocr` 不存在），`bestocr recommend` 也補上必填的 `--doc-type`（PsychQuant/macdoc#345）。
-- `macdoc docx apply` 的憑證警告句尾固定只有一個句號（需要下一版 CLI，PsychQuant/macdoc#137）。
-- `macdoc word form classify`／`apply`（需要下一版 CLI）在資源上設了上限，並把查找改成一次建表（PsychQuant/macdoc#252）：
+- `macdoc word form classify`／`apply`（CLI 0.18.0+）在資源上設了上限，並把查找改成一次建表（PsychQuant/macdoc#252）：
   - 封裝超過 10,000 個 entry，或 entry 名稱以 `/`、`\`、磁碟機代號（如 `C:`）開頭、任一段是 `..` 時拒絕並點名（名稱逐個 Unicode scalar 判讀，`/` 後面接組合字元也算）；重複的名稱與名稱裡的控制字元還沒處理（PsychQuant/macdoc#266）；`classify` 只解壓 `word/document.xml` 與 `word/numbering.xml`，大小上限只算這兩個 part。
   - XML part 超過 257 層巢狀（XMLParser 能接受的最深層數）或 5,000,000 個 tag 時拒絕，不再可能在 `--remove`／`--truncate-from` 的遞迴裡堆疊溢位。
   - 字元參照不再接受正負號與大寫 `&#X`，也不再解碼 XML 1.0 不允許的字元（例如 `&#x1B;`），照原文保留；解碼改為逐個 Unicode scalar 走訪，`;` 後面接組合字元也照 XML parser 的讀法解碼。
   - paraId 與元素名的查找改為建立 index 時一次建表：`checkConflicts` 與各操作定位 paraId 不再每次走訪整份 part；`--remove`／`--truncate-from` 的配對檢查只走訪相關的標記元素，但每個被刪段落仍各走訪一次，每次編輯後也仍重建整份 index（PsychQuant/macdoc#265）。
-- `macdoc word form apply`（需要下一版 CLI）的幾個邊界不再靜默略過或留下不完整的標記（PsychQuant/macdoc#253）：
+- `macdoc word form apply`（CLI 0.18.0+）的幾個邊界不再靜默略過或留下不完整的標記（PsychQuant/macdoc#253）：
   - `--field` 因同格有巢狀表格、內容控制項或 `w:customXml` 而不清空段落時，stderr 註明是哪一欄、哪一種結構；欄位段落裡內容控制項既有的 `w:sdtPr/w:rPr` 也設成欄位字級。
   - 帶自己清單編號（`w:numId` 為 0 的除外）或段落標記修訂的段落不再被當成空段落刪掉。
   - `--remove` 與 `--truncate-from` 保留另一半不在這次要刪的範圍裡的書籤、註解範圍、移動範圍與權限範圍標記（在儲存格或文字方塊裡、後面已經沒有留下的區塊時，標記移到前面最近一個留下的段落結尾；移過去的標記若在新位置會解析成別的 namespace，帶上原本的 namespace 宣告；標記本身、外層被刪的元素或要移入的段落帶 Markup Compatibility 標記（`mc:Ignorable` 等屬性，或 `mc:AlternateContent` 這類元素，Word 的文字方塊就包在裡面）時改成拒絕，不搬動這些規則）；同一格要刪的幾段合起來判斷，合起來會清空儲存格或讓它以表格結尾時拒絕，並列出造成問題的段落；`--remove` 把截斷點之前的內容全部刪掉時，在修改前就拒絕；會把一個欄位（開頭、分隔、結尾）拆開、或刪掉註解引用而留下它的範圍時改成拒絕（原本會成功寫出斷掉的欄位或沒有錨點的註解）。跨段落的欄位與註解，把相關段落都列入 `--remove` 就能一起刪。

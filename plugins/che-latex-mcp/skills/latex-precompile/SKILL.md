@@ -27,11 +27,12 @@ description: LaTeX source 編譯前的 static check — punct_check（半形/全
 punct_check(source_path)
 ```
 
-- `source_path` 可以是單一 .tex 或目錄（會遞迴掃所有 .tex，自動跳 `_archive`）
+- `source_path` 可以是單一 .tex 或目錄（會遞迴掃所有 .tex，略過底下路徑含 `_archive` 的檔案，並在報告最後列出）
 - 偵測 CJK 中間夾雜的半形 `,;:?!()`
 - 智能判斷：括號只在「前後都是 CJK」時才報警，避免誤報 `\foo(x)` 這類 LaTeX 語法
-- 跳過 `$...$` math mode
-- 跳過 `%` 開頭整行 comment
+- 跳過數學式：`$…$`、`$$…$$`、`\(…\)`、`\[…\]` 與 equation 類環境
+- 跳過註解（整行、行尾、`comment` 環境）與 `\url`、`\href` 的網址
+- 不是 .tex、讀不到或不是 UTF-8 的檔案回報沒有檢查，不會說成沒有發現
 
 ### Step 2: fonts_check — 字型缺字（需要 .log）
 
@@ -88,5 +89,5 @@ box_warnings(project_path, main_file?, severity_min?)
 ## 注意事項
 
 - **fonts_check 需要 `.log`**：如果 `.log` 不存在會 error。提示用戶先 compile_latex 一次
-- **punct_check 對 _archive 目錄會自動跳過**：但 `99_archive` 之類不會。如果 user 專案用不同 archive 命名，要明說
+- **punct_check 會略過路徑含 `_archive` 的檔案**：`99_archive`、`web_archive.tex` 都算；名稱是 `archive` 的不算。報告會列出略過哪些（略過與沒有檢查的清單各最多列 20 項，並寫出總數），先看那一節再說整本都檢查過。直接給那個目錄或檔案就會檢查
 - **不要改當作基準的章節**：專案若把某些章節定為基準（baseline），即使 punct_check 報半形也不要動，照專案自己的規則

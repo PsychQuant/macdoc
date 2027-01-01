@@ -1,0 +1,159 @@
+import ArgumentParser
+import BibAPAToHTML
+import Foundation
+
+// Checking and correcting a .bib file (#379). These replace the che-biblatex-mcp server, on the same library.
+// To read, add, change or delete an entry there is no command: a .bib file is text, and `bib validate` checks the result.
+// `bib_import` is not here either: its parser loses the journal after a title with a question mark, and joins authors wrongly.
+
+/// The entries of a file, or those with the given keys. A key that is not there, or a file without entries, is an error:
+/// otherwise "nothing found" would read as "nothing wrong".
+private func entriesToCheck(_ path: String, keys: [String]) throws -> [BibEntry] {
+    let file = try BibParser.parse(filePath: validatedInputURL(path).path), entries = file.entries
+    // The parser leaves out an entry that it cannot read, and takes those after a quote or brace without its pair for a
+    // part of the entry before. Then the rest cannot be trusted either.
+    let start = #"^\s*@(?!(?i:comment|string|preamble)\b)\w+\s*[{(]"#, read = Set(entries.map(\.lineNumber))
+    let unread = file.rawContent.components(separatedBy: "\n").enumerated()
+        .filter { !read.contains($0.offset + 1) && $0.element.range(of: start, options: .regularExpression) != nil }
+    if let first = unread.first {
+        throw ValidationError("第 \(first.offset + 1) 行的 entry 讀不出來（共 \(unread.count) 筆），請檢查它和前一筆的引號與大括號是否成對")
+    }
+    guard !entries.isEmpty else { throw ValidationError("檔案裡沒有任何 entry: \(path)") }
+    let missing = keys.filter { key in !entries.contains { $0.key == key } }
+    guard missing.isEmpty else { throw ValidationError("找不到指定的 entry keys: \(missing.joined(separator: ", "))") }
+    return keys.isEmpty ? entries : entries.filter { keys.contains($0.key) }
+}
+
+/// Runs `body` while no other macdoc writes to the file, so that two runs do not take back each other's changes.
+/// Programs that take no lock, such as editors, are not kept out. A volume without locks does not stop the work.
+private func whileLocked(_ path: String, _ body: () throws -> Void) throws {
+    let deadline = Date() + 10
+    while Date() < deadline {
+        let descriptor = open(path, O_RDONLY)
+        guard descriptor >= 0 else { throw ValidationError("檔案打不開，沒有寫入: \(path)") }
+        defer { close(descriptor) }
+        if flock(descriptor, LOCK_EX | LOCK_NB) != 0, [EWOULDBLOCK, EINTR].contains(errno) {
+            usleep(50_000)
+            continue
+        }
+        // The run before this one has put a new file in this place: then this is the lock of the old one.
+        var locked = stat(), current = stat()
+        guard fstat(descriptor, &locked) == 0, stat(path, &current) == 0,
+              locked.st_ino == current.st_ino, locked.st_dev == current.st_dev else { continue }
+        return try body()
+    }
+    throw ValidationError("另一個程式一直鎖著這個檔案，沒有寫入: \(path)")
+}
+
+extension MacDoc.Bib {
+    struct Validate: ParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "validate",
+            abstract: "檢查 entry 是否符合 APA 7 的欄位要求；有錯誤時結束碼為 1，只有警告時為 0"
+        )
+
+        @Argument(help: "輸入 .bib 檔案路徑")
+        var input: String
+
+        @Option(name: .long, help: "只檢查指定 entry key（可多次使用）")
+        var key: [String] = []
+
+        mutating func run() throws {
+            let entries = try entriesToCheck(input, keys: key)
+            let issues = entries.flatMap { BibValidator.validate(entry: $0) }
+            let errors = issues.filter { $0.severity == .error }.count
+            issues.forEach { print($0.description) }
+            print("\(entries.count) 筆 entries：\(errors) 個錯誤，\(issues.count - errors) 個警告")
+            if errors > 0 { throw ExitCode.failure }
+        }
+    }
+
+    struct Fix: ParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "fix",
+            abstract: "依 APA 7 修正 entry 的類型、欄位名稱、作者與日期格式；預設只顯示，不寫入"
+        )
+
+        @Argument(help: "輸入 .bib 檔案路徑")
+        var input: String
+
+        @Option(name: .long, help: "只修正指定 entry key（可多次使用）")
+        var key: [String] = []
+
+        @Flag(name: .long, help: "把修正寫回檔案")
+        var apply: Bool = false
+
+        mutating func run() throws {
+            // The file itself and not a link to it, because a write puts a new file in the place of the path.
+            let path = try validatedInputURL(input).resolvingSymlinksInPath().path
+            if apply { try whileLocked(path) { try fix(path) } } else { try fix(path) }
+        }
+
+        private func fix(_ path: String) throws {
+            let entries = try entriesToCheck(path, keys: key)
+            let text = try String(contentsOfFile: path, encoding: .utf8)
+            var lines = text.components(separatedBy: "\n")
+            var edits: [(entry: BibEntry, text: String)] = [], skipped = 0
+            for entry in entries {
+                let result = APARuleEngine.fix(entry: entry)
+                guard result.hasChanges else { continue }
+                print(result.summary)
+                // Notes on what is missing are no reason to write the entry anew.
+                guard result.actions.contains(where: { $0.kind != .warning }) else { continue }
+                if Self.wouldLoseText(entry) {
+                    skipped += 1
+                    print("  未修正：這筆有註解、縮寫、重複的欄位或以 # 相接的值，重寫會遺失，請手動修改")
+                    continue
+                }
+                let fixed = BibWriter.serialize(result.fixedEntry)
+                print(fixed)
+                edits.append((entry, fixed))
+            }
+            let changed = edits.count
+            // From the end, so that the line numbers of the others stay right.
+            for (entry, fixed) in edits.reversed() {
+                let first = entry.lineNumber - 1, old = entry.rawText.components(separatedBy: "\n")
+                guard lines[first...].starts(with: old) else { throw ValidationError("檔案在執行期間改變了，沒有寫入") }
+                lines.replaceSubrange(first..<(first + old.count), with: [fixed])
+            }
+            if apply && changed > 0 {
+                guard try String(contentsOfFile: path, encoding: .utf8) == text else { throw ValidationError("檔案在執行期間改變了，沒有寫入") }
+                // A file with a second name (a hard link) is written in place, or the names would lead to two files.
+                let names = try FileManager.default.attributesOfItem(atPath: path)[.referenceCount] as? Int ?? 1
+                try lines.joined(separator: "\n").write(toFile: path, atomically: names < 2, encoding: .utf8)
+            }
+            let left = skipped > 0 ? "，\(skipped) 筆需要手動修改" : ""
+            print("\(entries.count) 筆 entries：\(changed) 筆\(apply ? "已修正" : "可以修正")\(left)" + (apply || changed == 0 ? "" : "（尚未寫入，加上 --apply 才會寫回）"))
+        }
+
+        /// The writer puts every value in braces, so `month = jan` would become the text "jan". It knows no comments, joined
+        /// values or repeated fields: written as it was read, the entry must still have all its characters.
+        static func wouldLoseText(_ entry: BibEntry) -> Bool {
+            func characters(_ text: String) -> String { text.lowercased().filter { !$0.isWhitespace && !"{}\",".contains($0) } }
+            return characters(entry.rawText) != characters(BibWriter.serialize(entry))
+                || entry.fields.keys.contains { $0.range(of: #"^[\w:+-]+$"#, options: .regularExpression) == nil }
+                || entry.rawText.range(of: #"(?m)(^|,)\s*[\w-]+\s*=\s*[A-Za-z]"#, options: .regularExpression) != nil
+        }
+    }
+
+    struct DiffZotero: ParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "diff-zotero",
+            abstract: "比對 .bib 檔案與本機的 Zotero 資料庫（先比 DOI，再比標題；只讀取）"
+        )
+
+        @Argument(help: "輸入 .bib 檔案路徑")
+        var input: String
+
+        @Option(name: .long, help: "zotero.sqlite 的路徑（預設自動尋找）")
+        var database: String?
+
+        mutating func run() throws {
+            let bibFile = try BibParser.parse(filePath: validatedInputURL(input).path)
+            guard let path = try database.map({ try validatedInputURL($0).path }) ?? ZoteroLiteReader.findDatabase() else {
+                throw ValidationError("找不到 Zotero 資料庫，請用 --database 指定 zotero.sqlite 的路徑")
+            }
+            print(BibZoteroDiff.diff(bibFile: bibFile, zoteroItems: try ZoteroLiteReader.readItems(dbPath: path)).summary)
+        }
+    }
+}
