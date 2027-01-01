@@ -41,7 +41,7 @@ func checkedBibInput(at path: String) throws -> BibParseResult {
     let unread = parsed.unreadEntryLines
     if !unread.isEmpty {
         let lines = unread.prefix(5).map { "第 \($0) 行" }.joined(separator: "、")
-        throw ValidationError("\(lines)的 entry 讀不出來（共 \(unread.count) 筆），請檢查引號與大括號是否成對、每個欄位是否都有「=」和值")
+        throw ValidationError("\(lines)的 entry 讀不出來（共 \(unread.count) 筆），請檢查引號與大括號是否成對、@ 類型後面是否有「{」和 key、每個欄位是否都有名稱、「=」和值")
     }
     return parsed
 }

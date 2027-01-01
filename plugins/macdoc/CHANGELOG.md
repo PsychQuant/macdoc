@@ -13,12 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- 標題裡的英吋符號（`title = {A 5" disk}`）不再讓 `macdoc bib` 的子命令漏讀後面的條目（PsychQuant/macdoc#381）。沒有大括號的值後面有註解、`#` 相接的值裡有逗號、一行有好幾筆條目，或檔案開頭有 BOM 時，也都照 BibTeX 的規則讀。
+- 標題裡的英吋符號（`title = {A 5" disk}`）不再讓 `macdoc bib` 的子命令漏讀後面的條目（PsychQuant/macdoc#381）。
+- 以下寫法原本會讓條目或欄位無聲消失，或把別的文字當成欄位名稱，現在都讀得到（PsychQuant/macdoc#381）：同一行的第二筆條目，前面有逗號或其他文字也一樣（`},@misc{…}`）；以 `#` 相接的值（`"10~" # jan`），全是文字或數字時接成一段，含縮寫時照原文保留；沒有大括號的值後面有註解，或漏了欄位之間的逗號；用圓括號的 `@misc(…)`；`{` 寫在下一行；檔案開頭有 BOM。
 - `macdoc bib fix --apply` 保留沒有選取的條目、換行與 BOM，逐位元組不變（PsychQuant/macdoc#381）。
+- `macdoc bib fix` 重寫一筆條目之後會再讀一次，讀不回相同的內容時（例如引號裡多一個 `}`）不改那一筆，並列為需要手動修改。原本會寫出大括號不成對的條目（PsychQuant/macdoc#381）。
 
 ### Changed
 
-- `.bib` 裡有條目讀不出來時，`macdoc bib list`、`to-html`、`to-md`、`to-json`、`validate`、`fix`、`diff-zotero` 與 `macdoc convert` 會列出行號並以錯誤結束，不輸出也不寫入。原本只略過那幾筆，看不出少了什麼（PsychQuant/macdoc#381）。
+- `.bib` 裡有條目讀不出來時，`macdoc bib list`、`to-html`、`to-md`、`to-json`、`diff-zotero` 與 `macdoc convert` 會列出行號並以錯誤結束，不輸出也不寫入；原本會少掉那幾筆或其中的欄位，而且沒有訊息。`validate` 與 `fix` 原本遇到讀不出來的條目就會失敗並指出行號，現在認得的情形更多（PsychQuant/macdoc#381）。
+- 算作讀不出來的情形：引號或大括號不成對；值是空的、少了「=」、少了 key 或 key 後面的逗號；欄位名稱裡有空白或標點（例如用引號包住的標題裡有英吋符號，`title = "A 5" disk"`）；多一個 `}` 而讓後面的欄位落在條目外；沒有關好的 `@string`、`@preamble` 吞掉條目。其中空值、少了「=」、空的 key 與這類欄位名稱，原本仍會讀出那一筆（可能少了欄位），現在整份檔案都不處理，要先改好。條目外的一般文字不受影響，`@` 開頭的也一樣（例如 `@todo`）（PsychQuant/macdoc#381）。
 
 ## [1.15.2] - 2026-12-27
 

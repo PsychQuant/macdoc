@@ -103,6 +103,11 @@ extension MacDoc.Bib {
                     continue
                 }
                 let fixed = BibWriter.serialize(result.fixedEntry)
+                guard Self.readsBack(fixed, as: result.fixedEntry) else {
+                    skipped += 1
+                    print("  未修正：這筆重寫後讀不回相同的內容，請先檢查值裡的大括號是否成對，再手動修改")
+                    continue
+                }
                 print(fixed)
                 // Splice into the immutable parse snapshot. Never index a
                 // second read that may already be shorter or have moved.
@@ -117,6 +122,11 @@ extension MacDoc.Bib {
             }
             if apply && changed > 0 {
                 output += text[cursor...]
+                // The whole file must still have the same entries, the unchanged ones included.
+                let written = BibParser.parseWithRanges(content: output)
+                guard written.unreadEntryLines.isEmpty, written.file.entries.map(\.key) == parsed.file.entries.map(\.key) else {
+                    throw ValidationError("修正後的內容讀不回相同的 entry，沒有寫入")
+                }
                 try Self.writeIfUnchanged(output, replacing: text, at: path)
             }
             let left = skipped > 0 ? "，\(skipped) 筆需要手動修改" : ""
@@ -146,6 +156,21 @@ extension MacDoc.Bib {
             return characters(entry.rawText) != characters(BibWriter.serialize(entry))
                 || entry.fields.keys.contains { $0.range(of: #"^[\w:+-]+$"#, options: .regularExpression) == nil }
                 || entry.rawText.range(of: #"(?m)(^|,)\s*[\w-]+\s*=\s*[A-Za-z]"#, options: .regularExpression) != nil
+                || entry.fields.pairs.contains { isJoined($0.value, in: entry.rawText) }
+        }
+
+        /// A value with an abbreviation is read as written: `"10~" # jan`. A `#` of a text is inside its delimiters.
+        private static func isJoined(_ value: String, in rawText: String) -> Bool {
+            value.contains("#") && !rawText.contains("{\(value)}") && !rawText.contains("\"\(value)\"")
+        }
+
+        /// A brace that has no partner is text in a quoted value, but would end the value between the braces of the writer.
+        static func readsBack(_ text: String, as entry: BibEntry) -> Bool {
+            let parsed = BibParser.parseWithRanges(content: text)
+            guard parsed.unreadEntryLines.isEmpty, parsed.file.entries.count == 1, let read = parsed.file.entries.first else { return false }
+            return read.key == entry.key && read.normalizedType == entry.normalizedType
+                && read.fields.pairs.map { $0.key.uppercased() } == entry.fields.pairs.map { $0.key.uppercased() }
+                && read.fields.pairs.map(\.value) == entry.fields.pairs.map(\.value)
         }
     }
 
