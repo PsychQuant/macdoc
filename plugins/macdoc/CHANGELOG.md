@@ -11,6 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `macdoc docx validate <in.docx> [--schemas <目錄>] [--original <改動前的 docx>]`（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#354）：依 WordprocessingML 的 schema 檢查元素順序、必要的子元素與屬性、屬性值，回報 part、位置與原因；有問題，或應該檢查的 part 無法檢查時，以非 0 結束。給 `--original` 時只報原檔沒有的問題；比對看元素與問題種類，不看位置。schema 檔（ECMA-376 第 5 版的 Part 4）要自己下載。符合 schema 不代表 Word 一定打得開。
+
+### Changed
+
+- `macdoc pdf visual-diff --preserve` 的區域座標印到小數點後兩位；`pdf form-fill` 無法確認疊印層是否畫到頁外時，訊息會提到 Type3 字型與漸層（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#245）。
+
 ### Fixed
 
 - 修正 Markdown 轉 Word 時，外部連結在段落結尾重複出現一次；現在每個連結只寫一次，位置與原文相同（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#347）。

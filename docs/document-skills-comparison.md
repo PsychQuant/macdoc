@@ -189,7 +189,7 @@ raw channel 的重播）有沒有可能寫出資料夾條目，**沒有核對**�
 - upstream 的腳本只單獨執行過兩個檢查：`validate_comment_markers`（§3）與 `validate_unique_ids`（§2，書籤、`wp:docPr` 與投影片圖形的 id）；「會讓檔案損毀」這類說法是它的主張，macdoc 這邊沒有重現。
 - 沒有讀 `pptx-swift` 的實作，`ooxml-swift` 只查了 §3 寫明實測的兩點；凡是寫「要核對」「沒有核對」的地方都是問題，不是結論。
 - 沒有讀 XSD 檔與 `pdf/REFERENCE.md`；`pdf/FORMS.md` 只讀了大綱與開頭。
-- 「libxml2 能做 XML Schema 驗證」與「PDFKit 能讀寫表單欄位的值」來自對系統函式庫的一般認識，沒有寫程式試過。
+- 「PDFKit 能讀寫表單欄位的值」來自對系統函式庫的一般認識，沒有寫程式試過。libxml2 的 XML Schema 驗證後來用在 `macdoc docx validate`（#354）。
 
 ## 10. 後續去處
 
@@ -208,7 +208,7 @@ raw channel 的重播）有沒有可能寫出資料夾條目，**沒有核對**�
 | §4 的格式層限制寫進版面陷阱與規格 | #291、#290 | [#291 留言](https://github.com/PsychQuant/macdoc/issues/291#issuecomment-8057199109)、[#290 留言](https://github.com/PsychQuant/macdoc/issues/290#issuecomment-8057195910) |
 | `duplicate_slide`、`delete_slide` 的封裝登記與清理對照 §5 核對 | #278、#90 | [#278 留言](https://github.com/PsychQuant/macdoc/issues/278#issuecomment-8057193552)、[#90 留言](https://github.com/PsychQuant/macdoc/issues/90#issuecomment-8057219461) |
 | 以原檔為基準的 XSD 驗證（pptx） | #278、#290 | [#278 留言](https://github.com/PsychQuant/macdoc/issues/278#issuecomment-8057193552)、[#290 留言](https://github.com/PsychQuant/macdoc/issues/290#issuecomment-8057195910) |
-| 以原檔為基準的 XSD 驗證（docx）：先做可行性試驗 | 新 issue | [#354](https://github.com/PsychQuant/macdoc/issues/354) |
+| 以原檔為基準的 XSD 驗證（docx） | 新 issue，之後以 `macdoc docx validate` 補上 | [#354](https://github.com/PsychQuant/macdoc/issues/354) |
 | 結構化投影片：以佔位框名稱填入、角色對版面、章節（section）、寫出主題 | #290、#90 | [#290 留言](https://github.com/PsychQuant/macdoc/issues/290#issuecomment-8057195910)、[#90 留言](https://github.com/PsychQuant/macdoc/issues/90#issuecomment-8057219461) |
 | zip 資料夾條目的處理 | #266 | [#266 留言](https://github.com/PsychQuant/macdoc/issues/266#issuecomment-8057190690) |
 | 重算在副本上做、區分「有錯誤」與「算不出來」；公式與值分開讀 | #135、#244 | [#135 留言](https://github.com/PsychQuant/macdoc/issues/135#issuecomment-8057179228)、[#244 留言](https://github.com/PsychQuant/macdoc/issues/244#issuecomment-8057185788) |
