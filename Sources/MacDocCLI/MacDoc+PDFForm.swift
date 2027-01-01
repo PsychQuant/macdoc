@@ -143,7 +143,13 @@ extension MacDoc.PDF {
             let skeleton = try FormCommandSupport.reportingErrors {
                 // PDFKit logs debug lines on stderr while it reads the page's text.
                 try FormCommandSupport.withStderrSilenced {
-                    try FormSkeleton.generate(blankForm: form, reference: reference)
+                    let source = try FormSkeleton.generate(blankForm: form, reference: reference)
+                    // pdf-form-fill-swift 0.10.0 assumes PingFang TC has been
+                    // downloaded. Replace only its standalone preamble line,
+                    // leaving labels and newer skeletons untouched (macdoc#372).
+                    return source.replacingOccurrences(
+                        of: "\n\\setCJKmainfont{PingFang TC} % any installed font, e.g. DFKai-SB\n",
+                        with: "\n\\IfFontExistsTF{PingFang TC}{\\setCJKmainfont{PingFang TC}}{\\setCJKmainfont{Heiti TC}}\n")
                 }
             }
             guard let tex else {

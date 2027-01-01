@@ -1121,7 +1121,7 @@ commands:
     abstract: "表單整理：依段落類型分類，統一填寫欄格式"
     subcommands: [classify, apply]
   - path: "macdoc word form classify"
-    abstract: "列出帶 w14:paraId 的段落與類型（list-checkbox / checkbox-line / table-field / body）"
+    abstract: "列出帶 w14:paraId 的段落與類型（list-checkbox / checkbox-line / table-field / body）。table-field 也包含標籤格。缺少識別碼的段落數會列在 stderr"
     arguments:
       - name: input
         required: true
@@ -1149,7 +1149,7 @@ commands:
       - names: ["--field-size"]
         value_name: pt
         required: false
-        help: "填寫欄字級（pt，0.5 為單位）；省略時取指定欄位字級的眾數，同票取大"
+        help: "填寫欄字級（pt，0.5 為單位）。省略時只統計明確指定的字級，取眾數，同票取大。繼承自樣式或文件預設的字級不計入"
       - names: ["--table-defaults"]
         value_name: "paraId=col:欄/row:列"
         required: false
