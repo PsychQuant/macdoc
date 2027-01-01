@@ -102,7 +102,7 @@ che-word-mcp ────────┘                       ├──→ ooxm
 macdoc CLI ──→ pdf-to-latex-swift (PDFToLaTeXCore)                      pdf-to-latex-swift
 macdoc CLI ──→ pdf-form-fill-swift ──→ pdf-visual-diff-swift (form overlay + pixel verification, #240)
 pdf-to-latex-swift ──→ pdf-visual-diff-swift (page geometry in compare)
-macdoc CLI ──→ md-to-pdf-swift (MDToPDF ──→ PagedLayout; swift-markdown + TextKit 1 + CoreText + CoreGraphics, #305)
+macdoc CLI ──→ md-to-pdf-swift (MDToPDF ──→ PagedLayout; swift-markdown + swift-cmark + TextKit 1 + CoreText + CoreGraphics, #305)
 macdoc CLI ──→ bib-apa-to-html-swift ──→ bib-apa-swift ──→ biblatex-apa-swift
 macdoc CLI ──→ bib-apa-to-md-swift  ──→ bib-apa-swift ──→ biblatex-apa-swift
 macdoc CLI ──→ word-builder-swift ──→ ooxml-swift (lens-model authoring API for .docx: `LensDocument` + edits, wraps OOXMLSwift.WordDocument; no longer a docx.js mirror since 1.0.0)

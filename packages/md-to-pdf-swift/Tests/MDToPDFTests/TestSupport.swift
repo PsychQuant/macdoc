@@ -125,15 +125,17 @@ final class TemporaryDirectory {
     }
 
     /// Writes a PNG of one color (grey when none is given) and the given pixel size, with
-    /// no stated resolution.
+    /// no stated resolution. The color is converted to the color space of the file, sRGB
+    /// unless another one is named.
     @discardableResult
     func writePNG(
-        named name: String, width: Int, height: Int, color: CGColor = CGColor(gray: 0.5, alpha: 1)
+        named name: String, width: Int, height: Int, color: CGColor = CGColor(gray: 0.5, alpha: 1),
+        space: CFString = CGColorSpace.sRGB
     ) throws -> URL {
         let fileURL = url.appendingPathComponent(name)
         let context = CGContext(
             data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            space: CGColorSpace(name: space)!,
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         )!
         context.setFillColor(color)
@@ -169,6 +171,22 @@ func bitmap(ofPage page: Int, of layout: any PagedLayout) -> (bytes: [UInt8], wi
         layout.draw(page: page, in: context)
     }
     return (bytes, width, height)
+}
+
+/// The red, green and blue of one pixel (row 0 at the top) of a white sRGB bitmap after
+/// drawing into it. The bitmap states its color space, so the bytes are sRGB values:
+/// `NSBitmapImageRep.colorAt(x:y:)` can hand the components back as a color of the
+/// calibrated RGB space instead, in which those of sRGB red mean (1, 0.149, 0).
+func sRGBPixel(x: Int, y: Int, ofBitmap width: Int, by height: Int, _ draw: (CGContext) -> Void) -> [Int] {
+    var bytes = [UInt8](repeating: 255, count: width * height * 4)
+    bytes.withUnsafeMutableBytes { buffer in
+        draw(CGContext(
+            data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!)
+    }
+    let start = (y * width + x) * 4
+    return bytes[start..<(start + 3)].map(Int.init)
 }
 
 /// The greatest number of pixels of exactly one color found in a single row.

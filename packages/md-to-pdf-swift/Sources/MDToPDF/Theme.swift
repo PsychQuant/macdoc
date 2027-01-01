@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 
 /// Fonts, sizes and colors of a converted document.
 public struct Theme {
@@ -63,12 +64,31 @@ public struct Theme {
         return Self.font(named: headingFontName, size: size) ?? .boldSystemFont(ofSize: size)
     }
 
-    /// The code font at the theme's code size, or at another size.
+    /// The code font at the theme's code size, or at another size. Characters it does not
+    /// have, such as CJK ideographs, come from the body font.
     public func codeFont(size: CGFloat? = nil) -> NSFont {
+        Self.font(plainCodeFont(size: size), fallingBackTo: bodyFont())
+    }
+
+    /// The code font without the body font to fall back to. A face of another weight or
+    /// slant is derived from this one: the derived font would not keep the fallback.
+    func plainCodeFont(size: CGFloat? = nil) -> NSFont {
         let size = size ?? codeSize
         if let name = codeFontName, let font = Self.font(named: name, size: size) {
             return font
         }
         return .monospacedSystemFont(ofSize: size, weight: .regular)
+    }
+
+    /// The same font, taking the characters it does not have from `fallback`.
+    ///
+    /// Without one the system chooses the font for them, and for the system's monospaced
+    /// font that is a private interface font, not the installed family the body text is
+    /// set in. A font sheared by a matrix is returned as it is: a copy made from its
+    /// descriptor could lose the slant.
+    static func font(_ font: NSFont, fallingBackTo fallback: NSFont) -> NSFont {
+        guard CTFontGetMatrix(font as CTFont) == .identity else { return font }
+        let descriptor = font.fontDescriptor.addingAttributes([.cascadeList: [fallback.fontDescriptor]])
+        return NSFont(descriptor: descriptor, size: font.pointSize) ?? font
     }
 }

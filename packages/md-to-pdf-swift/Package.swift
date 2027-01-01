@@ -14,6 +14,8 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-markdown.git", from: "0.8.0"),
+        // The parser swift-markdown uses, for the check of the nesting depth (#320).
+        .package(url: "https://github.com/swiftlang/swift-cmark.git", from: "0.8.0"),
     ],
     targets: [
         .target(name: "PagedLayout"),
@@ -22,6 +24,8 @@ let package = Package(
             dependencies: [
                 "PagedLayout",
                 .product(name: "Markdown", package: "swift-markdown"),
+                .product(name: "cmark-gfm", package: "swift-cmark"),
+                .product(name: "cmark-gfm-extensions", package: "swift-cmark"),
             ]
         ),
         .testTarget(

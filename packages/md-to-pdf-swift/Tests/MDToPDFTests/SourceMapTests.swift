@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import MDToPDF
 
@@ -72,6 +73,33 @@ struct SourceMapTests {
         let styled = styler.style(source)
         let index = try #require(styled.text.firstIndex(of: substring))
         #expect(styled.sourceMap.position(ofCharacterAt: index) == SourcePosition(line: line, column: 1), "\(source.debugDescription)")
+    }
+
+    /// spec-example: md-to-pdf-conversion / three kinds of line end
+    @Test("a line feed, a carriage return and the two together each end one line", arguments: ["\n", "\r\n", "\r"])
+    func lineEnds(lineEnd: String) throws {
+        func position(of substring: String, in source: String) throws -> SourcePosition? {
+            let styled = styler.style(source.replacingOccurrences(of: "\n", with: lineEnd))
+            return styled.sourceMap.position(ofCharacterAt: try #require(styled.text.firstIndex(of: substring)))
+        }
+        #expect(try position(of: "題", in: threeLines) == SourcePosition(line: 1, column: 6))
+        #expect(try position(of: "體", in: threeLines) == SourcePosition(line: 3, column: 16))
+        #expect(try position(of: "。", in: threeLines) == SourcePosition(line: 3, column: 38))
+
+        let fenced = "文字\n\n```swift\nlet a = 1\nlet b = 2\n```\n"
+        #expect(try position(of: "let a", in: fenced) == SourcePosition(line: 4, column: 1))
+        #expect(try position(of: "let b", in: fenced) == SourcePosition(line: 5, column: 1))
+    }
+
+    @Test("line ends of different kinds can be mixed in one source")
+    func mixedLineEnds() throws {
+        let styled = styler.style("a\r\n\rbc\nde")
+        // Line 1: a. Line 2: empty. Line 3: bc. Line 4: de.
+        for (substring, line) in [("a", 1), ("c", 3), ("e", 4)] {
+            let index = try #require(styled.text.firstIndex(of: substring))
+            let column = line == 1 ? 1 : 2
+            #expect(styled.sourceMap.position(ofCharacterAt: index) == SourcePosition(line: line, column: column), "\(substring)")
+        }
     }
 
     /// spec-example: md-to-pdf-conversion / positions in the three-line source
