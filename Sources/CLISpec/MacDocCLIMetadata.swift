@@ -130,7 +130,8 @@ public enum MacDocCLIMetadata {
         CLISpecMetadata.CommandInfo(
             path: "macdoc bib",
             status: .active,
-            notes: ["`macdoc convert --to html|md|json file.bib` converts a whole file; these subcommands add repeatable --key filtering and `list`."]
+            notes: ["`macdoc convert --to html|md|json file.bib` converts a whole file; these subcommands add repeatable --key filtering and `list`.",
+                    "`bib validate`, `fix` and `diff-zotero` replace the che-biblatex-mcp server (#379). `fix` writes only with --apply."]
         ),
         CLISpecMetadata.CommandInfo(
             path: "macdoc config ocr",
