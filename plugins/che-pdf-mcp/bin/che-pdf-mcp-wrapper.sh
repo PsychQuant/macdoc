@@ -73,9 +73,9 @@ run_existing_or_die() {
     exit 1
 }
 
-# Read desired BINARY version from plugin.json. Since #116 the shell version
-# ("version") and the binary release tag ("binary_version") are decoupled —
-# shell-only changes bump "version" freely. Prefer "binary_version"; fall back
+# Read desired BINARY version from plugin.json. "version" and "binary_version"
+# are released under one number (macdoc#382); an older plugin.json can still
+# hold two, so the release tag is always "binary_version" (#116). Fall back
 # to "version" ONLY when the key is absent entirely (plugin.json predates the
 # field — backward compat). A binary_version key that exists but is empty or
 # malformed fails closed instead of silently chasing the shell version tag.
