@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 修正 Markdown 轉 Word 使用 `--math omath` 時，`<sup>`、`<sub>` 裡的公式照一般大小輸出；現在會變成上標、下標，連結文字裡的公式也一樣（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#350）。
 - `macdoc word form classify --grid`（需要 1.15.2 之後的 CLI）：表格裡有段落讀不出欄列位置時，提示只描述那些段落，不再說整張表都無法判讀、段落全部被略過；這些段落的 paraId 都不合格時，提示寫明它們沒有印在輸出裡（PsychQuant/macdoc#298）。
 - 書目標題裡的 TeX 引號（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#248）：前面有單獨的 `$`、後面有 `\$` 時，引號會正確轉成 “…”；`$$…$$` 裡的撇號（例如 `$$f''(x)$$`）不再被當成引號；數學裡的 `\text{…}` 含有 `$` 時也能正確配對。單一的 `'` 與 `` ` `` 維持原樣。
+- 書目標題轉成句首大寫時，`$…$` 與 `$$…$$` 裡的公式照原樣保留，和公式相連的單一大寫字母（例如 `H$_2$O` 的 `H` 與 `O`）也不再變成小寫（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#362）。
+- 修正 Markdown 轉 Word 時，連結文字的粗體、斜體、刪除線與硬換行會消失，自動推得的文件標題也會漏掉連結文字（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#361）。
+- 修正 Word 轉 HTML 時，段落裡的連結都被移到段落最後；現在留在原來的位置（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#360）。
 - `macdoc ocr` 的移除提示（需要 1.15.2 之後的 CLI）與 macdoc skill 改用實際存在的 `bestocr run <input>`（原本寫的 `bestocr ocr` 不存在），`bestocr recommend` 也補上必填的 `--doc-type`（PsychQuant/macdoc#345）。
 - `macdoc docx apply` 的憑證警告句尾固定只有一個句號（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#137）。
 
