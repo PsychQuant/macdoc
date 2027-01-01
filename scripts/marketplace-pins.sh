@@ -19,6 +19,8 @@
 #   update <plugin> [--to X.Y.Z] [--plugin-version X.Y.Z] [--dry-run]
 #       Moves one plugin's pin to a release (default: latest), commits the
 #       change locally and appends a row to docs/marketplace-pin-history.md.
+#       The release must exceed both current versions. --plugin-version
+#       is only a compatibility assertion that the versions agree.
 #       Never pushes.
 #   sync-local [--no-plugins]
 #       Fast-forwards this checkout when it is strictly behind its upstream;
@@ -362,6 +364,15 @@ def history(path, date, plugin, old, new, commit):
 cmd, args = sys.argv[1], sys.argv[2:]
 if cmd == "plugins":
     plugins(*args)
+elif cmd == "check-release":
+    # Compare numerically even for 4.10 vs 4.9, without shell integer overflow.
+    target, plugin, binary = args
+    current = max(vtuple(plugin), vtuple(binary))
+    if vtuple(target) <= current:
+        major, minor, patch = current
+        reason = (f"不比目前的 pin {binary} 新" if vtuple(target) <= vtuple(binary)
+                  else f"不比目前的 plugin 版本 {plugin} 新")
+        sys.exit(f"錯誤：目標 {target} {reason}，請先發布至少 {major}.{minor}.{patch + 1} 的 binary")
 elif cmd == "render":
     sys.exit(render(*args))
 elif cmd == "dup-keys":
@@ -493,18 +504,6 @@ plugin_meta() {
 }
 
 is_version() { [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; }
-
-# version_gt <a> <b>: true when a > b, compared numerically per component.
-version_gt() {
-    local IFS=. i
-    # shellcheck disable=SC2206  # intentional split on dots; inputs are validated X.Y.Z
-    local a=($1) b=($2)
-    for i in 0 1 2; do
-        if ((10#${a[i]} > 10#${b[i]})); then return 0; fi
-        if ((10#${a[i]} < 10#${b[i]})); then return 1; fi
-    done
-    return 1
-}
 
 # latest_release <owner/repo>: prints the latest release tag without its
 # leading "v", as-is (callers check is_version); fails when the lookup fails.
@@ -689,17 +688,11 @@ $(g diff --cached --name-status --ignore-submodules=none)"
         to=$(latest_release "$PM_REPO") || die "查不到 $PM_REPO 的最新 release（gh 失敗或沒有 release），不更新"
         is_version "$to" || die "$PM_REPO 最新 release 的 tag v$to 不是 X.Y.Z，不更新；需要時用 --to 指定版本"
     fi
-    version_gt "$to" "$pj_b" || die "目標 $to 不比目前的 pin $pj_b 新"
-
-    local new_pv
-    if [ "$pj_v" = "$pj_b" ]; then
-        [ -z "$pv" ] || [ "$pv" = "$to" ] || die "$plugin 的 version 與 binary_version 同步，--plugin-version 必須等於 ${to}（收到 ${pv}）"
-        new_pv=$to
-    else
-        [ -n "$pv" ] || die "$plugin 的 version（${pj_v}）與 binary_version（${pj_b}）不同，必須用 --plugin-version 指定新的 plugin 版本"
-        version_gt "$pv" "$pj_v" || die "--plugin-version $pv 必須比目前的 $pj_v 新"
-        new_pv=$pv
-    fi
+    # A legacy split is resolved by the next release, never by advancing
+    # the shell independently. Check this even for --dry-run (macdoc#382).
+    py check-release "$to" "$pj_v" "$pj_b" || exit 1
+    [ -z "$pv" ] || [ "$pv" = "$to" ] || die "$plugin 的 version 與 binary_version 必須同號，--plugin-version 必須等於 ${to}（收到 ${pv}）"
+    local new_pv=$to
 
     release_lookup "$PM_REPO" "v$to" || die "查不到 $PM_REPO 的 release v${to}（gh 失敗或 release 不存在）"
     local a
