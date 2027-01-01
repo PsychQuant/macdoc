@@ -54,15 +54,12 @@ public enum TeXSource {
             tex = tex.dropFirst(open.count).dropLast(close.count).trimmingCharacters(in: .whitespaces)
             break
         }
-        // 結尾的「\ 」被修成單獨的反斜線，會跳脫後面的 $。
-        if trailingBackslashCount(tex) % 2 == 1 { tex.removeLast() }
-        tex = tex.trimmingCharacters(in: .whitespaces)
+        // 標籤只給 \ref 用；KaTeX 不認。留一個空白，\alpha\label{a}x 才不會變成 \alphax。
+        tex = tex.replacingOccurrences(of: #"(?<!\\)((?:\\\\)*)\\label\s*\{[^{}]*\}"#, with: "$1 ", options: .regularExpression)
+            .split(whereSeparator: \.isWhitespace)
+            .joined(separator: " ")
 
-        // 標籤只給 \ref 用；KaTeX 不認。
-        tex = tex.replacingOccurrences(of: #"(?<!\\)((?:\\\\)*)\\label\s*\{[^{}]*\}"#, with: "$1", options: .regularExpression)
-            .trimmingCharacters(in: .whitespaces)
-
-        tex = try unwrappingDisplayEnvironment(tex)
+        tex = try unwrappingDisplayEnvironment(trimmingEnds(tex))
         guard !tex.isEmpty else { throw MathConversionError.unusableTeX("內容是空的") }
         try validate(tex)
         return tex
@@ -78,7 +75,8 @@ public enum TeXSource {
             if character == "]", open.popLast() == nil { characters[index] = "\\rbrack " }
         }
         for index in open { characters[index] = "\\lbrack " }
-        return characters.joined()
+        // 結尾的 $ 前面有空白時 Pandoc 不當成公式。
+        return characters.joined().trimmingCharacters(in: .whitespaces)
     }
 
     /// 把 `|` 與 `\|` 換成 `\vert` 與 `\Vert`，供 Markdown 表格使用。
@@ -136,7 +134,7 @@ public enum TeXSource {
             for name in [base, base + "*"] {
                 let begin = "\\begin{\(name)}", end = "\\end{\(name)}"
                 guard tex.hasPrefix(begin), tex.hasSuffix(end), tex.count >= begin.count + end.count else { continue }
-                let body = tex.dropFirst(begin.count).dropLast(end.count).trimmingCharacters(in: .whitespaces)
+                let body = trimmingEnds(String(tex.dropFirst(begin.count).dropLast(end.count)))
                 if inner != nil, hasTag(body) {
                     throw MathConversionError.unusableTeX("\(name) 裡的 \\tag 放不進 $$")
                 }
@@ -161,8 +159,13 @@ public enum TeXSource {
         return String(line)
     }
 
-    private static func trailingBackslashCount(_ tex: String) -> Int {
-        tex.reversed().prefix { $0 == "\\" }.count
+    /// 去掉頭尾的空白。結尾的「\ 」去掉空白後剩下單獨的反斜線，會跳脫後面的 $ 或 \end，一起拿掉。
+    private static func trimmingEnds(_ source: String) -> String {
+        var tex = source.trimmingCharacters(in: .whitespaces)
+        while tex.reversed().prefix(while: { $0 == "\\" }).count % 2 == 1 {
+            tex = tex.dropLast().trimmingCharacters(in: .whitespaces)
+        }
+        return tex
     }
 
     private static func validate(_ tex: String) throws {
@@ -186,5 +189,6 @@ public enum TeXSource {
             }
         }
         if depth != 0 { throw MathConversionError.unusableTeX("大括號不成對") }
+        if escaped { throw MathConversionError.unusableTeX("結尾有單獨的反斜線") }
     }
 }

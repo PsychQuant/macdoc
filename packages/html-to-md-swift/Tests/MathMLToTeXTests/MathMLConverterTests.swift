@@ -168,6 +168,15 @@ final class MathMLConverterTests: XCTestCase {
         let math = try XCTUnwrap(document.getAllElements().array().first(where: MathMLConverter.isMath))
         XCTAssertEqual(try MathMLConverter.convert(math), "\\frac{a}{b}")
     }
+
+    func testWordsKeepTheirSpaces() throws {
+        XCTAssertEqual(try tex("<mi>Reaction Time</mi>"), "\\mathrm{Reaction\\ Time}")
+        XCTAssertEqual(try tex("<mo>such that</mo>"), "\\operatorname{such\\ that}")
+        XCTAssertEqual(try tex("<mi mathvariant=\"bold\">A B</mi>"), "\\mathbf{A\\ B}")
+        XCTAssertEqual(try tex("<mi>α β</mi>"), "\\mathrm{\\alpha\\ \\beta}")
+        XCTAssertEqual(try tex("<mo> + </mo><mi> x </mi>"), "+x")
+        XCTAssertEqual(try tex("<mn>1 000</mn>"), "1000")
+    }
 }
 
 final class TeXSourceTests: XCTestCase {
@@ -212,5 +221,33 @@ final class TeXSourceTests: XCTestCase {
         XCTAssertEqual(
             TeXSource.replacingVerticalBars(in: "\\begin{array}{c|c}a\\end{array}"), "\\begin{array}{c|c}a\\end{array}"
         )
+    }
+
+    /// 結尾的「\ 」去掉空白後只剩反斜線，會跳脫後面的 $ 或 \end。
+    func testNoBackslashIsLeftAtTheEnd() throws {
+        let cases: [(source: String, expected: String)] = [
+            ("x=1.\\ \\label{eq:1}", "x=1."),
+            ("y=a+b,\\ \\ \\ \\label{e1}", "y=a+b,"),
+            ("\\begin{equation} x=1\\ \\end{equation}", "x=1"),
+            ("\\begin{equation}x=1\\ \\label{a}\\end{equation}\\ ", "x=1"),
+            ("\\begin{align}a&=b\\ \\end{align}", "\\begin{aligned}a&=b\\end{aligned}"),
+            ("\\begin{align}a&=b\\ \\label{a}\\\\ c&=d\\ \\label{b}\\end{align}", "\\begin{aligned}a&=b\\ \\\\ c&=d\\end{aligned}"),
+            ("\\begin{gather*}a\\\\ b\\\\\\end{gather*}", "\\begin{gathered}a\\\\ b\\\\\\end{gathered}"),
+            ("\\begin{cases}a\\ \\label{c}\\end{cases}", "\\begin{cases}a\\ \\end{cases}"),
+            ("$$x\\ $$", "x"),
+        ]
+        for (source, expected) in cases {
+            XCTAssertEqual(try TeXSource.normalize(source), expected, source)
+        }
+        XCTAssertThrowsError(try TeXSource.normalize("\\ \\label{a}"))
+    }
+
+    func testRemovingALabelKeepsCommandNamesApart() throws {
+        XCTAssertEqual(try TeXSource.normalize("\\alpha\\label{a}x"), "\\alpha x")
+    }
+
+    func testUnmatchedBracketAtTheEnd() {
+        XCTAssertEqual(TeXSource.replacingUnmatchedBrackets(in: "(0,1]"), "(0,1\\rbrack")
+        XCTAssertEqual(TeXSource.replacingUnmatchedBrackets(in: "(0,1]x"), "(0,1\\rbrack x")
     }
 }

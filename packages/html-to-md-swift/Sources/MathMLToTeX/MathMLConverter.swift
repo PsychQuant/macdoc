@@ -375,7 +375,7 @@ public enum MathMLConverter {
     private static func operatorSymbol(_ text: String) throws -> String {
         let compact = text.filter { !$0.isWhitespace }
         guard compact.count > 1, compact.allSatisfy(\.isLetter) else { return try symbols(text) }
-        return functionNames.contains(compact) ? "\\\(compact)" : "\\operatorname{\(try symbols(compact))}"
+        return functionNames.contains(compact) ? "\\\(compact)" : "\\operatorname{\(try symbols(text))}"
     }
 
     private static func text(_ value: String, command: String) throws -> String {
@@ -409,9 +409,19 @@ public enum MathMLConverter {
     }
 
     /// 逐字元轉成 TeX。沒列在 `TeXSymbols` 的非 ASCII 字元（例如中文）原樣保留。
+    /// 兩個字之間的空白寫成「\ 」，其餘的空白不影響公式，略過。
     private static func symbols(_ text: String) throws -> String {
+        let words = text.split(whereSeparator: \.isWhitespace)
         var result = ""
-        for scalar in text.unicodeScalars where !scalar.properties.isWhitespace {
+        for (index, word) in words.enumerated() {
+            if index > 0, words[index - 1].last?.isLetter == true, word.first?.isLetter == true { result += "\\ " }
+            try appendSymbols(of: word, to: &result)
+        }
+        return result
+    }
+
+    private static func appendSymbols(of word: Substring, to result: inout String) throws {
+        for scalar in word.unicodeScalars {
             if TeXSymbols.invisible.contains(scalar) { continue }
             try rejectPrivateUse(scalar)
             // 單獨的 ^ 可能是次方也可能是重音，不猜。
@@ -422,7 +432,6 @@ public enum MathMLConverter {
             }
             result += next
         }
-        return result
     }
 
     /// 私有區字元的長相由網頁字型決定，離開原頁就讀不出來。
