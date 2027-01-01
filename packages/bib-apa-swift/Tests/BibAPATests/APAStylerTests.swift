@@ -43,6 +43,27 @@ final class APAStylerTests: XCTestCase {
         XCTAssertEqual(formatCitationAuthors(entry), "Arts & Sciences & Doe")
     }
 
+    func testOthersIsEtAlInBothCitationForms() {
+        for (author, narrative, parenthetical) in [
+            ("Smith, John and others", "Smith et al. (2001)", "(Smith et al., 2001)"),
+            ("Smith, John and {others}", "Smith and others (2001)", "(Smith & others, 2001)"),
+            ("Smith, John and Others, Jane", "Smith and Others (2001)", "(Smith & Others, 2001)"),
+        ] {
+            let entry = makeEntry(type: "ARTICLE", fields: ["AUTHOR": author, "DATE": "2001"])
+            XCTAssertEqual(APAStyler.formatNarrativeCitation(entry), narrative)
+            XCTAssertEqual(APAStyler.formatCitation(entry), parenthetical)
+        }
+    }
+
+    func testAuthorListMayBeWrappedAroundAnd() {
+        for separator in [" and ", " and\n", "\n\tand ", "\r\n  and\t"] {
+            let entry = makeEntry(type: "ARTICLE", fields: [
+                "AUTHOR": "Satorra, Albert\(separator)Bentler, Peter M.", "DATE": "2001",
+            ])
+            XCTAssertEqual(APAStyler.formatNarrativeCitation(entry), "Satorra and Bentler (2001)", separator.debugDescription)
+        }
+    }
+
     // MARK: - Style produces correct case
 
     func testStyleArticle() {

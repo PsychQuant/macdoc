@@ -142,6 +142,13 @@ public func formatCitationAuthors(_ entry: BibEntry) -> String {
     formatCitationAuthors(entry, twoAuthorJoiner: "&")
 }
 
+/// Whether the list ends in `and others`, as BibTeX writes "et al.". Asked of the
+/// field itself: a parsed name no longer says that `{others}` was in braces.
+private func endsWithOthers(_ entry: BibEntry) -> Bool {
+    guard let raw = field(entry, "AUTHOR") else { return false }
+    return splitNamesAtTopLevel(raw).last?.trimmingCharacters(in: .whitespacesAndNewlines) == "others"
+}
+
 // Join the parsed names directly. An ampersand inside a corporate name
 // belongs to the name even in a narrative citation.
 func formatCitationAuthors(_ entry: BibEntry, twoAuthorJoiner: String) -> String {
@@ -150,6 +157,7 @@ func formatCitationAuthors(_ entry: BibEntry, twoAuthorJoiner: String) -> String
 
     switch names.count {
     case 1: return names[0].lastName
+    case 2 where endsWithOthers(entry): return "\(names[0].lastName) et al."
     case 2: return "\(names[0].lastName) \(twoAuthorJoiner) \(names[1].lastName)"
     default: return "\(names[0].lastName) et al."
     }
@@ -416,8 +424,9 @@ public func removeProtectiveBraces(_ text: String) -> String {
     String(text.filter { $0 != "{" && $0 != "}" })
 }
 
-/// Split a name list on ` and ` only at brace depth 0: inside `{…}` the word
-/// "and" is part of a corporate name, not a separator (#202).
+/// Split a name list on the word `and` only at brace depth 0: inside `{…}` the
+/// word is part of a corporate name, not a separator (#202). Any white space
+/// around it counts, because a long list is often wrapped after `and`.
 func splitNamesAtTopLevel(_ list: String) -> [String] {
     let chars = Array(list)
     var names: [String] = []
@@ -427,7 +436,8 @@ func splitNamesAtTopLevel(_ list: String) -> [String] {
     while i < chars.count {
         let c = chars[i]
         if c == "{" { depth += 1 } else if c == "}" { depth = max(0, depth - 1) }
-        if depth == 0, c == " ", i + 4 < chars.count, String(chars[i..<(i + 5)]) == " and " {
+        if depth == 0, c.isWhitespace, i + 4 < chars.count,
+           String(chars[(i + 1)..<(i + 4)]) == "and", chars[i + 4].isWhitespace {
             names.append(current); current = ""; i += 5; continue
         }
         current.append(c); i += 1
@@ -443,7 +453,7 @@ public func parseNameList(_ raw: String) -> [AuthorName] {
     let literal = LiteralBraces(avoiding: raw)
     let decoded = decodeLaTeX(raw, literal: literal, protectUnknown: false)
     return splitNamesAtTopLevel(decoded)
-        .map { $0.trimmingCharacters(in: .whitespaces) }
+        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         .filter { !$0.isEmpty }
         .map(parseSingleAuthor)
         .map {

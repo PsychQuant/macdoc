@@ -11,6 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `macdoc bib to-html`、`to-md` 與 `to-json`，需要下一版 CLI（PsychQuant/macdoc#394）：
+  - 期刊論文沒有 `PAGES`、有 `EID` 時印出文章編號，例如 `Article e0176218`。兩個都有時只印頁碼。
+  - `@software` 在標題後面印出 `VERSION` 與 `TITLEADDON`，例如 `(Version 4.6.2) [Computer software]`。
+  - 敘述式引用的兩位作者用 `and` 連接；括號式引用與書目仍用 `&`。
+  - 作者寫成 `X and others` 時，引用印 `X et al.`。作者欄在 `and` 前後換行時，不再漏掉後面的作者。
+
 ## [1.15.2] - 2026-12-27
 
 ### Fixed
