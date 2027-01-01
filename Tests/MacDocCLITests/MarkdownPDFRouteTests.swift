@@ -1,6 +1,9 @@
+import CoreGraphics
 import Foundation
+import ImageIO
 import PDFKit
 import Testing
+import UniformTypeIdentifiers
 
 /// End-to-end tests of the Markdown → PDF convert route, run against the built binary
 /// (Spectra change `idd-305-md-to-pdf-paged-layout`, capability `md-to-pdf-conversion`;
@@ -30,6 +33,41 @@ struct MarkdownPDFRouteTests {
 
         func beginsWithPDFHeader(_ name: String) -> Bool {
             FileManager.default.contents(atPath: file(name).path)?.prefix(4) == Data("%PDF".utf8)
+        }
+
+        /// Writes an opaque PNG of one color.
+        func writePNG(_ name: String, width: Int, height: Int) throws {
+            let context = try #require(CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+            ))
+            context.setFillColor(CGColor(srgbRed: 0.2, green: 0.5, blue: 0.8, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            let destination = try #require(
+                CGImageDestinationCreateWithURL(file(name) as CFURL, UTType.png.identifier as CFString, 1, nil)
+            )
+            CGImageDestinationAddImage(destination, try #require(context.makeImage()), nil)
+            #expect(CGImageDestinationFinalize(destination))
+        }
+
+        /// The widths, in pixels, of the image objects of the first page of a PDF.
+        func imageWidths(inFirstPageOf name: String) -> [Int] {
+            var resources: CGPDFDictionaryRef?
+            var objects: CGPDFDictionaryRef?
+            guard let document = CGPDFDocument(file(name) as CFURL), let page = document.page(at: 1)?.dictionary,
+                  CGPDFDictionaryGetDictionary(page, "Resources", &resources), let resources,
+                  CGPDFDictionaryGetDictionary(resources, "XObject", &objects), let objects else { return [] }
+            var widths: [Int] = []
+            CGPDFDictionaryApplyBlock(objects, { _, object, _ in
+                var stream: CGPDFStreamRef?
+                var width: CGPDFInteger = 0
+                if CGPDFObjectGetValue(object, .stream, &stream), let stream,
+                   let info = CGPDFStreamGetDictionary(stream), CGPDFDictionaryGetInteger(info, "Width", &width) {
+                    widths.append(Int(width))
+                }
+                return true
+            }, nil)
+            return widths
         }
 
         func remove() {
@@ -128,6 +166,21 @@ struct MarkdownPDFRouteTests {
         #expect(workspace.beginsWithPDFHeader("note.pdf"))
     }
 
+    /// Beyond the spec examples. The number has to reach the converter: 2000 pixels shown
+    /// 451.28 pt wide are 940 at 150 per inch. The package tests cover the rest.
+    @Test("image-ppi scales the image in the PDF down; without it the pixels stay")
+    func imagePPIReachesTheConverter() throws {
+        let workspace = try Workspace(markdown: "![圖](wide.png)\n")
+        defer { workspace.remove() }
+        try workspace.writePNG("wide.png", width: 2000, height: 1000)
+        for (flags, width, other) in [(["--image-ppi", "150"], 940, 2000), ([], 2000, 940)] {
+            let result = try CLITestHelper.convert(to: "pdf", input: workspace.input.path, flags: flags)
+            #expect(result.exitCode == 0, "stderr: \(result.stderr)")
+            let widths = workspace.imageWidths(inFirstPageOf: "note.pdf")
+            #expect(widths.contains(width) && !widths.contains(other), "\(flags): \(widths)")
+        }
+    }
+
     // MARK: Nesting limit
 
     /// spec-example: md-to-pdf-conversion / ten thousand nested quotes
@@ -139,7 +192,7 @@ struct MarkdownPDFRouteTests {
 
         // A stack overflow would end the process with a signal and no message.
         #expect(result.exitCode == 1, "stderr: \(result.stderr)")
-        #expect(result.stderr.contains("Markdown 的巢狀超過 256 層，無法轉換"), "stderr: \(result.stderr)")
+        #expect(result.stderr.contains("Markdown 的巢狀超過 256 層（清單每一層算兩層），無法轉換"), "stderr: \(result.stderr)")
         #expect(!workspace.exists("note.pdf"))
     }
 

@@ -12,7 +12,7 @@ public enum MarkdownPDFError: Error, Equatable, LocalizedError {
         case .notUTF8(let path):
             return "無法以 UTF-8 讀取檔案: \(path)"
         case .nestingTooDeep(let limit):
-            return "Markdown 的巢狀超過 \(limit) 層，無法轉換"
+            return "Markdown 的巢狀超過 \(limit) 層（清單每一層算兩層），無法轉換"
         }
     }
 }

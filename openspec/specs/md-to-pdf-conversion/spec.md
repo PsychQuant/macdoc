@@ -1076,7 +1076,7 @@ code:
 ---
 ### Requirement: Nesting limit
 
-A document nested deeper than 256 levels SHALL fail the conversion with an error that names the limit, before it is styled; nothing is written. Levels are counted in nodes of the parsed document: the document is the first, every element inside another one adds one, and the text itself counts too, so that a list takes two levels for each of its own. The check SHALL be available to callers that style a document without the converter. The measurement of the depth SHALL NOT recurse.
+A document nested deeper than 256 levels SHALL fail the conversion with an error that names the limit and says that a list counts two levels for each of its own, before it is styled; nothing is written. Levels are counted in nodes of the parsed document: the document is the first, every element inside another one adds one, and the text itself counts too, so that a list takes two levels for each of its own. The check SHALL be available to callers that style a document without the converter. The measurement of the depth SHALL NOT recurse.
 
 #### Scenario: Depth of a document
 
@@ -1111,7 +1111,7 @@ A document nested deeper than 256 levels SHALL fail the conversion with an error
 
 - **GIVEN** an input note.md holding 10,000 nested block quotes around x
 - **WHEN** the convert route runs with target pdf
-- **THEN** the exit code is 1, stderr contains Markdown 的巢狀超過 256 層，無法轉換, and note.pdf does not exist
+- **THEN** the exit code is 1, stderr contains Markdown 的巢狀超過 256 層（清單每一層算兩層），無法轉換, and note.pdf does not exist
 
 <!-- @trace
 source: md-to-pdf-follow-ups
