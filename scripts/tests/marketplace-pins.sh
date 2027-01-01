@@ -233,8 +233,8 @@ J
     git -C "$S" update-index --add --cacheinfo "160000,$PDF_V0_2,mcp/che-pdf-mcp"
     git -C "$S" commit -qm baseline
     git -C "$S" tag v0.17.0
-    echo cli > "$S/cli.txt"; git -C "$S" add cli.txt; git -C "$S" commit -qm "cli 0.18.0"
-    git -C "$S" tag -a -m v0.18.0 v0.18.0
+    echo cli > "$S/cli.txt"; git -C "$S" add cli.txt; git -C "$S" commit -qm "cli 1.15.0"
+    git -C "$S" tag -a -m v1.15.0 v1.15.0
     git -C "$S" reset -q --hard HEAD~1   # main stays at baseline; the tag keeps the cli commit
     git init -q --bare -b main "$F/origin.git"
     git -C "$S" remote add origin "$F/origin.git"
@@ -249,8 +249,8 @@ J
     gh_release PsychQuant/che-pdf-mcp v0.2.0 ChePDFMCP ChePDFMCP.sha256
     gh_release PsychQuant/che-pdf-mcp v0.3.0 ChePDFMCP ChePDFMCP.sha256
     gh_release PsychQuant/macdoc v0.17.0 macdoc macdoc.sha256
-    gh_release PsychQuant/macdoc v0.18.0 macdoc macdoc.sha256
-    printf '%s  macdoc\n' "$SHA_NEW" > "$GH_STUB_DB/PsychQuant/macdoc/releases/v0.18.0/assets/macdoc.sha256"
+    gh_release PsychQuant/macdoc v1.15.0 macdoc macdoc.sha256
+    printf '%s  macdoc\n' "$SHA_NEW" > "$GH_STUB_DB/PsychQuant/macdoc/releases/v1.15.0/assets/macdoc.sha256"
     gh_latest PsychQuant/che-word-mcp v4.9.0
     gh_latest PsychQuant/che-pdf-mcp v0.2.0
     gh_latest PsychQuant/macdoc v0.17.0
@@ -546,33 +546,34 @@ JOUT=$(pins "$F" status --json 2>/dev/null)
 check_eq "status afterwards: pin current, entries consistent" "['installed-differs']" "$(json_get "$JOUT" '[p for p in d["plugins"] if p["name"]=="che-word-mcp"][0]["problems"]' 2>/dev/null)"
 check_eq "status afterwards: checkout ahead by the new commit" "ahead" "$(json_get "$JOUT" 'd["checkout"]["state"]' 2>/dev/null)"
 
-run_case "update: MCP plugin with separate plugin version (che-pdf-mcp, annotated tag)"
+run_case "update: MCP plugin catches up to the newer binary (che-pdf-mcp, annotated tag)"
 F="$T/u-pdf"; build_fixture "$F"
-OUT=$(pins "$F" update che-pdf-mcp --to 0.3.0 --plugin-version 0.1.4 2>&1); RC=$?
+OUT=$(pins "$F" update che-pdf-mcp --to 0.3.0 2>&1); RC=$?
 check_eq "exit 0" 0 "$RC"
-check_eq "plugin.json version" 0.1.4 "$(pj_field "$F" che-pdf-mcp version)"
+check_eq "plugin.json version" 0.3.0 "$(pj_field "$F" che-pdf-mcp version)"
 check_eq "plugin.json binary_version" 0.3.0 "$(pj_field "$F" che-pdf-mcp binary_version)"
-check_eq "marketplace version" 0.1.4 "$(mk_field "$F" che-pdf-mcp version)"
+check_eq "marketplace version" 0.3.0 "$(mk_field "$F" che-pdf-mcp version)"
 check_eq "marketplace binary_version" 0.3.0 "$(mk_field "$F" che-pdf-mcp binary_version)"
 check_eq "gitlink peeled from annotated tag" "$(peeled che-pdf-mcp v0.3.0)" "$(git -C "$F/clone" ls-tree HEAD mcp/che-pdf-mcp | awk '{print $3}')"
-check_eq "commit message" "chore: che-pdf-mcp plugin 0.1.4，binary 0.2.0 → 0.3.0，gitlink 指向 v0.3.0" "$(git -C "$F/clone" log -1 --format=%s)"
+check_eq "commit message" "chore: che-pdf-mcp plugin 0.3.0，binary 0.2.0 → 0.3.0，gitlink 指向 v0.3.0" "$(git -C "$F/clone" log -1 --format=%s)"
 
 run_case "update: CLI plugin with sha256 pin (macdoc)"
-F="$T/u-cli"; build_fixture "$F"; gh_latest PsychQuant/macdoc v0.18.0
+F="$T/u-cli"; build_fixture "$F"; gh_latest PsychQuant/macdoc v1.15.0
 OUT=$(pins "$F" update macdoc --plugin-version 1.15.0 2>&1); RC=$?
 check_eq "exit 0" 0 "$RC"
 check_eq "plugin.json version" 1.15.0 "$(pj_field "$F" macdoc version)"
-check_eq "plugin.json binary_version" 0.18.0 "$(pj_field "$F" macdoc binary_version)"
+check_eq "plugin.json binary_version" 1.15.0 "$(pj_field "$F" macdoc binary_version)"
 check_eq "plugin.json binary_sha256" "$SHA_NEW" "$(pj_field "$F" macdoc binary_sha256)"
 check_eq "marketplace binary_sha256" "$SHA_NEW" "$(mk_field "$F" macdoc binary_sha256)"
-check_eq "marketplace binary_version" 0.18.0 "$(mk_field "$F" macdoc binary_version)"
-check_eq "commit message has no gitlink clause" "chore: macdoc plugin 1.15.0，binary 0.17.0 → 0.18.0" "$(git -C "$F/clone" log -1 --format=%s)"
+check_eq "marketplace version" 1.15.0 "$(mk_field "$F" macdoc version)"
+check_eq "marketplace binary_version" 1.15.0 "$(mk_field "$F" macdoc binary_version)"
+check_eq "commit message has no gitlink clause" "chore: macdoc plugin 1.15.0，binary 0.17.0 → 1.15.0" "$(git -C "$F/clone" log -1 --format=%s)"
 check_eq "commit touches exactly the pin files" \
     ".claude-plugin/marketplace.json docs/marketplace-pin-history.md plugins/macdoc/.claude-plugin/plugin.json plugins/macdoc/CHANGELOG.md" \
     "$(git -C "$F/clone" diff-tree --no-commit-id --name-only -r HEAD | sort | tr '\n' ' ' | sed 's/ $//')"
 check_eq "[Unreleased] stays on top" "## [Unreleased]" "$(first_heading "$F/clone/plugins/macdoc/CHANGELOG.md")"
 check_eq "new section is the first versioned one" "## [1.15.0] - 2026-01-02" "$(first_version_heading "$F/clone/plugins/macdoc/CHANGELOG.md")"
-check_eq "history row records the tag commit" "| 2026-01-02 | macdoc | 0.17.0 | 0.18.0 | $(git -C "$F/seed" rev-parse 'v0.18.0^{commit}') |" "$(tail -1 "$F/clone/docs/marketplace-pin-history.md")"
+check_eq "history row records the tag commit" "| 2026-01-02 | macdoc | 0.17.0 | 1.15.0 | $(git -C "$F/seed" rev-parse 'v1.15.0^{commit}') |" "$(tail -1 "$F/clone/docs/marketplace-pin-history.md")"
 
 run_case "update: checked-out submodule is left alone"
 F="$T/u-sub"; build_fixture "$F"; gh_latest PsychQuant/che-word-mcp v4.10.0; populate_submodule "$F"
@@ -627,8 +628,12 @@ fresh_r equal; refuses "target equal to the pin" "$F" "目標 4.9.0 不比目前
 fresh_r older; refuses "target older than the pin" "$F" "目標 4.8.0 不比目前的 pin 4.9.0 新" che-word-mcp --to 4.8.0
 fresh_r malformed; refuses "malformed version" "$F" "--to 必須是 X.Y.Z" che-word-mcp --to 4.10
 fresh_r pvdiff; refuses "plugin version differs from target" "$F" "--plugin-version 必須等於 4.10.0" che-word-mcp --plugin-version 4.11.0
-fresh_r pvreq; refuses "separate plugin version required" "$F" "必須用 --plugin-version 指定" che-pdf-mcp --to 0.3.0
-fresh_r pvold; refuses "plugin version not newer" "$F" "--plugin-version 0.1.3 必須比目前的 0.1.3 新" che-pdf-mcp --to 0.3.0 --plugin-version 0.1.3
+fresh_r pvlegacy; refuses "legacy split cannot persist" "$F" "--plugin-version 必須等於 0.3.0" che-pdf-mcp --to 0.3.0 --plugin-version 0.1.4
+fresh_r pvold; refuses "binary behind plugin" "$F" "至少 1.14.1" macdoc --to 0.18.0 --plugin-version 1.15.0
+fresh_r pvequal; refuses "binary equal to plugin" "$F" "至少 1.14.1" macdoc --to 1.14.0 --dry-run
+fresh_r pvlower; refuses "plugin behind binary" "$F" "至少 0.2.1" che-pdf-mcp --to 0.2.0
+fresh_r pvlatest; gh_latest PsychQuant/macdoc v0.18.0
+refuses "latest release still behind plugin" "$F" "至少 1.14.1" macdoc
 fresh_r ghfail; GH_STUB_FAIL=1 refuses "gh failure" "$F" "查不到 PsychQuant/che-word-mcp 的最新 release" che-word-mcp
 fresh_r noasset; rm "$GH_STUB_DB/PsychQuant/che-word-mcp/releases/v4.10.0/assets/CheWordMCP.sha256"
 refuses "release missing the .sha256 asset" "$F" "缺少 asset：CheWordMCP.sha256" che-word-mcp
@@ -919,8 +924,8 @@ check_not_contains "no fast-forward claim" "$OUT" "快轉已完成"
 check_contains "reports the failure" "$OUT" "失敗"
 
 run_case "sha256 written in lowercase"
-F="$T/x-upper"; build_fixture "$F"; gh_latest PsychQuant/macdoc v0.18.0
-printf '%s  macdoc\n' "$(printf '%s' "$SHA_NEW" | sed 's/2/A/g')" > "$GH_STUB_DB/PsychQuant/macdoc/releases/v0.18.0/assets/macdoc.sha256"
+F="$T/x-upper"; build_fixture "$F"; gh_latest PsychQuant/macdoc v1.15.0
+printf '%s  macdoc\n' "$(printf '%s' "$SHA_NEW" | sed 's/2/A/g')" > "$GH_STUB_DB/PsychQuant/macdoc/releases/v1.15.0/assets/macdoc.sha256"
 pins "$F" update macdoc --plugin-version 1.15.0 >/dev/null 2>&1
 check_eq "plugin.json sha lowercase" "$(printf '%s' "$SHA_NEW" | sed 's/2/a/g')" "$(pj_field "$F" macdoc binary_sha256)"
 check_eq "marketplace sha lowercase" "$(printf '%s' "$SHA_NEW" | sed 's/2/a/g')" "$(mk_field "$F" macdoc binary_sha256)"
@@ -1022,8 +1027,8 @@ check_contains "macdoc marketplace-mismatch" "$(json_get "$JOUT" '[p for p in d[
 
 run_case "update: .sha256 asset content must be 64 hex characters"
 for junk in garbage "$(printf '%s' "$SHA_NEW" | cut -c1-63)"; do
-    F="$T/m-shajunk-${#junk}"; build_fixture "$F"; gh_latest PsychQuant/macdoc v0.18.0
-    printf '%s  macdoc\n' "$junk" > "$GH_STUB_DB/PsychQuant/macdoc/releases/v0.18.0/assets/macdoc.sha256"
+    F="$T/m-shajunk-${#junk}"; build_fixture "$F"; gh_latest PsychQuant/macdoc v1.15.0
+    printf '%s  macdoc\n' "$junk" > "$GH_STUB_DB/PsychQuant/macdoc/releases/v1.15.0/assets/macdoc.sha256"
     refuses "sha256 asset '$junk'" "$F" "64 位 hex" macdoc --plugin-version 1.15.0
 done
 
