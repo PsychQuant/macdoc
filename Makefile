@@ -66,7 +66,8 @@ cli-spec:
 # Marketplace binary pins (#279) — see scripts/marketplace-pins.sh.
 # pins-status: pin / latest release / installed, plus checkout state (exit 0/10/2).
 # pins-update: PLUGIN=<name> [TO=X.Y.Z] [PLUGIN_VERSION=X.Y.Z] [DRY_RUN=1];
-#              commits locally, never pushes.
+#              TO must exceed both current versions. PLUGIN_VERSION, if set,
+#              must equal the release. Commits locally, never pushes.
 # pins-sync:   fast-forward this checkout when strictly behind, then refresh
 #              the locally installed marketplace and plugins.
 pins-status:
