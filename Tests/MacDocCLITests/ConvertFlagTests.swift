@@ -202,4 +202,12 @@ struct ConvertFlagTests {
         #expect(!result.succeeded, "should reject --css on the tokens route")
         #expect(result.stderr.contains("--css"), "error should name --css\nstderr: \(result.stderr)")
     }
+
+    @Test("--to tokens names every formatting option it was given, --article included")
+    func tokensRouteNamesAllRejectedOptions() throws {
+        let input = FixtureManager.markdownFile()
+        let result = try CLITestHelper.convert(to: "tokens", input: input, flags: ["--article", "--full"])
+        #expect(!result.succeeded)
+        #expect(result.stderr.contains("--to tokens 不支援格式轉換選項：--full, --article"), "stderr: \(result.stderr)")
+    }
 }

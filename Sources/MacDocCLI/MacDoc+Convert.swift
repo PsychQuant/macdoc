@@ -112,7 +112,8 @@ extension MacDoc {
                 throw ValidationError("--math 只支援 Markdown 轉 DOCX")
             }
 
-            if article && !(["html", "htm"].contains(ext) && target == "md") {
+            // --to tokens 由 validateTokenRouteOptions 一次列出全部不適用的選項。
+            if article && target != "tokens" && !(["html", "htm"].contains(ext) && target == "md") {
                 throw ValidationError("--article 只支援 HTML 轉 Markdown")
             }
 
@@ -642,6 +643,7 @@ extension MacDoc {
             if frontmatter { unsupported.append("--frontmatter") }
             if hardBreaks { unsupported.append("--hard-breaks") }
             if htmlExtensions { unsupported.append("--html-extensions") }
+            if article { unsupported.append("--article") }
             if math != nil { unsupported.append("--math") }
             if profile != nil { unsupported.append("--profile") }
             if documentConfig != nil { unsupported.append("--document-config") }
@@ -665,6 +667,7 @@ extension MacDoc {
             if full { unsupported.append("--full") }
             if frontmatter { unsupported.append("--frontmatter") }
             if htmlExtensions { unsupported.append("--html-extensions") }
+            if article { unsupported.append("--article") }
             guard unsupported.isEmpty else {
                 throw ValidationError(
                     "--to tokens 不支援格式轉換選項：\(unsupported.joined(separator: ", "))"

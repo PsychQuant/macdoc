@@ -190,7 +190,7 @@ public enum MacDocCLIMetadata {
             converter: "html-to-md-swift", output: .stdoutOrFile,
             options: ["--frontmatter", "--hard-breaks", "--html-extensions", "--article"],
             notes: [
-                "--article outputs only the first article, main or role=main element that has text and fails without writing anything when there is none; formulas become $…$ or $$…$$, and each one that cannot be converted keeps its source and gets one line on stderr.",
+                "--article outputs only the page's article (article elements come before main, main before role=main; of several, the one with the most text) and fails without writing anything when there is none; formulas become $…$ or $$…$$, and each one that cannot be converted keeps its source and gets one line on stderr.",
             ]
         ),
         CLISpecMetadata.Conversion(
@@ -221,7 +221,7 @@ public enum MacDocCLIMetadata {
             notes: [
                 "GitHub Flavored Markdown laid out on A4 pages by the built-in paged layout engine; no external tool is needed.",
                 "Local raster images are embedded (SVG and PDF files are not); an image with an http or https destination is not fetched and its alternative text is shown instead, with a warning on stderr.",
-                "Refuses --css, --full, --frontmatter, --hard-breaks, --html-extensions, --math, --profile, --document-config, --model and --allow-network.",
+                "Refuses --css, --full, --frontmatter, --hard-breaks, --html-extensions, --article, --math, --profile, --document-config, --model and --allow-network.",
             ]
         ),
         CLISpecMetadata.Conversion(
