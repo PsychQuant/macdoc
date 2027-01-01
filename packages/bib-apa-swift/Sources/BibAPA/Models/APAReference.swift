@@ -1,3 +1,5 @@
+import Foundation
+
 // APAReference.swift — Format-agnostic APA 7 reference semantic model
 // Each case carries all the data needed to render a reference list entry.
 
@@ -22,15 +24,24 @@ public struct APAArticleRef: Equatable, Sendable {
     public let volume: String?
     public let issue: String?
     public let pages: String?         // en-dash normalized
+    public let articleNumber: String? // electronic identifier, not a page range
     public let doi: String?           // full URL
     public let url: String?
 
     public init(authors: String, date: String, title: String, journal: String,
                 volume: String? = nil, issue: String? = nil, pages: String? = nil,
-                doi: String? = nil, url: String? = nil) {
+                articleNumber: String? = nil, doi: String? = nil, url: String? = nil) {
         self.authors = authors; self.date = date; self.title = title
         self.journal = journal; self.volume = volume; self.issue = issue
-        self.pages = pages; self.doi = doi; self.url = url
+        self.pages = pages; self.articleNumber = articleNumber
+        self.doi = doi; self.url = url
+    }
+
+    /// Prefer pages when both locators are present (macdoc#394).
+    public var locator: String? {
+        if let pages, !pages.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return pages }
+        guard let articleNumber, !articleNumber.isEmpty else { return nil }
+        return "Article \(articleNumber)"
     }
 }
 
@@ -137,13 +148,25 @@ public struct APAOnlineRef: Equatable, Sendable {
     public let authors: String
     public let date: String
     public let title: String          // sentence case (renderer italicizes)
+    public let softwareVersion: String?
+    public let softwareType: String?
     public let publisher: String?
     public let doi: String?
     public let url: String?
 
     public init(authors: String, date: String, title: String,
+                softwareVersion: String? = nil, softwareType: String? = nil,
                 publisher: String? = nil, doi: String? = nil, url: String? = nil) {
         self.authors = authors; self.date = date; self.title = title
+        self.softwareVersion = softwareVersion; self.softwareType = softwareType
         self.publisher = publisher; self.doi = doi; self.url = url
+    }
+
+    /// These details follow the italic title in regular type.
+    public var titleSuffix: String {
+        var suffix = ""
+        if let softwareVersion, !softwareVersion.isEmpty { suffix += " (Version \(softwareVersion))" }
+        if let softwareType, !softwareType.isEmpty { suffix += " [\(softwareType)]" }
+        return suffix
     }
 }

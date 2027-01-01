@@ -132,7 +132,7 @@ extension MacDoc.Bib {
         mutating func run() throws {
             let inputURL = try validatedInputURL(input)
 
-            let bibFile = try BibParser.parse(filePath: inputURL.path)
+            let bibFile = try checkedBibFile(at: inputURL.path)
             for entry in bibFile.entries {
                 if showType {
                     print("\(entry.key)\t\(entry.entryType)")
