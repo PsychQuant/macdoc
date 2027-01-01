@@ -78,6 +78,22 @@ struct ImageLoadingTests {
         let output = try MarkdownPDFConverter().convert(markdown: source, baseDirectory: directory.url)
         #expect(imageSizes(inFirstPageOf: output.data).count == 1)
 
+        // Other names of the same file: a symbolic link and a hard link.
+        let file = directory.url.appendingPathComponent("wide.png")
+        try FileManager.default.createSymbolicLink(
+            atPath: directory.url.appendingPathComponent("link.png").path, withDestinationPath: "wide.png"
+        )
+        try FileManager.default.linkItem(at: file, to: directory.url.appendingPathComponent("second.png"))
+        try directory.writePNG(named: "other.png", width: 2000, height: 1000)
+        for ppi in [nil, 150] {
+            var named = styler
+            named.maximumImagePPI = ppi
+            let source = "![甲](wide.png)\n\n![乙](link.png)\n\n![丙](second.png)\n\n![丁](other.png)\n"
+            let images = attachments(of: named.style(source, baseDirectory: directory.url).text).compactMap(storedImage)
+            #expect(images.count == 4)
+            #expect(images.prefix(3).allSatisfy { $0 === images[0] } && images.last !== images.first)
+        }
+
         try Data("not an image".utf8).write(to: directory.url.appendingPathComponent("broken.png"))
         let broken = styler.style("![甲](broken.png) ![乙](broken.png)\n", baseDirectory: directory.url)
         #expect(broken.warnings.count == 2)

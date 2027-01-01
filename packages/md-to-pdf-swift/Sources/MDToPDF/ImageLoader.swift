@@ -118,6 +118,21 @@ enum ImageLoader {
         case unreadable
     }
 
+    /// What a path leads to, whatever its name: two links to one file, and two spellings of
+    /// a name on a disk that ignores the letter case, have the same identity. Nil when there
+    /// is no such file.
+    struct FileIdentity: Hashable {
+        private let device: UInt64
+        private let number: UInt64
+
+        init?(of file: URL) {
+            var status = stat()
+            guard stat(file.path, &status) == 0 else { return nil }
+            device = UInt64(truncatingIfNeeded: status.st_dev)
+            number = UInt64(truncatingIfNeeded: status.st_ino)
+        }
+    }
+
     /// The first image of a file.
     static func load(_ url: URL, maximumPixels: Int) -> Result<LoadedImage, LoadFailure> {
         guard FileManager.default.fileExists(atPath: url.path) else { return .failure(.notFound) }

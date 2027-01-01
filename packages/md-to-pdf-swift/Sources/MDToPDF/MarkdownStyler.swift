@@ -158,15 +158,18 @@ private struct StyledTextBuilder: MarkupWalker {
     private(set) var output = NSMutableAttributedString()
     private(set) var segments: [SourceMap.Segment] = []
     private(set) var warnings: [ConversionWarning] = []
-    /// The images of this document by file, so that a file is read and decoded once
-    /// however often it is referred to.
+    /// The images of this document by the name of the file, and the decoded ones by the file
+    /// itself, so that a file is read and decoded once however often, and under however many
+    /// names, it is referred to.
     private var loadedImages: [URL: Result<ImageLoader.LoadedImage, ImageLoader.LoadFailure>] = [:]
+    private var decodedImages: [ImageLoader.FileIdentity: ImageLoader.LoadedImage] = [:]
 
-    /// The images scaled down for `maximumImagePPI`, by file and number of pixels.
+    /// The images scaled down for `maximumImagePPI`, by image and number of pixels.
     private var scaledImages: [ScaledImageKey: CGImage] = [:]
 
     private struct ScaledImageKey: Hashable {
-        let file: URL
+        /// One of `loadedImages`, which holds on to it: no other image gets its identifier.
+        let image: ObjectIdentifier
         let width: Int
         let height: Int
     }
@@ -677,7 +680,7 @@ private struct StyledTextBuilder: MarkupWalker {
             warnings.append(.imageUnreadable(path: kind))
             emit(alternative.isEmpty ? kind : alternative)
         case .file(let fileURL):
-            // Before looking whether the file exists: the warning is the same either way.
+            // Before looking for the file: the warning does not say whether it exists.
             if imageScope == .sourceDirectory,
                !ImageLoader.isInside(fileURL, directory: baseDirectory ?? ImageLoader.currentDirectory) {
                 warnings.append(.imageOutsideDirectory(path: fileURL.path))
@@ -685,9 +688,7 @@ private struct StyledTextBuilder: MarkupWalker {
                 return
             }
             let loaded: ImageLoader.LoadedImage
-            let result = loadedImages[fileURL] ?? ImageLoader.load(fileURL, maximumPixels: maximumImagePixels)
-            loadedImages[fileURL] = result
-            switch result {
+            switch load(fileURL) {
             case .success(let image):
                 loaded = image
             case .failure(.notFound):
@@ -716,7 +717,7 @@ private struct StyledTextBuilder: MarkupWalker {
             // is released, what it hands back is a copy resampled for the main display of
             // the machine (twice the point size, 16 bits per channel, on the machine this
             // was measured on), and that copy would be what the PDF stores.
-            let representation = NSBitmapImageRep(cgImage: pixels(of: loaded, from: fileURL, shownAt: size))
+            let representation = NSBitmapImageRep(cgImage: pixels(of: loaded, shownAt: size))
             representation.size = size
             let picture = NSImage(size: size)
             picture.addRepresentation(representation)
@@ -735,9 +736,26 @@ private struct StyledTextBuilder: MarkupWalker {
         }
     }
 
+    /// The image of a file, read and decoded the first time the document refers to the file.
+    private mutating func load(_ file: URL) -> Result<ImageLoader.LoadedImage, ImageLoader.LoadFailure> {
+        if let known = loadedImages[file] { return known }
+        let identity = ImageLoader.FileIdentity(of: file)
+        let result: Result<ImageLoader.LoadedImage, ImageLoader.LoadFailure>
+        if let identity, let decoded = decodedImages[identity] {
+            result = .success(decoded)
+        } else {
+            result = ImageLoader.load(file, maximumPixels: maximumImagePixels)
+        }
+        loadedImages[file] = result
+        // A failure is known by name only: the extension is a hint for the decoder, and the
+        // file may be decodable under another name.
+        if let identity, case .success(let image) = result { decodedImages[identity] = image }
+        return result
+    }
+
     /// The pixels to store for an image shown at a size: those of the file, or fewer when
     /// there is a limit and the image has more per inch.
-    private mutating func pixels(of loaded: ImageLoader.LoadedImage, from file: URL, shownAt size: CGSize) -> CGImage {
+    private mutating func pixels(of loaded: ImageLoader.LoadedImage, shownAt size: CGSize) -> CGImage {
         guard let maximumImagePPI else { return loaded.image }
         // The file stores the image before it is turned.
         let stored = loaded.orientation.swapsSides ? CGSize(width: size.height, height: size.width) : size
@@ -746,7 +764,8 @@ private struct StyledTextBuilder: MarkupWalker {
             max(1, Int(min(CGFloat(pixels), (points / 72 * CGFloat(max(maximumImagePPI, 1))).rounded())))
         }
         let key = ScaledImageKey(
-            file: file, width: limited(loaded.image.width, stored.width), height: limited(loaded.image.height, stored.height)
+            image: ObjectIdentifier(loaded.image),
+            width: limited(loaded.image.width, stored.width), height: limited(loaded.image.height, stored.height)
         )
         guard key.width < loaded.image.width || key.height < loaded.image.height else { return loaded.image }
         if let known = scaledImages[key] { return known }
