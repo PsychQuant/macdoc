@@ -15,6 +15,7 @@ final class DocxValidateCommandTests: XCTestCase {
             <xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" targetNamespace="\(Self.w)" elementFormDefault="qualified">
               <xsd:element name="document"><xsd:complexType><xsd:sequence>
                 <xsd:element name="a" type="xsd:string" minOccurs="0"/><xsd:element name="b" type="xsd:string" minOccurs="0"/>
+                <xsd:element name="c" minOccurs="0"><xsd:complexType><xsd:attribute name="n" type="xsd:int"/></xsd:complexType></xsd:element>
               </xsd:sequence></xsd:complexType></xsd:element>
             </xsd:schema>
             """.write(to: directory.appendingPathComponent("wml.xsd"), atomically: true, encoding: .utf8)
@@ -53,6 +54,31 @@ final class DocxValidateCommandTests: XCTestCase {
         let result = try validate(docx("<w:b>x</w:b><w:a/>"), "--original", docx("<w:b/><w:a/>"))
         XCTAssertEqual(result.exitCode, 0, result.stdout + result.stderr)
         XCTAssertTrue(result.stdout.contains("原檔本來就有的問題：1 個。"), result.stdout)
+        // What passing does not say.
+        XCTAssertTrue(result.stdout.contains("沒有新增不符合 schema 的地方。這不代表 Word 一定打得開。"), result.stdout)
+        XCTAssertTrue(result.stdout.contains("別處又出現同類的錯時，也算在這裡"), result.stdout)
+    }
+
+    func testNothingChangedPassesWithTheSameReservation() throws {
+        let file = try docx("<w:a/>")
+        let result = try validate(file, "--original", file)
+        XCTAssertEqual(result.exitCode, 0, result.stdout + result.stderr)
+        XCTAssertTrue(result.stdout.contains("沒有改動的 XML part。這不代表 Word 一定打得開。"), result.stdout)
+    }
+
+    func testAValueFromTheFileStaysOnItsLine() throws {
+        let result = try validate(docx("<w:c n=\"1&#10;檢查過的 part 都符合 schema。&#x202E;\"/>"))
+        XCTAssertEqual(result.exitCode, 1, result.stdout + result.stderr)
+        XCTAssertTrue(result.stdout.contains("屬性或內容的值不允許（"), result.stdout)
+        XCTAssertFalse(result.stdout.split(separator: "\n").contains { $0.hasPrefix("檢查過的") }, result.stdout)
+        XCTAssertFalse(result.stdout.unicodeScalars.contains("\u{202E}"), result.stdout)
+    }
+
+    func testNamesAPartThatIsTooDeep() throws {
+        let result = try validate(docx(String(repeating: "<w:a>", count: 300) + String(repeating: "</w:a>", count: 300)))
+        XCTAssertEqual(result.exitCode, 1, result.stdout + result.stderr)
+        XCTAssertTrue(result.stdout.contains("應該檢查但無法檢查：word/document.xml。") && result.stdout.contains("巢狀超過 256 層"), result.stdout)
+        XCTAssertFalse(result.stdout.contains("XML 格式不正確"), result.stdout)
     }
 
     func testFailsWhenTheMainPartCannotBeChecked() throws {

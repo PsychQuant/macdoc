@@ -157,6 +157,14 @@ public enum MacDocCLIMetadata {
             ]
         ),
         CLISpecMetadata.CommandInfo(
+            path: "macdoc docx validate",
+            status: .active,
+            notes: [
+                "Needs the .xsd files of ECMA-376 5th edition, Part 4 (Transitional), which macdoc does not ship (#354): in the directory --schemas names, or in ~/.config/macdoc/schemas/docx. Without them it fails and says where to get them.",
+                "Exits non-zero for a violation and also when something that should be checked could not be. With --original, violations are matched by element and kind, not by position.",
+            ]
+        ),
+        CLISpecMetadata.CommandInfo(
             path: "macdoc word",
             status: .active,
             docs: ["docs/swift-as-document-source.md", "openspec/specs/mdocx-grammar/spec.md"]
