@@ -256,10 +256,12 @@ public func decodeLaTeX(_ text: String) -> String {
 }
 
 /// Core decoder. Literal braces come back as `literal.open` / `literal.close`.
-/// With `protectUnknown`, a verbatim-kept command is wrapped in a protective
-/// brace pair so sentence case leaves its spelling alone.
+/// With `protectUnknown`, a verbatim-kept command and math (`$…$`, `$$…$$`) are
+/// wrapped in a protective brace pair so sentence case leaves them alone
+/// (macdoc#362 for math).
 func decodeLaTeX(_ text: String, literal: LiteralBraces, protectUnknown: Bool) -> String {
-    guard text.contains("\\") || text.contains("``") || text.contains("''") else { return text }
+    guard text.contains("\\") || text.contains("``") || text.contains("''")
+        || text.contains("$") else { return text }
     let chars = Array(text)
     var out = ""
     var i = 0
@@ -270,7 +272,10 @@ func decodeLaTeX(_ text: String, literal: LiteralBraces, protectUnknown: Bool) -
     while i < chars.count {
         if i >= mathEnd, chars[i] == "$" {
             let length = i + 1 < chars.count && chars[i + 1] == "$" ? 2 : 1
-            mathEnd = endOfMath(chars, from: i + length, delimiterLength: length) ?? i
+            if let end = endOfMath(chars, from: i + length, delimiterLength: length) {
+                mathEnd = end
+                if protectUnknown { out += "{" }
+            }
             // Take the whole delimiter, so the second `$` of `$$` is not read as an opener.
             out += String(repeating: "$", count: length)
             i += length
@@ -282,7 +287,18 @@ func decodeLaTeX(_ text: String, literal: LiteralBraces, protectUnknown: Bool) -
             if chars[i] == "`", chars[i + 1] == "`" { out.append("\u{201C}"); i += 2; continue }
             if chars[i] == "'", chars[i + 1] == "'" { out.append("\u{201D}"); i += 2; continue }
         }
-        guard chars[i] == "\\", i + 1 < chars.count else { out.append(chars[i]); i += 1; continue }
+        guard chars[i] == "\\", i + 1 < chars.count else {
+            // A brace in math is part of the formula: `$x_{AB}$` is not `$x_AB$`.
+            switch chars[i] {
+            case "{" where i < mathEnd: out.append(literal.open)
+            case "}" where i < mathEnd: out.append(literal.close)
+            default: out.append(chars[i])
+            }
+            i += 1
+            // Math always ends here, on the last `$` of its closing delimiter.
+            if i == mathEnd, protectUnknown { out += "}" }
+            continue
+        }
         let cmd = chars[i + 1]
         if let escaped = latexEscapes[cmd] { out += escaped; i += 2; continue }
         if cmd == "{" { out.append(literal.open); i += 2; continue }
@@ -510,8 +526,16 @@ public func toSentenceCase(_ title: String) -> String {
         segments.append((current, false))
     }
 
+    // Math splits the word it stands in ("H$_2$O"), so a single capital that touches
+    // it looks like a one-letter word. It is a symbol and keeps its case (macdoc#362).
+    func touchesMath(_ index: Int) -> Bool {
+        guard segments.indices.contains(index), segments[index].protected else { return false }
+        let text = segments[index].text
+        return text.count > 1 && text.hasPrefix("$") && text.hasSuffix("$")
+    }
+
     var isFirst = true
-    let processed = segments.map { segment -> String in
+    let processed = segments.enumerated().map { (index, segment) -> String in
         if segment.protected {
             // A protected segment with letters is a word: it stays as written and
             // uses up "first word", so the next word is lowercased (#203).
@@ -520,8 +544,15 @@ public func toSentenceCase(_ title: String) -> String {
         }
 
         let words = segment.text.components(separatedBy: " ")
-        let result = words.enumerated().map { (_, word) -> String in
+        let result = words.enumerated().map { (position, word) -> String in
             if word.isEmpty { return word }
+
+            let joinsMath = (position == 0 && touchesMath(index - 1))
+                || (position == words.count - 1 && touchesMath(index + 1))
+            if joinsMath && word.count == 1 && word != word.lowercased() {
+                isFirst = false
+                return word
+            }
 
             if word.count >= 2 && word == word.uppercased()
                 && word.rangeOfCharacter(from: .lowercaseLetters) == nil {

@@ -130,7 +130,8 @@ public enum MacDocCLIMetadata {
         CLISpecMetadata.CommandInfo(
             path: "macdoc bib",
             status: .active,
-            notes: ["`macdoc convert --to html|md|json file.bib` converts a whole file; these subcommands add repeatable --key filtering and `list`."]
+            notes: ["`macdoc convert --to html|md|json file.bib` converts a whole file; these subcommands add repeatable --key filtering and `list`.",
+                    "`bib validate`, `fix` and `diff-zotero` replace the che-biblatex-mcp server (#379). `fix` writes only with --apply."]
         ),
         CLISpecMetadata.CommandInfo(
             path: "macdoc config ocr",
@@ -210,6 +211,15 @@ public enum MacDocCLIMetadata {
             converter: "md-to-word-swift", output: .file,
             options: ["--hard-breaks", "--math"] + docxProfileOptions,
             notes: ["--math omath turns $…$ formulas into native Word OMath; --math literal keeps them as text."]
+        ),
+        CLISpecMetadata.Conversion(
+            label: "Markdown → PDF", command: convert, from: ["md", "markdown"], to: "pdf",
+            converter: "md-to-pdf-swift", output: .file,
+            notes: [
+                "GitHub Flavored Markdown laid out on A4 pages by the built-in paged layout engine; no external tool is needed.",
+                "Local raster images are embedded (SVG and PDF files are not); an image with an http or https destination is not fetched and its alternative text is shown instead, with a warning on stderr.",
+                "Refuses --css, --full, --frontmatter, --hard-breaks, --html-extensions, --math, --profile, --document-config, --model and --allow-network.",
+            ]
         ),
         CLISpecMetadata.Conversion(
             label: "SRT → HTML", command: convert, from: ["srt"], to: "html",

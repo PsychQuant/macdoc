@@ -476,7 +476,7 @@ private struct MarkdownWordBuilder {
         }
 
         if !inferredTitle, document.properties.title == nil {
-            let title = paragraph.getText().trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
+            let title = textInReadingOrder(paragraph).trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
             if !title.isEmpty {
                 document.properties.title = title
                 inferredTitle = true
@@ -725,59 +725,33 @@ private struct MarkdownWordBuilder {
             runs.append(makeBreakRun())
 
         case let link as Link:
-            var segments = linkSegments(Array(link.children), base: properties.verticalAlign)
-            if segments.isEmpty {
-                segments = [LinkSegment(text: link.destination ?? "", verticalAlign: properties.verticalAlign)]
+            let destination = link.destination ?? ""
+            var active = properties
+            if !destination.isEmpty {
+                active.underline = .single
+                active.color = "0563C1"
+                active.rStyle = "Hyperlink"
             }
-            let text = segments.map(\.text).joined()
-            guard !text.isEmpty else { return }
+            var label = linkLabelRuns(Array(link.children), properties: active)
+            if label.isEmpty {
+                guard !destination.isEmpty else { return }
+                label = [Run(text: destination, properties: active)]
+            }
+            guard !destination.isEmpty else {
+                runs += label
+                return
+            }
 
-            if let destination = link.destination, !destination.isEmpty {
-                if destination.hasPrefix("#") {
-                    let anchor = String(destination.dropFirst())
-                    runs.append(makeRawRun(makeInternalHyperlinkXML(segments: segments, anchor: anchor)))
-                } else {
-                    let relationshipId = nextHyperlinkRelationshipID()
-                    document.hyperlinkReferences.append(
-                        HyperlinkReference(relationshipId: relationshipId, url: destination)
-                    )
-                    if containsMathPlaceholder(text) {
-                        // Only the raw path turns a math placeholder into
-                        // `<m:oMath>`; a typed run would write the
-                        // placeholder itself.
-                        runs.append(
-                            makeRawRun(
-                                makeExternalHyperlinkXML(
-                                    segments: segments,
-                                    relationshipId: relationshipId
-                                )
-                            )
-                        )
-                    } else {
-                        // One typed entry, and no raw copy of it. It has to
-                        // be typed because WordConverter (word-to-md-swift)
-                        // reads `Paragraph.hyperlinks`, not `Run.rawXML`, so
-                        // a raw-only link is lost when the document is read
-                        // back in memory (macdoc#155). A raw copy next to it
-                        // is written as a second link (macdoc#347). The
-                        // marker run keeps its place until
-                        // `placeHyperlinks` turns it into a `position`.
-                        let hyperlink = makeExternalHyperlink(
-                            segments: segments,
-                            relationshipId: relationshipId,
-                            url: destination
-                        )
-                        hyperlinks.append(hyperlink)
-                        runs.append(makeRawRun(hyperlink.id))
-                    }
-                }
-            } else {
-                for segment in segments {
-                    var next = properties
-                    next.verticalAlign = segment.verticalAlign
-                    runs.append(Run(text: segment.text, properties: next))
-                }
-            }
+            // One typed entry, and no raw copy of it. It has to be typed
+            // because WordConverter (word-to-md-swift) reads
+            // `Paragraph.hyperlinks`, not `Run.rawXML`, so a raw-only link is
+            // lost when the document is read back in memory (macdoc#155). A raw
+            // copy next to it is written as a second link (macdoc#347). The
+            // marker run keeps its place until `placeHyperlinks` turns it into
+            // a `position`.
+            let hyperlink = makeHyperlink(label: label, destination: destination, index: hyperlinks.count)
+            hyperlinks.append(hyperlink)
+            runs.append(makeRawRun(hyperlink.id))
 
         case let image as Image:
             let fallback = image.plainText.isEmpty
@@ -849,35 +823,36 @@ private struct MarkdownWordBuilder {
         }
     }
 
-    /// A stretch of a link's label with one vertical alignment.
-    private struct LinkSegment {
-        var text: String
-        let verticalAlign: VerticalAlign?
-    }
-
-    /// The label of a link as plain text, split where `<sup>`/`<sub>` changes
-    /// the alignment. `base` is the alignment the link itself sits in, so both
-    /// `<sup>[1](#r1)</sup>` and `[R<sup>2</sup>](url)` keep theirs.
-    private func linkSegments(_ children: [Markup], base: VerticalAlign?) -> [LinkSegment] {
-        var tracker = VerticalAlignTracker(base: base)
-        var segments: [LinkSegment] = []
-        func append(_ segment: LinkSegment) {
-            guard !segment.text.isEmpty else { return }
-            if let last = segments.last, last.verticalAlign == segment.verticalAlign {
-                segments[segments.count - 1].text += segment.text
-            } else {
-                segments.append(segment)
-            }
-        }
+    /// The runs of a link's label. `properties` is the formatting the link
+    /// itself sits in, so both `**[a](url)**` and `[a **b**](url)` keep theirs
+    /// (macdoc#361).
+    private mutating func linkLabelRuns(_ children: [Markup], properties: RunProperties) -> [Run] {
+        var tracker = VerticalAlignTracker(base: properties.verticalAlign)
+        var runs: [Run] = []
         for child in children {
             if let inlineHTML = child as? InlineHTML, tracker.consume(inlineHTML.rawHTML) { continue }
-            if child is Emphasis || child is Strong || child is Strikethrough {
-                linkSegments(Array(child.children), base: tracker.current).forEach(append)
-            } else {
-                append(LinkSegment(text: plainText(from: child), verticalAlign: tracker.current))
+            var active = properties
+            active.verticalAlign = tracker.current
+            switch child {
+            case is Emphasis:
+                active.italic = true
+                runs += linkLabelRuns(Array(child.children), properties: active)
+            case is Strong:
+                active.bold = true
+                runs += linkLabelRuns(Array(child.children), properties: active)
+            case is Strikethrough:
+                active.strikethrough = true
+                runs += linkLabelRuns(Array(child.children), properties: active)
+            case is LineBreak:
+                runs.append(makeBreakRun())
+            case is SoftBreak where options.hardLineBreaks:
+                runs.append(makeBreakRun())
+            default:
+                let text = plainText(from: child)
+                if !text.isEmpty { appendText(text, into: &runs, properties: active) }
             }
         }
-        return segments
+        return coalesceRuns(runs)
     }
 
     private mutating func makeTable(from table: Markdown.Table) throws -> OOXMLSwift.Table? {
@@ -969,23 +944,29 @@ private struct MarkdownWordBuilder {
         return "rId\(baseID + usedCount)"
     }
 
-    /// The typed form of `makeExternalHyperlinkXML`, with the same look.
-    private func makeExternalHyperlink(segments: [LinkSegment], relationshipId: String, url: String) -> Hyperlink {
-        Hyperlink(
+    /// A link to a bookmark (`#anchor`) or to a URL, which also gets its
+    /// relationship. `index` tells the bookmark links of a paragraph apart.
+    private mutating func makeHyperlink(label: [Run], destination: String, index: Int) -> Hyperlink {
+        // `children` repeats the runs because `getText()` reads only those.
+        let children = label.map(HyperlinkChild.run)
+        if destination.hasPrefix("#") {
+            return Hyperlink(
+                id: "link-\(index)-\(destination)",
+                runs: label,
+                anchor: String(destination.dropFirst()),
+                children: children
+            )
+        }
+        let relationshipId = nextHyperlinkRelationshipID()
+        document.hyperlinkReferences.append(
+            HyperlinkReference(relationshipId: relationshipId, url: destination)
+        )
+        return Hyperlink(
             id: "link-\(relationshipId)",
-            runs: segments.map { segment in
-                Run(
-                    text: segment.text,
-                    properties: RunProperties(
-                        underline: .single,
-                        color: "0563C1",
-                        verticalAlign: segment.verticalAlign,
-                        rStyle: "Hyperlink"
-                    )
-                )
-            },
+            runs: label,
             relationshipId: relationshipId,
-            url: url
+            url: destination,
+            children: children
         )
     }
 
@@ -1009,54 +990,19 @@ private struct MarkdownWordBuilder {
         runs = placed
     }
 
-    private mutating func makeExternalHyperlinkXML(segments: [LinkSegment], relationshipId: String) -> String {
-        """
-        <w:hyperlink r:id="\(relationshipId)">
-            \(segments.map { hyperlinkContentXML($0) }.joined())
-        </w:hyperlink>
-        """
-    }
-
-    private mutating func makeInternalHyperlinkXML(segments: [LinkSegment], anchor: String) -> String {
-        """
-        <w:hyperlink w:anchor="\(escapeXML(anchor))">
-            \(segments.map { hyperlinkContentXML($0) }.joined())
-        </w:hyperlink>
-        """
-    }
-
-    private mutating func hyperlinkContentXML(_ segment: LinkSegment) -> String {
-        let text = segment.text
-        var xml = ""
-        var cursor = text.startIndex
-        while cursor < text.endIndex {
-            guard let match = nextInlineMathMatch(in: text, from: cursor) else {
-                xml += hyperlinkTextRunXML(String(text[cursor...]), verticalAlign: segment.verticalAlign)
-                break
-            }
-            if cursor < match.range.lowerBound {
-                xml += hyperlinkTextRunXML(
-                    String(text[cursor..<match.range.lowerBound]), verticalAlign: segment.verticalAlign)
-            }
-            xml += inlineMathXML(match.token, verticalAlign: segment.verticalAlign)
-            markMathTokenConsumed(match.token)
-            cursor = match.range.upperBound
+    /// The paragraph's text with its links in place; `getText()` puts the text
+    /// of every link at the end.
+    private func textInReadingOrder(_ paragraph: WordParagraph) -> String {
+        guard !paragraph.hyperlinks.isEmpty else { return paragraph.getText() }
+        let runs = paragraph.runs.map { run in
+            (position: run.position ?? 0, text: WordParagraph(runs: [run]).getText())
         }
-        return xml
-    }
-
-    private func hyperlinkTextRunXML(_ text: String, verticalAlign: VerticalAlign?) -> String {
-        let alignment = verticalAlign.map { "<w:vertAlign w:val=\"\($0.rawValue)\"/>" } ?? ""
-        return """
-        <w:r>
-            <w:rPr>
-                <w:rStyle w:val="Hyperlink"/>
-                <w:color w:val="0563C1"/>
-                <w:u w:val="single"/>\(alignment)
-            </w:rPr>
-            <w:t xml:space="preserve">\(escapeXML(text))</w:t>
-        </w:r>
-        """
+        let links = paragraph.hyperlinks.map { link in
+            var only = WordParagraph(runs: [])
+            only.hyperlinks = [link]
+            return (position: link.position ?? 0, text: only.getText())
+        }
+        return (runs + links).sorted { $0.position < $1.position }.map(\.text).joined()
     }
 
     private func makeBreakRun() -> Run {
@@ -1131,16 +1077,6 @@ private struct MarkdownWordBuilder {
         )
     }
 
-    /// True when `text` contains an unresolved inline-math placeholder
-    /// token (see `mathTokensByPlaceholder`). Callers that would otherwise
-    /// copy `text` into a plain-text model (bypassing `appendText`'s /
-    /// `hyperlinkContentXML`'s placeholder substitution) should check this
-    /// first and fall back to the raw-XML path instead.
-    private func containsMathPlaceholder(_ text: String) -> Bool {
-        guard !mathTokensByPlaceholder.isEmpty else { return false }
-        return nextInlineMathMatch(in: text, from: text.startIndex) != nil
-    }
-
     private func displayToken(in children: [Markup]) -> RenderedMarkdownMathToken? {
         guard children.count == 1,
               let text = children[0] as? Text else {
@@ -1175,15 +1111,6 @@ private struct MarkdownWordBuilder {
 
     private func stripHTML(from text: String) -> String {
         text.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
-    }
-
-    private func escapeXML(_ text: String) -> String {
-        text
-            .replacingOccurrences(of: "&", with: "&amp;")
-            .replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;")
-            .replacingOccurrences(of: "\"", with: "&quot;")
-            .replacingOccurrences(of: "'", with: "&apos;")
     }
 
     private func applyCodeStyle(

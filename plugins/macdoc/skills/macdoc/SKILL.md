@@ -3,14 +3,15 @@ name: macdoc
 description: |
   macOS 原生文件處理 CLI 工具的使用指南。
   當需要做格式轉換（SRT→HTML、MD→HTML、DOCX→MD）、
-  或 SRT 逐字稿處理時使用。文字辨識（OCR）已移交 bestOCR（macdoc#145），
+  SRT 逐字稿處理，或檢查、修正 .bib 參考文獻檔時使用。改完 .bib 檔之後，用它驗證 APA 7 欄位。
+  文字辨識（OCR）已移交 bestOCR（macdoc#145），
   提到 OCR 時請改用 bestocr 相關 skill。
-  觸發詞：「macdoc」「轉換格式」「逐字稿轉HTML」
+  觸發詞：「macdoc」「轉換格式」「逐字稿轉HTML」「驗證 bib」「檢查參考文獻」「修正 bib」「跟 Zotero 比對」
 ---
 
 # macdoc — macOS 原生文件處理 CLI
 
-安裝位置：`~/bin/macdoc` — **plugin 自動安裝**（session-start hook 下載 signed release 並驗證 sha256 + Developer ID；arm64。Intel 從原始碼建置）
+安裝位置：`~/bin/macdoc` — **plugin 自動安裝**（session-start hook 在背景下載 signed release 並驗證 sha256 + Developer ID，剛更新 plugin 的前幾分鐘可能還是舊版，用 `macdoc --version` 確認；arm64。Intel 從原始碼建置）
 原始碼：https://github.com/PsychQuant/macdoc
 
 ## 子命令總覽
@@ -21,7 +22,7 @@ description: |
 | `ocr` | （已移除 #145）| 文字辨識改用 bestocr |
 | `config` | 設定管理 | AI CLI 工具、OCR host/model 預設值、文件格式 profile |
 | `pdf` | PDF→LaTeX；空白表單疊印與逐像素比對（`pdf form-skeleton`／`form-fill`／`visual-diff`，CLI 0.17.0+） | 學術 PDF 處理（較少用）；在只有 PDF 的空白表單上打字並證明原表沒被動到 |
-| `bib` | BibLaTeX→APA | 參考文獻格式轉換 |
+| `bib` | BibLaTeX→APA；檢查與修正 `.bib`（CLI 0.18.0+） | 參考文獻格式轉換；改完 `.bib` 之後驗證 |
 | `word` | docx ⇄ `.mdocx.swift` 腳本；表單整理（`word form`，CLI 0.17.0+） | 把文件變成可重播的重建腳本、再放回 docx；填好的官方表單統一字級、置中與方框 |
 
 ---
@@ -106,6 +107,24 @@ macdoc convert --to md --output output.md input.docx
 
 ---
 
+## bib — 檢查與修正 .bib（CLI 0.18.0+）
+
+```bash
+macdoc bib validate refs.bib [--key <key>]      # 缺少的欄位、作者格式；有錯誤時結束碼 1，只有警告時 0
+macdoc bib fix refs.bib [--key <key>]           # 顯示會怎麼改，不寫入
+macdoc bib fix refs.bib --key <key> --apply     # 寫回檔案
+macdoc bib diff-zotero refs.bib [--database <zotero.sqlite>]   # 與本機 Zotero 比對，只讀取
+```
+
+- **新增、修改、刪除、查詢沒有子命令**：`.bib` 是純文字，直接讀寫檔案，改完跑 `validate --key`。
+- **把 APA 純文字文獻變成條目**也是自己寫，寫完同樣跑 `validate --key`。
+- `fix` 會把作者的名字縮成字首（`Jane Doe` → `Doe, J.`）。要保留全名的檔案，先看過不帶 `--apply` 的結果。
+- 條目裡有註解、縮寫（`month = jan`）、重複的欄位或以 `#` 相接的值時，`fix` 不改那一筆並會說明，請手動修改。
+- `.bib` 是連結時，`fix --apply` 改的是它指向的檔案（CLI 1.15.2+；更早的版本會把連結換成一般檔案，真正的檔案沒有改）。
+- 這些子命令取代 `che-biblatex-mcp`（PsychQuant/macdoc#379）。
+
+---
+
 ## word — docx ⇄ `.mdocx.swift` 腳本
 
 兩個子命令構成一個封閉迴路：`reverse` 把 docx 變成重建腳本，`render` 把腳本放回 docx。
@@ -186,7 +205,7 @@ macdoc word form apply filled.docx --to-docx final.docx \
 | `--remove-table <paraId>` | 刪除段落所在的整張表格（同一張表被點名幾次都只刪一次）；表格裡另一半留下的書籤等範圍標記留在表格原本的位置；表格裡有自帶分節符的段落時拒絕，否則不改任何分節設定，表格後面帶分節符的段落照留 | 段落不在表格裡；段落在文字方塊裡（文字方塊外面的表格不算它的表格）；段落最近的表格巢狀在儲存格或文字方塊裡；表格裡有自帶分節符的段落；表格裡的段落被其他選項點名；表格在 `--truncate-from` 會截掉的範圍內；會把欄位拆開、讓註解失去引用，或要保留的標記受 Markup Compatibility 標記影響（同 `--remove`） |
 | `--truncate-from <paraId>` | 從本文這一段刪到結尾，被刪範圍裡第一個有效的分節設定（不含修訂歷史裡的舊設定）成為本文最後的分節設定；保留內容的最後一個區塊是自己帶分節符的段落時（從某一節的第一段截斷），改用那個分節設定，不留下空白的最後一節；最後一個區塊是表格、`w:altChunk` 等其他內容時不搬（書籤、註解範圍這類標記不算區塊）；被刪範圍裡的範圍標記，另一半在保留內容裡（或沒有另一半）的移到保留內容的結尾、最後的分節設定之前 | 不是 `w:body` 的直屬段落；是本文第一個元素；之前的內容全部列在 `--remove` 裡；會把一個欄位拆開；會刪掉註解的引用而註解範圍留在保留內容裡；要移到結尾的標記本身或外層被刪的元素帶 Markup Compatibility 標記；違反下方的本文層結構規則（保留內容會以表格結尾時改成補一個空段落） |
 
-**全有全無**：所有 paraId 先對照原檔驗過（恰好一個 `w:p` 帶它）；被 `--remove` 的段落又被其他選項點名、被點名的段落位在要刪的段落裡（例如文字方塊）、或落在 `--truncate-from` 會截掉的範圍內，都整次拒絕。輸出已存在時預設拒絕；不支援排他 rename 的磁碟（exFAT、FAT）改用「存在檢查 + rename」，指向不存在目標的 symlink 也算已存在；暫存檔寫在輸出目錄旁權限 0700 的暫存資料夾裡（程序被強制終止時這個隱藏資料夾會留下，可自行刪除），輸出檔沿用輸入檔的權限；`--force` 遇到 symlink 時取代的是 link 本身，不寫入它指向的檔案。之後依固定順序執行 field（含 `--table-defaults` 選到的段落）→ tick-list → insert → checkbox-font → remove（段落與表格）→ truncate；任何一步失敗（包括前一步讓後一步的條件不再成立）都整次不寫檔，輸出路徑維持原狀。**本文層的結構**（`--remove`、`--remove-table`、`--truncate-from` 合起來判斷，原檔本來就是這樣的不擋，PsychQuant/macdoc#250）：原本被表格以外的區塊隔開的兩張表，刪完後會緊鄰（Word 會把它們併成一張）時拒絕，原本就緊鄰的表格之間可以刪；本文刪到沒有內容時拒絕；本文原本以段落結尾、刪完會以表格（或 `w:altChunk` 等其他區塊）結尾時，在最後、緊接最後的分節設定之前補一個空段落並在 stderr 註明；沒有截斷時，保留的最後一段帶分節符、本文另有最後的分節設定，而那一段之後的區塊都被刪掉時（最後一節會沒有內容）拒絕。`word reverse --slot` 在 full-fidelity 模式下會為 `table-field`、`checkbox-line`、`list-checkbox` 的 slot 各印一行 note，指出對應的選項（下一版 CLI 起只在腳本寫出之後印，同一類超過 5 個時合併成一行，PsychQuant/macdoc#332）。讀取上限（兩個命令都適用）：封裝最多 10,000 個 entry、解壓後 512 MB（`classify` 只解壓並計算 `word/document.xml` 與 `word/numbering.xml`）；entry 名稱以 `/`、`\` 或磁碟機代號（英文字母加 `:`）開頭，或任一段是 `..` 時整次拒絕（名稱逐個 Unicode scalar 判讀）；XML part 最多 257 層巢狀、5,000,000 個 tag；字元參照只接受純數字（十進位，或小寫 `x` 後的十六進位）且落在 XML 1.0 允許的字元範圍，其餘照原文保留（PsychQuant/macdoc#252）。MCP 那一面從 che-word-mcp 4.10.0 起有對應的 `classify_form` 與 `apply_form`（PsychQuant/che-word-mcp#300）。已知限制：只認 □ ■ ☐ ☑ ☒ 五個方框字元，符號字型（如 Wingdings）私用區的方框不算；沒有 `w14:paraId` 的段落無法點名；`--table-defaults` 的欄號是格線欄，不規則的表單上不一定等於在 Word 裡數到的欄，先用 `classify --grid` 查看；工具不從內容判斷哪一格是填寫欄（PsychQuant/macdoc#250）；`--remove-table` 只刪本文層的表格，儲存格裡的巢狀表格變得緊鄰不檢查；表格是本文層內容控制項裡唯一的內容時，刪掉後留下空的內容控制項；空段落判定只看段落自己的 `w:numPr`，樣式繼承來的編號看不到（PsychQuant/macdoc#260）；行內的內容控制項也會讓整格不清空段落（PsychQuant/macdoc#261）；整個落在被刪範圍裡的註解連同引用一起刪掉，`word/comments.xml` 裡的條目留著不改。
+**全有全無**：所有 paraId 先對照原檔驗過（恰好一個 `w:p` 帶它）；被 `--remove` 的段落又被其他選項點名、被點名的段落位在要刪的段落裡（例如文字方塊）、或落在 `--truncate-from` 會截掉的範圍內，都整次拒絕。輸出已存在時預設拒絕；不支援排他 rename 的磁碟（exFAT、FAT）改用「存在檢查 + rename」，指向不存在目標的 symlink 也算已存在；暫存檔寫在輸出目錄旁權限 0700 的暫存資料夾裡（程序被強制終止時這個隱藏資料夾會留下，可自行刪除），輸出檔沿用輸入檔的權限；`--force` 遇到 symlink 時取代的是 link 本身，不寫入它指向的檔案。之後依固定順序執行 field（含 `--table-defaults` 選到的段落）→ tick-list → insert → checkbox-font → remove（段落與表格）→ truncate；任何一步失敗（包括前一步讓後一步的條件不再成立）都整次不寫檔，輸出路徑維持原狀。**本文層的結構**（`--remove`、`--remove-table`、`--truncate-from` 合起來判斷，原檔本來就是這樣的不擋，PsychQuant/macdoc#250）：原本被表格以外的區塊隔開的兩張表，刪完後會緊鄰（Word 會把它們併成一張）時拒絕，原本就緊鄰的表格之間可以刪；本文刪到沒有內容時拒絕；本文原本以段落結尾、刪完會以表格（或 `w:altChunk` 等其他區塊）結尾時，在最後、緊接最後的分節設定之前補一個空段落並在 stderr 註明；沒有截斷時，保留的最後一段帶分節符、本文另有最後的分節設定，而那一段之後的區塊都被刪掉時（最後一節會沒有內容）拒絕。`word reverse --slot` 在 full-fidelity 模式下會為 `table-field`、`checkbox-line`、`list-checkbox` 的 slot 各印一行 note，指出對應的選項（CLI 0.18.0 起只在腳本寫出之後印，同一類超過 5 個時合併成一行，PsychQuant/macdoc#332）。讀取上限（兩個命令都適用）：封裝最多 10,000 個 entry、解壓後 512 MB（`classify` 只解壓並計算 `word/document.xml` 與 `word/numbering.xml`）；entry 名稱以 `/`、`\` 或磁碟機代號（英文字母加 `:`）開頭，或任一段是 `..` 時整次拒絕（名稱逐個 Unicode scalar 判讀）；XML part 最多 257 層巢狀、5,000,000 個 tag；字元參照只接受純數字（十進位，或小寫 `x` 後的十六進位）且落在 XML 1.0 允許的字元範圍，其餘照原文保留（PsychQuant/macdoc#252）。MCP 那一面從 che-word-mcp 4.10.0 起有對應的 `classify_form` 與 `apply_form`（PsychQuant/che-word-mcp#300）。已知限制：只認 □ ■ ☐ ☑ ☒ 五個方框字元，符號字型（如 Wingdings）私用區的方框不算；沒有 `w14:paraId` 的段落無法點名；`--table-defaults` 的欄號是格線欄，不規則的表單上不一定等於在 Word 裡數到的欄，先用 `classify --grid` 查看；工具不從內容判斷哪一格是填寫欄（PsychQuant/macdoc#250）；`--remove-table` 只刪本文層的表格，儲存格裡的巢狀表格變得緊鄰不檢查；表格是本文層內容控制項裡唯一的內容時，刪掉後留下空的內容控制項；空段落判定只看段落自己的 `w:numPr`，樣式繼承來的編號看不到（PsychQuant/macdoc#260）；行內的內容控制項也會讓整格不清空段落（PsychQuant/macdoc#261）；整個落在被刪範圍裡的註解連同引用一起刪掉，`word/comments.xml` 裡的條目留著不改。
 
 ---
 
@@ -339,6 +358,9 @@ macdoc config document gc --force                             # 實際刪除；�
 
 - **1.10.0**：`word reverse --paragraphs-only` 改用 ooxml-swift 的共用實作（與 che-word-mcp 一致）；讀寫 Word 文件時保留未建模的段落屬性（`w:kinsoku`、`w:snapToGrid` 等）、非 UTF-8 宣告的 part 正確轉碼、依 relationship 找格式 part（需要 CLI 0.13.0）
 - **1.10.1**：typed 編輯後段落框線與網底不再消失、段落屬性依 schema 順序寫出；CLI 與 che-word-mcp 4.4.0 用同一版 ooxml-swift（需要 CLI 0.13.1）
+- **1.15.2**：`bib fix --apply` 改的是連結指向的檔案，不再把連結換成一般檔案；同時執行幾次也不會互相蓋掉
+- **1.15.1**：CLI 改在背景下載，不再擋住 session 啟動；還開著的舊 session 不會再把較新的 CLI 換回舊版（1.15.0 以前的 session 要重開）
+- **1.15.0**：新增 `bib validate|fix|diff-zotero`，檢查與修正 `.bib` 檔，取代 `che-biblatex-mcp`；`word form` 新增 `--table-defaults`、`--remove-table` 與 `classify --grid`；plugin 與 CLI 從這一版起同號（需要 CLI 1.15.0）
 - **1.14.0**：新增 `word form classify|apply`，render 之後整理填好的表單（統一填寫欄字級、靠左、垂直置中，方框同一字型，勾選以方框為清單符號的選項，插入、移除段落與截斷）；`word reverse --slot` 為需要整理的 slot 印出對應選項（需要 CLI 0.17.0）
 - **1.13.0**：安全修正——讀入 .docx 時的圖片路徑穿越，惡意文件不能再經 marker 轉換寫出本機檔案；同時帶進解壓大小上限與多項 typed 重寫修正（需要 CLI 0.16.0）
 - **1.12.0**：`docx apply` 的 `set_bold` 依 `substring` 只加粗該段文字（過去一律失敗）；同時帶進表格格式保留與 typed 重寫的多項修正（需要 CLI 0.15.1）

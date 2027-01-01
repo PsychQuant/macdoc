@@ -65,24 +65,29 @@ final class MarkdownMathScannerTests: XCTestCase {
                 )
             )
         })
-        let searchPrefix = scanned.placeholderSearchPrefix
-        let (_, match) = assertRoughlyLinear(
-            largeSize: 10_000,
-            input: { String(repeating: publicPrefix, count: $0) },
-            run: { text in
-                MarkdownInlineMathMatcher.nextMatch(
-                    in: text,
-                    from: text.startIndex,
-                    tokensByPlaceholder: tokens,
-                    searchPrefix: searchPrefix,
-                    maximumPlaceholderLength: tokens.keys.map(\.count).max() ?? 0
-                )
-            }
-        )
+        let searchPrefix = try XCTUnwrap(scanned.placeholderSearchPrefix)
+        XCTAssertTrue(searchPrefix.contains("FIXED"))
+        XCTAssertFalse(searchPrefix.contains("0TOKEN"))
 
-        XCTAssertTrue(try XCTUnwrap(searchPrefix).contains("FIXED"))
-        XCTAssertFalse(try XCTUnwrap(searchPrefix).contains("0TOKEN"))
-        XCTAssertNil(match)
+        // The public prefix alone is never a candidate. The search prefix is
+        // one every time, and none of them is a token, so the matcher's loop
+        // runs once per repetition (macdoc#363).
+        for unit in [publicPrefix, searchPrefix + "x\u{E000}"] {
+            let (_, match) = assertRoughlyLinear(
+                largeSize: 10_000,
+                input: { String(repeating: unit, count: $0) },
+                run: { text in
+                    MarkdownInlineMathMatcher.nextMatch(
+                        in: text,
+                        from: text.startIndex,
+                        tokensByPlaceholder: tokens,
+                        searchPrefix: searchPrefix,
+                        maximumPlaceholderLength: tokens.keys.map(\.count).max() ?? 0
+                    )
+                }
+            )
+            XCTAssertNil(match)
+        }
     }
 
     func testInlineTokenRecordsBodyKindAndOneBasedLocation() throws {

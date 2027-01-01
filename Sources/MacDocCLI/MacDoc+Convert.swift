@@ -6,6 +6,7 @@ import WordToHTML
 import HTMLToMD
 import HTMLToWord
 import MDToHTML
+import MDToPDF
 import MDToWord
 import SRTToHTML
 import PDFToMD
@@ -93,6 +94,13 @@ extension MacDoc {
             let ext = inputURL.pathExtension.lowercased()
             let target = to.lowercased()
 
+            // Markdown → PDF 自己列出不適用的選項，而且要排在下面幾個通用檢查之前：
+            // 那些檢查各自只報一個選項，會讓使用者改一個、再被擋一個。
+            let isMarkdownToPDF = ["md", "markdown"].contains(ext) && target == "pdf"
+            if isMarkdownToPDF {
+                try validateMarkdownPDFOptions()
+            }
+
             if (profile != nil || documentConfig != nil) && target != "docx" {
                 throw ValidationError("--profile 與 --document-config 只支援轉換為 DOCX")
             }
@@ -143,6 +151,10 @@ extension MacDoc {
 
             case ("md", "docx"), ("markdown", "docx"):
                 try convertMDToWord(inputURL: inputURL)
+
+            case ("md", "pdf"), ("markdown", "pdf"):
+                // 排版用的是 AppKit 的文字類別，在主執行緒上跑；async 的 run() 本身不保證在主執行緒。
+                try await convertMDToPDF(inputURL: inputURL)
 
             case ("srt", "html"):
                 try convertSRTToHTML(inputURL: inputURL)
@@ -534,6 +546,91 @@ extension MacDoc {
 
             try pdfData.write(to: outputURL)
             FileHandle.standardError.write(Data("已寫入: \(outputURL.path)\n".utf8))
+        }
+
+        // MARK: - Markdown → PDF
+
+        @MainActor
+        private func convertMDToPDF(inputURL: URL) throws {
+            // 先決定輸出路徑：--stdout 在這裡被拒絕，轉換還沒開始。
+            let outputURL = try resolveBinaryOutputURL(inputURL: inputURL, ext: "pdf")
+            let converted: MarkdownPDFConverter.Output
+            do {
+                converted = try MarkdownPDFConverter().convert(input: inputURL)
+                try converted.data.write(to: outputURL)
+            } catch {
+                throw PrintableError(description: Self.printable(MacDoc.message(for: error)))
+            }
+            FileHandle.standardError.write(Data("已寫入: \(Self.printable(outputURL.path))\n".utf8))
+            for warning in converted.warnings {
+                FileHandle.standardError.write(Data("警告：\(Self.message(for: warning))\n".utf8))
+            }
+        }
+
+        /// 轉換器只回報發生了什麼；怎麼對使用者說由這裡決定。
+        private static func message(for warning: ConversionWarning) -> String {
+            switch warning {
+            case .networkImageNotFetched(let url):
+                return "不下載網路圖片，改顯示替代文字：\(printable(url))"
+            case .imageNotFound(let path):
+                return "找不到圖片：\(printable(path))"
+            case .imageUnreadable(let path):
+                return "無法讀取圖片：\(printable(path))"
+            case .pageOverflow(let page):
+                // 排版引擎的頁碼從 0 起算，給人看的從 1 起算。
+                return "第 \(page + 1) 頁有表格列超過一頁的高度，內容可能沒有完整顯示"
+            }
+        }
+
+        /// 錯誤訊息裡的檔名也可能含控制字元；換掉之後以原本的方式結束。
+        private struct PrintableError: Error, CustomStringConvertible {
+            let description: String
+        }
+
+        /// 路徑、網址與檔名可能含換行、終端機的控制序列，或改變顯示方向的字元。印出前
+        /// 換成 `\u{XX}` 的寫法，一則訊息就維持一行，看到的順序也是真正的順序。
+        private static func printable(_ text: String) -> String {
+            var result = ""
+            for scalar in text.unicodeScalars {
+                if changesDisplay(scalar) {
+                    result += "\\u{" + String(scalar.value, radix: 16, uppercase: true) + "}"
+                } else {
+                    result.unicodeScalars.append(scalar)
+                }
+            }
+            return result
+        }
+
+        /// 控制字元、行分隔與段落分隔字元（U+2028、U+2029），以及方向控制字元
+        /// （Unicode 的 Bidi_Control 屬性）。
+        private static func changesDisplay(_ scalar: Unicode.Scalar) -> Bool {
+            switch scalar.properties.generalCategory {
+            case .control, .lineSeparator, .paragraphSeparator:
+                return true
+            default:
+                return scalar.properties.isBidiControl
+            }
+        }
+
+        /// Markdown → PDF 用不到的選項一律拒絕並點名，不默默忽略：被忽略的選項看起來
+        /// 會像是輸出有 bug。
+        private func validateMarkdownPDFOptions() throws {
+            var unsupported: [String] = []
+            if css != nil { unsupported.append("--css") }
+            if full { unsupported.append("--full") }
+            if frontmatter { unsupported.append("--frontmatter") }
+            if hardBreaks { unsupported.append("--hard-breaks") }
+            if htmlExtensions { unsupported.append("--html-extensions") }
+            if math != nil { unsupported.append("--math") }
+            if profile != nil { unsupported.append("--profile") }
+            if documentConfig != nil { unsupported.append("--document-config") }
+            if model != nil { unsupported.append("--model") }
+            if allowNetwork { unsupported.append("--allow-network") }
+            guard unsupported.isEmpty else {
+                throw ValidationError(
+                    "Markdown → PDF 不支援這些選項：\(unsupported.joined(separator: ", "))"
+                )
+            }
         }
 
         // MARK: - Helpers

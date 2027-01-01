@@ -57,14 +57,14 @@ extension MacDoc.Word.Form {
     struct Classify: ParsableCommand {
         static let configuration = CommandConfiguration(
             commandName: "classify",
-            abstract: "列出帶 w14:paraId 的段落與類型（list-checkbox / checkbox-line / table-field / body）"
+            abstract: "列出帶 w14:paraId 的段落與類型（list-checkbox / checkbox-line / table-field / body）。table-field 也包含標籤格。缺少識別碼的段落數會列在 stderr"
         )
 
         @Argument(help: "輸入的 .docx 檔案")
         var input: String
 
         @Flag(name: .customLong("grid"),
-              help: "在類型與文字之間多印一欄：段落所在儲存格在表格格線上的位置（t<表格>:r<列>c<欄>，合併儲存格寫範圍），供 apply --table-defaults 點名欄列；不在儲存格裡的段落印 -，格線無法判讀的表格印 t<表格>:?")
+              help: "在類型與文字之間多印一欄：段落所在儲存格在表格格線上的位置（t<表格>:r<列>c<欄>，合併儲存格寫範圍），供 apply --table-defaults 點名欄列；不在儲存格裡的段落印 -，讀不出位置的段落印 t<表格>:?（整張表的格線讀不出，或只有那個儲存格不在格線上）")
         var grid = false
 
         func run() throws {
@@ -81,7 +81,12 @@ extension MacDoc.Word.Form {
                     FileHandle.standardError.write(Data(
                         "note: \(DocxPackage.numberingPart) 無法解析，略過 list-checkbox 判定\n".utf8))
                 }
-                let paragraphs = try FormClassifier.classify(documentXML: Array(document.data),
+                let xml = Array(document.data)
+                // In DocxForm 3.21 classify omits only paragraphs without the
+                // attribute. Count before filtering malformed IDs below. Keep
+                // the temporary index out of scope while classify builds its own.
+                let paragraphCount = try XMLTagIndex(xml).elements(named: "w:p").count
+                let paragraphs = try FormClassifier.classify(documentXML: xml,
                                                              numberingXML: numbering.map { Array($0.data) },
                                                              withCells: grid)
                 // A w14:paraId is eight hexadecimal digits. Any other value comes
@@ -120,6 +125,11 @@ extension MacDoc.Word.Form {
                         ? "，座標印 t\(table):?；如果是格線讀不出，apply --table-defaults 會說明原因"
                         : "；其中帶 w14:paraId 的段落都因 paraId 不合格而略過，沒有印在輸出裡"
                     FileHandle.standardError.write(Data("note: 第 \(table) 張表格有段落的欄列位置無法判讀\(rest)\n".utf8))
+                }
+                let missing = paragraphCount - paragraphs.count
+                if missing > 0 {
+                    FileHandle.standardError.write(Data(
+                        "note: 有 \(missing) 個段落缺少 w14:paraId，未列出。請用 Word 另存為新的 .docx，再執行 classify 確認識別碼。\n".utf8))
                 }
                 if skipped > 0 {
                     FileHandle.standardError.write(Data(
@@ -169,7 +179,7 @@ extension MacDoc.Word.Form {
         var fields: [String] = []
 
         @Option(name: .customLong("field-size"),
-                help: ArgumentHelp("填寫欄字級（pt，0.5 為單位）；省略時取指定欄位字級的眾數，同票取大",
+                help: ArgumentHelp("填寫欄字級（pt，0.5 為單位）。省略時只統計明確指定的字級，取眾數，同票取大。繼承自樣式或文件預設的字級不計入",
                                    valueName: "pt"))
         var fieldSize: String?
 
@@ -260,7 +270,7 @@ extension MacDoc.Word.Form {
             if let outcome {
                 if let size = outcome.fieldSize, outcome.fieldSizeWasDerived {
                     FileHandle.standardError.write(Data(
-                        "填寫欄字級：\(size.pointsDescription)（取指定欄位字級的眾數；可用 --field-size 指定）\n".utf8))
+                        "填寫欄字級：\(size.pointsDescription)（只取明確指定的字級計算眾數，未計入繼承的字級。可用 --field-size 指定）\n".utf8))
                 }
                 if outcome.skippedCheckboxRuns > 0 {
                     FileHandle.standardError.write(Data(

@@ -105,6 +105,17 @@ final class MarkdownOMathConversionTests: XCTestCase {
         XCTAssertEqual(try paragraph.nodes(forXPath: ".//w:hyperlink//m:oMath").count, 1)
     }
 
+    /// macdoc#361
+    func testMathInALinkLabelKeepsTheFormattingAroundItAndReachesTheTitle() throws {
+        let markdown = "# On [**a** $x$ b](https://a.example) and [$y$](#y) end"
+        let converter = MarkdownToWordConverter(mathMode: .omath)
+        let document = try XMLDocument(data: Data(try documentXML(markdown: markdown, converter: converter).utf8))
+
+        XCTAssertEqual(try document.nodes(forXPath: "//w:hyperlink/w:r[w:rPr/w:b]/w:t").compactMap(\.stringValue), ["a"])
+        XCTAssertEqual(try document.nodes(forXPath: "//w:hyperlink/m:oMath").count, 2)
+        XCTAssertEqual(try converter.convertMarkdown(markdown).properties.title, "On a x b and y end")
+    }
+
     /// macdoc#350: a formula inside `<sup>`/`<sub>` was written at normal size.
     func testFormulaInsideSupOrSubIsRaisedOrLowered() throws {
         XCTAssertEqual(try pieces("x<sup>$n+1$</sup>"), ["x", "sSup(n+1)"])

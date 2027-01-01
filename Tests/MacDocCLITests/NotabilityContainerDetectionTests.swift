@@ -64,11 +64,14 @@ final class NotabilityContainerDetectionTests: XCTestCase {
 
         FileManager.default.createFile(atPath: file.path, contents: Data("not-a-zip".utf8))
         let handle = try FileHandle(forWritingTo: file)
-        try handle.truncate(atOffset: 256 * 1_024 * 1_024)
+        // A sparse file takes no disk space, and reading this much takes many
+        // seconds even at memory speed. With 256 MB a full read stayed below the
+        // limit here.
+        try handle.truncate(atOffset: 64 * 1_024 * 1_024 * 1_024)
         try handle.close()
 
         // CPU time of this thread, not wall-clock time: a busy machine must not
-        // fail the test (macdoc#348). Scanning all 256 MB takes far longer.
+        // fail the test (macdoc#348).
         let started = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         let generation = NotabilityContainerDetector.classify(at: file)
         let cpuNanoseconds = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - started

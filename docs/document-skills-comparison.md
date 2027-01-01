@@ -4,9 +4,9 @@
 > `skills/docx`、`skills/pptx`、`skills/xlsx`、`skills/pdf` 四個資料夾；upstream 會持續改動，引用的路徑與
 > 行為以這個 commit 為準。macdoc 這一側以 main `34c02f1` 的檔案與規格為準。
 >
-> 方法：只讀原始檔，也沒有複製它的程式碼；除了 §3 註明的一個檢查，沒有執行 upstream 的腳本。讀過的是四份 `SKILL.md`、
+> 方法：只讀原始檔，也沒有複製它的程式碼；只執行過 §9 列出的兩個檢查，沒有執行 upstream 的其他腳本。讀過的是四份 `SKILL.md`、
 > `pdf/FORMS.md` 的大綱、各腳本的檔頭說明，以及 `scripts/office/validators/` 各檢查的名稱與錯誤訊息；
-> 除了 §3 註明的那個檢查，沒有逐行讀實作，也沒有讀 `pdf/REFERENCE.md` 與 XSD 本身。沒有核對的地方在文中寫明，並彙整在 §9。
+> 除了那兩個檢查，沒有逐行讀實作，也沒有讀 `pdf/REFERENCE.md` 與 XSD 本身。沒有核對的地方在文中寫明，並彙整在 §9。
 >
 > 授權：四個資料夾各附 `LICENSE.txt`，內容是 Apache License 2.0；upstream 的 README 也寫這四個 skill
 > 以 Apache 2.0 開放。要引用它的文字或程式時保留授權與出處。macdoc 的實作仍用 Swift，不搬 Python。
@@ -37,7 +37,8 @@
 xlsx 一類只印出「不做 XSD 驗證」就以 0 結束，什麼都沒檢查，所以 #135、#244 沒有現成的驗證可以參考：
 
 - 每個 XML part 格式正確；`mc:Ignorable` 列出的前綴都有宣告。
-- 該唯一的 id 沒有重複（註解、書籤、投影片、母片、版面配置、投影片上的圖形等；docx 裡圖形的 `wp:docPr` id 不檢查）。
+- 該唯一的 id 沒有重複（註解、書籤、投影片、母片、版面配置等）。圖形實際上不會查到：docx 的 `wp:docPr` id
+  不在檢查範圍；投影片上的圖形，它讀的是 `p:sp` 自己的 id 屬性，但 id 寫在 `p:cNvPr`，所以兩個圖形同為 id 5 也會通過（合成檔實跑）。
 - `.rels` 指到的檔案都存在；relationship id 不重複，文件裡引用的 `r:id` 都找得到，型別也對。
 - `[Content_Types].xml` 的宣告：只查八種根元素的 XML part（`sld`、`sldLayout`、`sldMaster`、`presentation`、`document`、
   `workbook`、`worksheet`、`theme`）與非 XML 檔的副檔名。沒登記的 `comments.xml`、`footnotes.xml` 抓不到。
@@ -75,8 +76,8 @@ upstream 自己寫明「通過不代表檔案有效」：有些 PowerPoint 會�
 | `validate_id_constraints` | `w14:paraId` 必須小於 `0x80000000`；`durableId` 也有上限 | `ooxml-script-transcode` 規格已要求**自動產生**的 paraId 落在 `0x00000000` 與 `0x80000000` 之間（不含兩端） | **手寫的 paraId 工具不檢查**：`mdocx-author` skill（PR #341）已寫明範圍 `00000001` 到 `7FFFFFFF`；`word render`（0.17.0 實測）把 `FFFFFFFF` 與重複的 paraId 都照樣寫出、以 0 結束，應該拒絕或警告（#324） |
 | `validate_style_ids` | 編輯讓 `styles.xml` 的同一個 style id 多定義一次時報錯，理由是 Word 只用最後一個，不會警告；原檔本來就有的重複會放行，沒有給 `--original` 時不檢查 | `defineStyle` 操作以第一個定義為準：同一個 id 再定義一次時不寫出、也不警告（`ooxml-operation-log` 規格如此寫，0.17.0 實測相同） | 手寫腳本把同一個樣式定義成兩種樣子（#324）、來源檔本來就有重複的樣式 id（#338）時會遇到，列入那兩張的測試 |
 | `validate_comment_markers` | 只查兩件事：`commentRangeStart` 與 `commentRangeEnd` 成對；文件裡每個標記（含 `commentReference`）的 id 在 `comments.xml` 都有條目。反過來不查 | `word form apply` 刪除時會留下沒有引用的註解條目，或只剩引用（#262） | 這兩種情形它**都會放行**（單獨取出這個函式，以合成檔執行確認），#262 要自己定判準 |
-| `validate_deletions`／`validate_insertions` | `w:del` 裡必須用 `w:delText`（與 `w:delInstrText`），`w:ins` 裡不該有不在 `w:del` 內的 `w:delText` | `docx-revision-parsing` 規格管讀取；PR #243 的腳本寫修訂 | PR #243 合併後就有：腳本在刪除的 run 寫 `w:delText`，測試依修訂種類檢查標籤 |
-| `RedliningValidator`（`--author`） | 比對原檔與改後的文字，找出沒有包在 `w:ins`／`w:del` 裡的改動；不論作者，`--author` 只標示這是修訂工作，不用來過濾 | PR #243 的腳本在寫出前做 reject-all／accept-all 的比對，範圍內更嚴 | PR #243 合併後就有，不必另外補 |
+| `validate_deletions`／`validate_insertions` | `w:del` 裡必須用 `w:delText`（與 `w:delInstrText`），`w:ins` 裡不該有不在 `w:del` 內的 `w:delText` | `docx-revision-parsing` 規格管讀取；PR #243 的腳本寫修訂 | 已有（PR #243，2026-12-25 合併）：腳本在刪除的 run 寫 `w:delText`，測試依修訂種類檢查標籤 |
+| `RedliningValidator`（`--author`） | 比對原檔與改後的文字，找出沒有包在 `w:ins`／`w:del` 裡的改動；不論作者，`--author` 只標示這是修訂工作，不用來過濾 | PR #243 的腳本在寫出前做 reject-all／accept-all 的比對，範圍內更嚴 | 已有（PR #243，2026-12-25 合併），不必另外補 |
 
 ## 4. pptx：會讓檔案損毀或被要求修復的寫法
 
@@ -185,7 +186,7 @@ raw channel 的重播）有沒有可能寫出資料夾條目，**沒有核對**�
 
 ## 9. 沒有讀、沒有驗證的部分
 
-- upstream 的腳本只單獨執行過 `validate_comment_markers` 這一個函式（§3）；「會讓檔案損毀」這類說法是它的主張，macdoc 這邊沒有重現。
+- upstream 的腳本只單獨執行過兩個檢查：`validate_comment_markers`（§3）與 `validate_unique_ids`（§2，書籤、`wp:docPr` 與投影片圖形的 id）；「會讓檔案損毀」這類說法是它的主張，macdoc 這邊沒有重現。
 - 沒有讀 `pptx-swift` 的實作，`ooxml-swift` 只查了 §3 寫明實測的兩點；凡是寫「要核對」「沒有核對」的地方都是問題，不是結論。
 - 沒有讀 XSD 檔與 `pdf/REFERENCE.md`；`pdf/FORMS.md` 只讀了大綱與開頭。
 - 「libxml2 能做 XML Schema 驗證」與「PDFKit 能讀寫表單欄位的值」來自對系統函式庫的一般認識，沒有寫程式試過。

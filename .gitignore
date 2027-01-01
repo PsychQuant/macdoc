@@ -44,6 +44,7 @@ packages/*
 !packages/html-to-word-swift/
 !packages/marker-word-converter-swift/
 !packages/md-to-html-swift/
+!packages/md-to-pdf-swift/
 !packages/md-to-word-swift/
 !packages/pdf-to-docx-swift/
 !packages/pdf-to-md-swift/

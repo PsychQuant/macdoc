@@ -48,7 +48,7 @@ const doc = new Document({
 - 沒有 stable identity 機制（builder 不知道自己對應 Word 內哪個 paraId）
 
 **對應 macdoc 哪一層**：
-`word-builder-swift` 是其 1:1 Swift 移植，定位是 macdoc 的「便利寫作 API」入口，而**不是** word-aligned 的 source of truth。
+`word-builder-swift` 0.9.0 以前是其 1:1 Swift 移植，1.0.0 起改為 lens 模型（`LensDocument` 加上 edit）；定位一直是 macdoc 的「便利寫作 API」入口，而**不是** word-aligned 的 source of truth。
 
 ### 1.2 python-docx — Tree-Backed Wrapper
 
@@ -229,7 +229,7 @@ def text(self, text: str):
 
 |library|更新頻率|為什麼還留|
 |---|---|---|
-|`docx-js`| 一季 pull 一次 | `word-builder-swift` 1:1 mirror，要追上游 API 變動 |
+|`docx-js`| 一季 pull 一次 | 查 OOXML 結構的寫法；`word-builder-swift` 1.0.0 起不再對應它的 API，不必追上游變動 |
 |`python-docx`| 一季 pull 一次 | `ooxml-swift` Phase 1-3 設計時持續對照；Phase 完成後降低頻率 |
 |`pandoc`| 半年 pull 一次 | 邊界 case reference,主要看穩定 release 版本而非 main |
 

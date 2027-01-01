@@ -21,7 +21,7 @@ git clone --depth 1 https://github.com/anthropics/skills.git anthropic-skills   
 
 | 路徑 | 類型 | Upstream | 用途 |
 |------|------|----------|------|
-| `docx-js/` | git repo | https://github.com/dolanmiu/docx | Node.js OOXML 函式庫。`word-builder-swift` 是其 1:1 Swift 移植,寫新 API 前先看 JS 對應實作。**典範:typed builder** |
+| `docx-js/` | git repo | https://github.com/dolanmiu/docx | Node.js OOXML 函式庫。`word-builder-swift` 0.9.0 以前是其 1:1 Swift 移植,1.0.0 起改為 lens 模型,不再對應。**典範:typed builder** |
 | `python-docx/` | git repo | https://github.com/python-openxml/python-docx | Python + lxml 的 OOXML 函式庫。**典範:tree-backed wrapper**——每個 `Document` / `Paragraph` / `Run` 包一個 lxml `_Element`,typed accessor 讀寫該 element。`word-aligned-state-sync` 的 Phase 1 (typed views as tree projections) 直接對照它。詳見 `docs/docx-libraries-comparison.md` |
 | `python-pptx/` | git repo | https://github.com/scanny/python-pptx | Python 的 PresentationML 函式庫。只作為 **API 形狀參考**：`Cm`／`Emu`／`Length` 這類量測單位 util 的設計，對應 `pptx-swift` 的公分幾何模組（v0.2.0+，PsychQuant/macdoc#90）。**不移植任何程式碼** |
 | `mlx-swift-lm/` | git repo | https://github.com/ml-explore/mlx-swift-lm | Apple MLX Swift LLM runtime。`pdf-to-latex-swift` Phase 1 的 local GLM-OCR backend 用它載模型 |
@@ -35,7 +35,7 @@ git clone --depth 1 https://github.com/anthropics/skills.git anthropic-skills   
 
 ### docx-js → `word-builder-swift`
 
-`word-builder-swift` 的設計原則是「1:1 mirror of docx.js 9.6.x」。寫 `Paragraph`、`Table`、`Run`、`SectionProperties` 等 builder API 時,先看 `docx-js/src/file/<component>` 對應的 TypeScript 類別,確認參數名、chain 行為、預設值。
+`word-builder-swift` 0.9.0 以前是「1:1 mirror of docx.js 9.6.x」;1.0.0 移除了那套 API,改為包著 `OOXMLSwift.WordDocument` 的 `LensDocument` 加上一連串 edit,參數名與預設值不必再對照 docx-js。docx-js 現在用來查「某個 OOXML 結構別人怎麼寫出來」。
 
 關鍵參考路徑:
 - `docx-js/src/file/document/` — 文件根結構

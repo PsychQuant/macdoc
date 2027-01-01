@@ -164,14 +164,26 @@ final class MarkdownToWordConverterTests: XCTestCase {
     }
 
     /// Texts of the `<w:t>` elements under the nodes `xpath` selects, in document order.
+    ///
+    /// On macOS `XMLDocument` drops text that is only whitespace, whatever the
+    /// options and whether or not the element says `xml:space="preserve"`. Such
+    /// texts are marked in the raw XML before parsing and read back as spaces. A
+    /// `<w:t>` without `xml:space="preserve"` is left alone: Word drops its
+    /// spaces too, so they have to be missing from the result.
     private func texts(_ xml: String, xpath: String = "//w:p") throws -> [String] {
-        let document = try XMLDocument(data: Data(xml.utf8), options: [.nodePreserveAll])
+        let space = "\u{E000}"
+        var marked = xml
+        while let blank = marked.range(of: #"(?<=<w:t xml:space="preserve">) +(?=</w:t>)"#, options: .regularExpression) {
+            let length = marked.distance(from: blank.lowerBound, to: blank.upperBound)
+            marked.replaceSubrange(blank, with: String(repeating: space, count: length))
+        }
+        let document = try XMLDocument(data: Data(marked.utf8), options: [.nodePreserveAll])
         // Walked by hand: a relative `.//w:t` on a node of `XMLDocument`
         // also returns matches from the paragraphs of later table rows.
         func collect(_ node: XMLNode) -> String {
             node.name == "w:t" ? (node.stringValue ?? "") : (node.children ?? []).map(collect).joined()
         }
-        return try document.nodes(forXPath: xpath).map(collect)
+        return try document.nodes(forXPath: xpath).map { collect($0).replacingOccurrences(of: space, with: " ") }
     }
 
     /// macdoc#347: an external link was written once in place and once more at
@@ -233,6 +245,60 @@ final class MarkdownToWordConverterTests: XCTestCase {
             try texts(xml, xpath: "//w:hyperlink/w:r[w:rPr/w:rStyle/@w:val='Hyperlink' and w:rPr/w:color/@w:val='0563C1' and w:rPr/w:u/@w:val='single']"),
             ["R", "2", " value"]
         )
+    }
+
+    /// macdoc#361: bold, italics and strikethrough of the label were lost, and
+    /// so was the formatting around the link.
+    func testLinkLabelKeepsItsFormatting() throws {
+        for target in ["https://example.com", "#part"] {
+            let xml = try documentXML("x **o [a **b** *c* ~~d~~ ***e***](\(target))** [p](\(target))")
+            func label(_ formatting: String) throws -> [String] {
+                try texts(xml, xpath: "//w:hyperlink/w:r[w:rPr/w:rStyle/@w:val='Hyperlink'][\(formatting)]")
+            }
+            XCTAssertEqual(try texts(xml, xpath: "//w:hyperlink"), ["a b c d e", "p"], target)
+            XCTAssertEqual(try label("not(w:rPr/w:b)"), ["p"], target)
+            XCTAssertEqual(try label("w:rPr/w:i"), ["c", "e"], target)
+            XCTAssertEqual(try label("w:rPr/w:strike"), ["d"], target)
+            // Single spaces that are runs of their own: two in the label, one
+            // between the links. Word keeps them only with `xml:space="preserve"`.
+            XCTAssertEqual(xml.components(separatedBy: #"<w:t xml:space="preserve"> </w:t>"#).count - 1, 3, target)
+        }
+        let xml = try documentXML("[a **b**](https://example.com)")
+        XCTAssertEqual(try texts(xml, xpath: "//w:hyperlink/w:r[w:rPr/w:b]"), ["b"])
+        XCTAssertEqual(try texts(xml, xpath: "//w:hyperlink/w:r[not(w:rPr/w:b)]"), ["a "])
+    }
+
+    /// The target of a link within the document is an attribute value, so the
+    /// characters XML reserves have to be escaped in it.
+    func testInternalLinkTargetIsEscaped() throws {
+        let xml = try documentXML(#"See [part](<#a"b&c'd>) and [next](#x)."#)
+        XCTAssertEqual(try texts(xml, xpath: "//w:hyperlink"), ["part", "next"])
+        let anchors = try XMLDocument(data: Data(xml.utf8)).nodes(forXPath: "//w:hyperlink/@w:anchor")
+        XCTAssertEqual(anchors.map { $0.stringValue ?? "" }, [#"a"b&c'd"#, "x"])
+    }
+
+    /// macdoc#361: a hard break in a label was a newline inside `<w:t>`, which
+    /// Word shows as a space.
+    func testHardBreakInALinkLabelIsABreak() throws {
+        for target in ["https://example.com", "#part"] {
+            let document = try XMLDocument(data: Data(try documentXML("[one  \n**two**](\(target))").utf8))
+            let children = try document.nodes(forXPath: "//w:hyperlink/w:r").map { node in
+                try node.nodes(forXPath: "./w:br").isEmpty ? (node.stringValue ?? "") : "<br>"
+            }
+            XCTAssertEqual(children, ["one", "<br>", "two"], target)
+        }
+    }
+
+    /// macdoc#361: the title taken from the first heading left out its links.
+    func testInferredTitleIncludesLinkText() throws {
+        for (markdown, title) in [
+            ("# About [Site](https://example.com) here", "About Site here"),
+            ("# About [**the** part](#x) here", "About the part here"),
+            ("# [Site](https://example.com)", "Site"),
+            ("# No link", "No link"),
+        ] {
+            XCTAssertEqual(try converter.convertMarkdown(markdown).properties.title, title)
+        }
     }
 
     func testFencedCodeBlocksUseMonospaceAndShading() throws {

@@ -12,12 +12,14 @@ struct ErrorHandlingTests {
         #expect(!combined.isEmpty, "should produce an error message")
     }
 
+    /// spec-example: e2e-conversion-routes / subtitle fixture to Markdown
     @Test("Unsupported format pair returns non-zero exit code")
     func unsupportedFormatPair() throws {
-        let input = FixtureManager.markdownFile()
-        // md → pdf 不是支援的路由
-        let result = try CLITestHelper.convert(to: "pdf", input: input)
+        let input = FixtureManager.srtFile()
+        // srt → md 不是支援的路由。這裡原本用 md → pdf 當例子，那條路由在 #305 之後存在了。
+        let result = try CLITestHelper.convert(to: "md", input: input)
         #expect(!result.succeeded, "unsupported route should fail")
+        #expect(result.stderr.contains("不支援從 .srt 轉換到 md"), "stderr: \(result.stderr)")
     }
 
     @Test("Missing --to flag returns argument parser error")

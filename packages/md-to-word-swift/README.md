@@ -25,7 +25,7 @@ This package keeps the conversion path direct: Markdown AST is mapped into nativ
 
 ```swift
 import Foundation
-import MDToWordSwift
+import MDToWord
 
 let converter = MarkdownToWordConverter()
 try converter.convertToFile(

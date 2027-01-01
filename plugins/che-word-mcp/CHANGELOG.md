@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > 看起來完整、實際上是我推測的內容。要查那段請直接看
 > `git log -- plugins/che-word-mcp/`。
 
+## [5.0.0] - 2026-12-26
+
+### Changed
+
+- binary 4.10.0 → 5.0.0。細節見上游的 CHANGELOG。
+
 ## [4.10.1] - 2026-12-25
 
 ### Added

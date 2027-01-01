@@ -354,6 +354,31 @@ final class APAStylerTests: XCTestCase {
         XCTAssertEqual(a.title, "Main: GitHub basics for all")
     }
 
+    // MARK: - Math keeps its letter case (macdoc#362)
+
+    func testSentenceCaseLeavesMathAlone() {
+        for (title, expected) in [
+            ("On the $F(x)$ Test", "On the $F(x)$ test"),
+            ("$$ f''(x) $$ and Bounds", "$$ f''(x) $$ and bounds"),
+            ("$2$ Groups Of $N$ People", "$2$ Groups of $N$ people"),
+            ("Bounds For $P(A | B)$: The $Q$-Test", "Bounds for $P(A | B)$: The $Q$-test"),
+            ("The $\\Sigma X_{AB}$ Of {SEM} Models", "The $\\Sigma X_{AB}$ of SEM models"),
+            ("Prove $\\mathrm{Var}(X)$ And $\\{A, B\\}$ Rules", "Prove $\\mathrm{Var}(X)$ and ${A, B}$ rules"),
+            ("{On $F$ Tests} And More", "On $F$ Tests and more"),
+            ("A \\$5 Question And A \\$6 Answer", "A $5 question and a $6 answer"),
+            ("A $5 Question", "A $5 question"),
+            // A capital joined to math is a symbol, not a one-letter word.
+            ("The H$_2$O Molecule", "The H$_2$O molecule"),
+            ("Voltage-Gated K$^+$ Channels", "Voltage-gated K$^+$ channels"),
+            ("Vitamin B$_{12}$ And C$_4$ Plants", "Vitamin B$_{12}$ and C$_4$ plants"),
+            ("K$^+$ Channels In A $T$ Cell", "K$^+$ channels in a $T$ cell"),
+            ("Costs Of A{\\$5} Bill", "Costs of a$5 bill"),
+        ] {
+            XCTAssertEqual(sentenceCaseText(title), expected)
+        }
+        XCTAssertEqual(plainText("Journal of $X_{AB}$ {SEM}"), "Journal of $X_{AB}$ SEM", "math keeps its braces")
+    }
+
     // MARK: - " and " inside braces does not split names (macdoc#202)
 
     func testCorporateNameContainingAndIsOneAuthor() {
