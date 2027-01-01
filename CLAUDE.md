@@ -35,7 +35,7 @@ This file provides guidance to Claude Code when working with code in this reposi
 
 **macdoc** 是一個原生 macOS 文件處理工具集，專注於文件格式解析、轉換和 OCR 功能。整個專案使用 Swift 開發，充分利用 Apple 平台的原生能力。
 
-本 repo 同時是 **Claude Code plugin marketplace**（`.claude-plugin/marketplace.json` + `plugins/`，2026-07 起，#112）：發布 `che-word-mcp`、`che-pdf-mcp`、`che-pptx-mcp`、`macdoc`、`docflow`、`che-latex-mcp` 六個 plugins（`docflow` 2026-11、`che-latex-mcp` 2026-12 由 psychquant-claude-plugins 移入，#256、#258），使用者以 `claude plugin marketplace add PsychQuant/macdoc` 安裝。注意 `plugins/`（plugin shells，正常入版控）與 `packages/`（部分套件在本 repo 追蹤、其餘是 gitignored 的本地 clone，見 Package Update Workflow）的差異；MCP shells 的 wrapper 從各 binary repo 的 GitHub Releases 自動下載 binary，安裝前強制驗證 sha256 + Developer ID 簽章鏈（requirement-based codesign，Team `6W377FS7BS`）。**binary-backed plugin 的 binary pin 只在 binary repo 發新 release 後才改，一律用 `scripts/marketplace-pins.sh update <plugin>`**（`make pins-update PLUGIN=…`，#279）：它同時改 `plugin.json`、marketplace 條目、MCP 的 submodule gitlink、plugin 的 CHANGELOG 與 [`docs/marketplace-pin-history.md`](docs/marketplace-pin-history.md)，改完做全表比對，只 commit 不推送。`status`（`make pins-status`）對照 pin、上游最新 release 與本機已安裝版本，不改工作目錄、index 與本機分支，但會 `git fetch`（更新 remote-tracking refs）。`sync-local`（`make pins-sync`）在本機單純落後時快轉、已同步時略過這一步，接著更新本機已安裝的 plugin；本機領先、分岔、有 `index.lock`、有進行中的 git 操作、沒有 upstream、upstream 分支已不在遠端，或狀態無法判定時一律拒絕。有 `binary_version` 的外掛一律用這支腳本更新版號，`harness-devtools:plugin-update` 只用來更新本機安裝。沒有 `binary_version` 的 `docflow` 與 `che-latex-mcp` 不走這支腳本：改了內容就 bump `version`，`plugin.json` 與 marketplace 條目兩處一起改，這兩個可以用 `plugin-update`；che-latex-mcp 帶有 binary，下一次發版同樣照下一段的同號規則。
+本 repo 同時是 **Claude Code plugin marketplace**（`.claude-plugin/marketplace.json` + `plugins/`，2026-07 起，#112）：發布 `che-word-mcp`、`che-pdf-mcp`、`che-pptx-mcp`、`macdoc`、`docflow`、`che-latex-mcp` 六個 plugins（`docflow` 2026-11、`che-latex-mcp` 2026-12 由 psychquant-claude-plugins 移入，#256、#258），使用者以 `claude plugin marketplace add PsychQuant/macdoc` 安裝。注意 `plugins/`（plugin shells，正常入版控）與 `packages/`（部分套件在本 repo 追蹤、其餘是 gitignored 的本地 clone，見 Package Update Workflow）的差異；MCP shells 的 wrapper 從各 binary repo 的 GitHub Releases 自動下載 binary，安裝前強制驗證 sha256 + Developer ID 簽章鏈（requirement-based codesign，Team `6W377FS7BS`）。**binary-backed plugin 的 binary pin 只在 binary repo 發新 release 後才改，一律用 `scripts/marketplace-pins.sh update <plugin>`**（`make pins-update PLUGIN=…`，#279）：它同時改 `plugin.json`、marketplace 條目、MCP 的 submodule gitlink、plugin 的 CHANGELOG 與 [`docs/marketplace-pin-history.md`](docs/marketplace-pin-history.md)，改完做全表比對，只 commit 不推送。它不改文件裡寫的工具數：更新 che-word-mcp 的 pin 之後，跑 `CHE_WORD_MCP_BIN=<新的 CheWordMCP> scripts/tests/che-word-mcp-tool-count.sh`，它拿新 binary 的 `tools/list` 比對各處寫的數字，不同時列出檔案與行號（#301）。數字旁寫的 binary 版本也要改成新的：它和 `binary_version` 不同時，這個檢查不設變數也會失敗，所以 ci-gate 會擋到重新量過為止。`status`（`make pins-status`）對照 pin、上游最新 release 與本機已安裝版本，不改工作目錄、index 與本機分支，但會 `git fetch`（更新 remote-tracking refs）。`sync-local`（`make pins-sync`）在本機單純落後時快轉、已同步時略過這一步，接著更新本機已安裝的 plugin；本機領先、分岔、有 `index.lock`、有進行中的 git 操作、沒有 upstream、upstream 分支已不在遠端，或狀態無法判定時一律拒絕。有 `binary_version` 的外掛一律用這支腳本更新版號，`harness-devtools:plugin-update` 只用來更新本機安裝。沒有 `binary_version` 的 `docflow` 與 `che-latex-mcp` 不走這支腳本：改了內容就 bump `version`，`plugin.json` 與 marketplace 條目兩處一起改，這兩個可以用 `plugin-update`；che-latex-mcp 帶有 binary，下一次發版同樣照下一段的同號規則。
 
 **plugin 與它帶的 binary 一律同號**（MCP server 與 CLI 都算；規定在 harness-devtools 的 `rules/mcp-binary-distribution.md`〈一律同號〉）：先以新號碼發布 binary，再用 `marketplace-pins.sh update` 把 plugin 改成同一個號碼。新號碼要大過 binary 與 plugin 目前的版本；只改了 skill 也一樣，binary 以新號碼重新發布一次。macdoc CLI 因此由 0.18.0 直接到 1.15.0（plugin 當時已經是 1.14.0）。還有兩個 plugin 與 binary 不同號，等下一版 binary 發布時再同步（#382）：che-pdf-mcp，以及 che-latex-mcp（binary 的號碼是 wrapper 的 `DESIRED_VERSION`）。
 
@@ -82,7 +82,7 @@ macdoc/                        # Monorepo 根目錄（同時也是 CLI 專案）
 │   ├── surya-swift/           # Layer 1: OCR 文字辨識
 │   └── pdf-to-latex-swift/    # PDF → LaTeX pipeline（簡化: GLM-OCR + Phase 2）
 ├── mcp/                       # MCP 工具（各自獨立 git repo，.gitignore 忽略）
-│   ├── che-word-mcp/          # Layer 4: Word 文件處理 MCP（248 工具，binary 4.10.0 實測）
+│   ├── che-word-mcp/          # Layer 4: Word 文件處理 MCP（248 工具，binary 5.0.0 實測）
 │   └── che-pdf-mcp/           # Layer 4: PDF 文件處理 MCP（25 工具）
 ├── cli/                       # CLI 實驗專案（預設 .gitignore；FastOCR 為 submodule）
 │   └── FastOCR/               # GLM-OCR PDF→Markdown CLI + 實驗 harness（submodule）
@@ -102,10 +102,10 @@ che-word-mcp ────────┘                       ├──→ ooxm
 macdoc CLI ──→ pdf-to-latex-swift (PDFToLaTeXCore)                      pdf-to-latex-swift
 macdoc CLI ──→ pdf-form-fill-swift ──→ pdf-visual-diff-swift (form overlay + pixel verification, #240)
 pdf-to-latex-swift ──→ pdf-visual-diff-swift (page geometry in compare)
-macdoc CLI ──→ md-to-pdf-swift (MDToPDF ──→ PagedLayout; swift-markdown + TextKit 1 + CoreText + CoreGraphics, #305)
+macdoc CLI ──→ md-to-pdf-swift (MDToPDF ──→ PagedLayout; swift-markdown + swift-cmark + TextKit 1 + CoreText + CoreGraphics, #305)
 macdoc CLI ──→ bib-apa-to-html-swift ──→ bib-apa-swift ──→ biblatex-apa-swift
 macdoc CLI ──→ bib-apa-to-md-swift  ──→ bib-apa-swift ──→ biblatex-apa-swift
-macdoc CLI ──→ word-builder-swift ──→ ooxml-swift (fluent Swift API for .docx, 1:1 mirror of docx.js)
+macdoc CLI ──→ word-builder-swift ──→ ooxml-swift (lens-model authoring API for .docx: `LensDocument` + edits, wraps OOXMLSwift.WordDocument; no longer a docx.js mirror since 1.0.0)
 macdoc CLI ──→ ooxml-swift's DocxForm product (string-level form normalization for `word form`, ZIPFoundation only — does not use OOXMLSwift; ooxml-swift 3.21.0+, moved out of this repo in #274)
 
 che-pdf-mcp
@@ -290,7 +290,7 @@ swift package clean && swift build
 - **Config**：AI 後端設定管理
 - **依賴**：word-to-md-swift + marker-word-converter-swift + word-to-html-swift + html-to-word-swift + md-to-word-swift + md-to-pdf-swift + pdf-to-md-swift + pdf-to-docx-swift + marker-swift + pdf-to-latex-swift + html-to-md-swift + md-to-html-swift + srt-to-html-swift + bib-apa-to-html-swift + bib-apa-to-json-swift + bib-apa-to-md-swift + pdf-visual-diff-swift + pdf-form-fill-swift + ArgumentParser
 
-#### che-word-mcp（248 工具，binary 4.10.0 實測）
+#### che-word-mcp（248 工具，binary 5.0.0 實測）
 - **用途**：Word 文件處理 MCP，讓 Claude 能讀取和分析 Word 文件
 - **功能**：OOXML 讀寫（段落、表格、清單、圖片、樣式）+ Markdown 匯出 + 腳本管線（`export_script` / `get_script_coverage` / `execute_script`——與 `macdoc word reverse` 同一條 ooxml-swift transcoder code path，byte-equal parity 由共享 library 結構保證，見 Spectra change `che-word-mcp-script-pipeline-parity`）
 - **依賴**：ooxml-swift + word-to-md-swift
@@ -512,7 +512,7 @@ swift build
 - `Sources/OOXMLSwift/Models/SemanticAnnotation.swift` - 語義標註定義
 
 ### che-word-mcp
-- `Sources/CheWordMCP/Server.swift` - MCP 伺服器主體（248 工具，binary 4.10.0 實測；script-pipeline handlers 在 ScriptPipelineTools.swift）
+- `Sources/CheWordMCP/Server.swift` - MCP 伺服器主體（248 工具，binary 5.0.0 實測；script-pipeline handlers 在 ScriptPipelineTools.swift）
 - `Package.swift` - 依賴 ooxml-swift + word-to-md-swift
 
 ### che-pdf-mcp

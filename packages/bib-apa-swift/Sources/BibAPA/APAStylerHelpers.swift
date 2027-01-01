@@ -137,14 +137,28 @@ public func formatInitials(_ firstName: String) -> String {
 
 // MARK: - Citation Authors
 
-/// APA 7 in-text citation: 1 → Last; 2 → Last & Last; 3+ → Last et al.
+/// Author portion of a parenthetical citation.
 public func formatCitationAuthors(_ entry: BibEntry) -> String {
+    formatCitationAuthors(entry, twoAuthorJoiner: "&")
+}
+
+/// Whether the list ends in `and others`, as BibTeX writes "et al.". Asked of the
+/// field itself: a parsed name no longer says that `{others}` was in braces.
+private func endsWithOthers(_ entry: BibEntry) -> Bool {
+    guard let raw = field(entry, "AUTHOR") else { return false }
+    return splitNamesAtTopLevel(raw).last?.trimmingCharacters(in: .whitespacesAndNewlines) == "others"
+}
+
+// Join the parsed names directly. An ampersand inside a corporate name
+// belongs to the name even in a narrative citation.
+func formatCitationAuthors(_ entry: BibEntry, twoAuthorJoiner: String) -> String {
     let names = parseAuthors(entry)
     if names.isEmpty { return "Unknown" }
 
     switch names.count {
     case 1: return names[0].lastName
-    case 2: return "\(names[0].lastName) & \(names[1].lastName)"
+    case 2 where endsWithOthers(entry): return "\(names[0].lastName) et al."
+    case 2: return "\(names[0].lastName) \(twoAuthorJoiner) \(names[1].lastName)"
     default: return "\(names[0].lastName) et al."
     }
 }
@@ -256,25 +270,49 @@ public func decodeLaTeX(_ text: String) -> String {
 }
 
 /// Core decoder. Literal braces come back as `literal.open` / `literal.close`.
-/// With `protectUnknown`, a verbatim-kept command is wrapped in a protective
-/// brace pair so sentence case leaves its spelling alone.
+/// With `protectUnknown`, a verbatim-kept command and math (`$…$`, `$$…$$`) are
+/// wrapped in a protective brace pair so sentence case leaves them alone
+/// (macdoc#362 for math).
 func decodeLaTeX(_ text: String, literal: LiteralBraces, protectUnknown: Bool) -> String {
-    guard text.contains("\\") || text.contains("``") || text.contains("''") else { return text }
+    guard text.contains("\\") || text.contains("``") || text.contains("''")
+        || text.contains("$") else { return text }
     let chars = Array(text)
     var out = ""
     var i = 0
-    // `$…$`: two primes in math are a second derivative, not a closing quote.
-    // A lone `$` opens nothing. (`\$` never gets here: escapes take two characters.)
-    var inMath = false
+    // `$…$` and `$$…$$`: two primes in math are a second derivative, not a closing
+    // quote. Math runs up to `mathEnd`; a delimiter that is never closed opens nothing.
+    // (`\$` never gets here: escapes take two characters.)
+    var mathEnd = 0
     while i < chars.count {
-        if chars[i] == "$" { inMath = !inMath && chars[(i + 1)...].contains("$") }
+        if i >= mathEnd, chars[i] == "$" {
+            let length = i + 1 < chars.count && chars[i + 1] == "$" ? 2 : 1
+            if let end = endOfMath(chars, from: i + length, delimiterLength: length) {
+                mathEnd = end
+                if protectUnknown { out += "{" }
+            }
+            // Take the whole delimiter, so the second `$` of `$$` is not read as an opener.
+            out += String(repeating: "$", count: length)
+            i += length
+            continue
+        }
         // TeX quote ligatures: ``…'' prints as “…”, as biblatex renders it (macdoc#248).
         // A single ` or ' is left as written.
-        if !inMath, i + 1 < chars.count {
+        if i >= mathEnd, i + 1 < chars.count {
             if chars[i] == "`", chars[i + 1] == "`" { out.append("\u{201C}"); i += 2; continue }
             if chars[i] == "'", chars[i + 1] == "'" { out.append("\u{201D}"); i += 2; continue }
         }
-        guard chars[i] == "\\", i + 1 < chars.count else { out.append(chars[i]); i += 1; continue }
+        guard chars[i] == "\\", i + 1 < chars.count else {
+            // A brace in math is part of the formula: `$x_{AB}$` is not `$x_AB$`.
+            switch chars[i] {
+            case "{" where i < mathEnd: out.append(literal.open)
+            case "}" where i < mathEnd: out.append(literal.close)
+            default: out.append(chars[i])
+            }
+            i += 1
+            // Math always ends here, on the last `$` of its closing delimiter.
+            if i == mathEnd, protectUnknown { out += "}" }
+            continue
+        }
         let cmd = chars[i + 1]
         if let escaped = latexEscapes[cmd] { out += escaped; i += 2; continue }
         if cmd == "{" { out.append(literal.open); i += 2; continue }
@@ -338,6 +376,22 @@ func decodeLaTeX(_ text: String, literal: LiteralBraces, protectUnknown: Bool) -
         i = k
     }
     return out
+}
+
+/// The index just past the `$` or `$$` that closes math whose content starts at
+/// `start`, or nil when nothing closes it. A backslash escapes the next character, and
+/// a `$` inside a group (`\text{if $x$}`) belongs to that group. Math does not run past
+/// the end of the group it starts in.
+private func endOfMath(_ chars: [Character], from start: Int, delimiterLength: Int) -> Int? {
+    var i = start
+    while i + delimiterLength <= chars.count {
+        if chars[i] == "\\" { i += 2; continue }
+        if chars[i] == "{", let close = matchingBrace(chars, from: i) { i = close + 1; continue }
+        if chars[i] == "}" { return nil }
+        if chars[i..<(i + delimiterLength)].allSatisfy({ $0 == "$" }) { return i + delimiterLength }
+        i += 1
+    }
+    return nil
 }
 
 /// The base character of an accent: a braced group whose content (ignoring
@@ -410,8 +464,9 @@ public func removeProtectiveBraces(_ text: String) -> String {
     String(text.filter { $0 != "{" && $0 != "}" })
 }
 
-/// Split a name list on ` and ` only at brace depth 0: inside `{…}` the word
-/// "and" is part of a corporate name, not a separator (#202).
+/// Split a name list on the word `and` only at brace depth 0: inside `{…}` the
+/// word is part of a corporate name, not a separator (#202). Any white space
+/// around it counts, because a long list is often wrapped after `and`.
 func splitNamesAtTopLevel(_ list: String) -> [String] {
     let chars = Array(list)
     var names: [String] = []
@@ -421,7 +476,8 @@ func splitNamesAtTopLevel(_ list: String) -> [String] {
     while i < chars.count {
         let c = chars[i]
         if c == "{" { depth += 1 } else if c == "}" { depth = max(0, depth - 1) }
-        if depth == 0, c == " ", i + 4 < chars.count, String(chars[i..<(i + 5)]) == " and " {
+        if depth == 0, c.isWhitespace, i + 4 < chars.count,
+           String(chars[(i + 1)..<(i + 4)]) == "and", chars[i + 4].isWhitespace {
             names.append(current); current = ""; i += 5; continue
         }
         current.append(c); i += 1
@@ -437,7 +493,7 @@ public func parseNameList(_ raw: String) -> [AuthorName] {
     let literal = LiteralBraces(avoiding: raw)
     let decoded = decodeLaTeX(raw, literal: literal, protectUnknown: false)
     return splitNamesAtTopLevel(decoded)
-        .map { $0.trimmingCharacters(in: .whitespaces) }
+        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         .filter { !$0.isEmpty }
         .map(parseSingleAuthor)
         .map {
@@ -486,8 +542,16 @@ public func toSentenceCase(_ title: String) -> String {
         segments.append((current, false))
     }
 
+    // Math splits the word it stands in ("H$_2$O"), so a single capital that touches
+    // it looks like a one-letter word. It is a symbol and keeps its case (macdoc#362).
+    func touchesMath(_ index: Int) -> Bool {
+        guard segments.indices.contains(index), segments[index].protected else { return false }
+        let text = segments[index].text
+        return text.count > 1 && text.hasPrefix("$") && text.hasSuffix("$")
+    }
+
     var isFirst = true
-    let processed = segments.map { segment -> String in
+    let processed = segments.enumerated().map { (index, segment) -> String in
         if segment.protected {
             // A protected segment with letters is a word: it stays as written and
             // uses up "first word", so the next word is lowercased (#203).
@@ -496,8 +560,15 @@ public func toSentenceCase(_ title: String) -> String {
         }
 
         let words = segment.text.components(separatedBy: " ")
-        let result = words.enumerated().map { (_, word) -> String in
+        let result = words.enumerated().map { (position, word) -> String in
             if word.isEmpty { return word }
+
+            let joinsMath = (position == 0 && touchesMath(index - 1))
+                || (position == words.count - 1 && touchesMath(index + 1))
+            if joinsMath && word.count == 1 && word != word.lowercased() {
+                isFirst = false
+                return word
+            }
 
             if word.count >= 2 && word == word.uppercased()
                 && word.rangeOfCharacter(from: .lowercaseLetters) == nil {

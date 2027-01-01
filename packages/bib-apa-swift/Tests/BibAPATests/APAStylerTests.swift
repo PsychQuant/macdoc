@@ -4,6 +4,66 @@ import BiblatexAPA
 
 final class APAStylerTests: XCTestCase {
 
+    func testArticleNumberIsNotAPageRange() {
+        for (pages, expected) in [("", "Article e12-34"), ("   ", "Article e12-34"), ("10--19", "10–19")] {
+            let entry = makeEntry(type: "ARTICLE", fields: ["eid": "{e12-34}", "PAGES": pages])
+            guard case .article(let article) = APAStyler.style(entry) else { return XCTFail("Expected article") }
+            XCTAssertEqual(article.articleNumber, "e12-34")
+            XCTAssertEqual(article.locator, expected)
+        }
+        let empty = makeEntry(type: "ARTICLE", fields: ["EID": "  "])
+        guard case .article(let article) = APAStyler.style(empty) else { return XCTFail("Expected article") }
+        XCTAssertNil(article.locator)
+    }
+
+    func testOnlySoftwareAddsVersionAndType() {
+        let cases = [
+            ("software", "2.0", " ", " (Version 2.0)"),
+            ("SOFTWARE", "", "{R} package", " [R package]"),
+            ("SOFTWARE", " ", " ", ""),
+            ("ONLINE", "2.0", "Manual", ""),
+            ("MISC", "2.0", "Manual", ""),
+        ]
+        for (type, version, addon, expected) in cases {
+            let entry = makeEntry(type: type, fields: [
+                "TITLE": "Toolkit", "version": version, "titleaddon": addon,
+            ])
+            guard case .online(let ref) = APAStyler.style(entry) else { return XCTFail("Expected online reference") }
+            XCTAssertEqual(ref.title, "Toolkit")
+            XCTAssertEqual(ref.titleSuffix, expected)
+        }
+    }
+
+    func testNarrativeJoinerPreservesAmpersandsInsideNames() {
+        let entry = makeEntry(type: "ARTICLE", fields: [
+            "AUTHOR": "{Arts & Sciences} and Doe, Jane", "DATE": "2001",
+        ])
+        XCTAssertEqual(APAStyler.formatNarrativeCitation(entry), "Arts & Sciences and Doe (2001)")
+        XCTAssertEqual(APAStyler.formatCitation(entry), "(Arts & Sciences & Doe, 2001)")
+        XCTAssertEqual(formatCitationAuthors(entry), "Arts & Sciences & Doe")
+    }
+
+    func testOthersIsEtAlInBothCitationForms() {
+        for (author, narrative, parenthetical) in [
+            ("Smith, John and others", "Smith et al. (2001)", "(Smith et al., 2001)"),
+            ("Smith, John and {others}", "Smith and others (2001)", "(Smith & others, 2001)"),
+            ("Smith, John and Others, Jane", "Smith and Others (2001)", "(Smith & Others, 2001)"),
+        ] {
+            let entry = makeEntry(type: "ARTICLE", fields: ["AUTHOR": author, "DATE": "2001"])
+            XCTAssertEqual(APAStyler.formatNarrativeCitation(entry), narrative)
+            XCTAssertEqual(APAStyler.formatCitation(entry), parenthetical)
+        }
+    }
+
+    func testAuthorListMayBeWrappedAroundAnd() {
+        for separator in [" and ", " and\n", "\n\tand ", "\r\n  and\t"] {
+            let entry = makeEntry(type: "ARTICLE", fields: [
+                "AUTHOR": "Satorra, Albert\(separator)Bentler, Peter M.", "DATE": "2001",
+            ])
+            XCTAssertEqual(APAStyler.formatNarrativeCitation(entry), "Satorra and Bentler (2001)", separator.debugDescription)
+        }
+    }
+
     // MARK: - Style produces correct case
 
     func testStyleArticle() {
@@ -354,6 +414,31 @@ final class APAStylerTests: XCTestCase {
         XCTAssertEqual(a.title, "Main: GitHub basics for all")
     }
 
+    // MARK: - Math keeps its letter case (macdoc#362)
+
+    func testSentenceCaseLeavesMathAlone() {
+        for (title, expected) in [
+            ("On the $F(x)$ Test", "On the $F(x)$ test"),
+            ("$$ f''(x) $$ and Bounds", "$$ f''(x) $$ and bounds"),
+            ("$2$ Groups Of $N$ People", "$2$ Groups of $N$ people"),
+            ("Bounds For $P(A | B)$: The $Q$-Test", "Bounds for $P(A | B)$: The $Q$-test"),
+            ("The $\\Sigma X_{AB}$ Of {SEM} Models", "The $\\Sigma X_{AB}$ of SEM models"),
+            ("Prove $\\mathrm{Var}(X)$ And $\\{A, B\\}$ Rules", "Prove $\\mathrm{Var}(X)$ and ${A, B}$ rules"),
+            ("{On $F$ Tests} And More", "On $F$ Tests and more"),
+            ("A \\$5 Question And A \\$6 Answer", "A $5 question and a $6 answer"),
+            ("A $5 Question", "A $5 question"),
+            // A capital joined to math is a symbol, not a one-letter word.
+            ("The H$_2$O Molecule", "The H$_2$O molecule"),
+            ("Voltage-Gated K$^+$ Channels", "Voltage-gated K$^+$ channels"),
+            ("Vitamin B$_{12}$ And C$_4$ Plants", "Vitamin B$_{12}$ and C$_4$ plants"),
+            ("K$^+$ Channels In A $T$ Cell", "K$^+$ channels in a $T$ cell"),
+            ("Costs Of A{\\$5} Bill", "Costs of a$5 bill"),
+        ] {
+            XCTAssertEqual(sentenceCaseText(title), expected)
+        }
+        XCTAssertEqual(plainText("Journal of $X_{AB}$ {SEM}"), "Journal of $X_{AB}$ SEM", "math keeps its braces")
+    }
+
     // MARK: - " and " inside braces does not split names (macdoc#202)
 
     func testCorporateNameContainingAndIsOneAuthor() {
@@ -437,6 +522,19 @@ final class APAStylerTests: XCTestCase {
         XCTAssertEqual(decodeLaTeX("``Big'' $f''(x)$ and ``small''"), "\u{201C}Big\u{201D} $f''(x)$ and \u{201C}small\u{201D}",
                        "two primes in math are not a quote")
         XCTAssertEqual(decodeLaTeX("a $5 ``deal''"), "a $5 \u{201C}deal\u{201D}", "a lone dollar sign opens no math")
+        XCTAssertEqual(decodeLaTeX("a $5 ``deal'' for \\$6 ``x''"), "a $5 \u{201C}deal\u{201D} for $6 \u{201C}x\u{201D}",
+                       "an escaped dollar sign closes no math")
+        XCTAssertEqual(decodeLaTeX("$$f''(x)$$"), "$$f''(x)$$", "`$$` is one delimiter")
+        XCTAssertEqual(decodeLaTeX("``A'' $$f''$$ ``B''"), "\u{201C}A\u{201D} $$f''$$ \u{201C}B\u{201D}")
+        XCTAssertEqual(decodeLaTeX("a $$ ``x''"), "a $$ \u{201C}x\u{201D}", "a lone `$$` opens no math")
+        XCTAssertEqual(decodeLaTeX("$a\\$b''$ ``x''"), "$a$b''$ \u{201C}x\u{201D}", "an escaped dollar sign inside math")
+        XCTAssertEqual(decodeLaTeX("On $\\text{sign of $x$}$ and $f''(x)$ ``bounds''"),
+                       "On $\\text{sign of $x$}$ and $f''(x)$ \u{201C}bounds\u{201D}", "a dollar sign in a group closes no outer math")
+        XCTAssertEqual(decodeLaTeX("$\\{x : \\text{$x>0$}, f''(x)<0\\}$"), "${x : \\text{$x>0$}, f''(x)<0}$", "an escaped brace is no group")
+        XCTAssertEqual(decodeLaTeX("The $\\text{if $x$}$ rule: ``deal'' and $y$"), "The $\\text{if $x$}$ rule: \u{201C}deal\u{201D} and $y$")
+        XCTAssertEqual(decodeLaTeX("$\\mbox{if $x$} f''$ and ``q''"), "$\\mbox{if $x$} f''$ and \u{201C}q\u{201D}")
+        XCTAssertEqual(decodeLaTeX("$$\\text{$$} f''$$ ``q''"), "$$\\text{$$} f''$$ \u{201C}q\u{201D}")
+        XCTAssertEqual(decodeLaTeX("{$5 ``deal''} for $6"), "{$5 \u{201C}deal\u{201D}} for $6", "math does not leave its group")
 
         let entry = makeEntry(type: "ARTICLE", fields: [
             "AUTHOR": "Doe, Jane", "TITLE": "Belief in ``Effort Does Not Help''",

@@ -809,6 +809,8 @@ final class MacDocDocxIntegrationTests: XCTestCase {
 
         XCTAssertNotEqual(exitCode, 0, "stdout: \(stdout) stderr: \(stderr)")
         XCTAssertTrue(stderr.contains("已寫入"), "the transaction itself succeeded and must still be reported: \(stderr)")
+        XCTAssertFalse(stderr.contains("。；"), "the warning is one sentence: \(stderr)")
+        XCTAssertTrue(stderr.hasSuffix("請確認路徑後重跑。\n"), stderr)
 
         // The output must still be a valid ZIP/OOXML container — not
         // overwritten by certificate JSON that the case-insensitive
@@ -817,6 +819,81 @@ final class MacDocDocxIntegrationTests: XCTestCase {
         let data = try Data(contentsOf: outputURL)
         XCTAssertEqual(Array(data.prefix(4)), [0x50, 0x4B, 0x03, 0x04],
                        "output must still be a ZIP/OOXML container, not certificate JSON")
+    }
+
+    /// Runs an apply whose verify step rejects the candidate, with a certificate
+    /// destination that passes pre-flight but cannot be written, and returns the
+    /// certificate warning.
+    private func certificateWarningAfterRejection(in temp: URL, certificateURL: URL) throws -> String {
+        guard let binary = macdocBinary else {
+            throw XCTSkip("Built macdoc binary not found")
+        }
+        let baseline = try makeSyntheticBaseline(texts: ["intro"])
+        defer { try? FileManager.default.removeItem(at: baseline) }
+        let manifestURL = temp.appendingPathComponent("manifest.json")
+        let outputURL = temp.appendingPathComponent("Out.docx")
+
+        let json = #"""
+        {
+          "baseline": "\#(baseline.path)",
+          "output": "\#(outputURL.path)",
+          "steps": [
+            { "type": "insert_paragraph", "anchor": { "after_text": "intro" }, "content": "inserted" }
+          ],
+          "verify": { "expected_paragraphs_min": 99 }
+        }
+        """#
+        try Data(json.utf8).write(to: manifestURL)
+
+        let (stdout, stderr, exitCode) = try runProcessFull(
+            binary: binary,
+            args: ["docx", "apply", manifestURL.path, "--input", baseline.path, "--output", outputURL.path,
+                   "--certificate", certificateURL.path]
+        )
+
+        XCTAssertNotEqual(exitCode, 0, "stdout: \(stdout) stderr: \(stderr)")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: outputURL.path), "the transaction must be rejected: \(stderr)")
+        // The warning comes last, and the error text inside it can span lines.
+        let start = try XCTUnwrap(stderr.range(of: "警告：憑證寫入"), stderr).lowerBound
+        return stderr[start...].trimmingCharacters(in: .newlines)
+    }
+
+    func testCertificateWriteFailureAfterARejectedTransactionEndsWithOneFullStop() throws {
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("cli-stop-\(UUID().uuidString)")
+        let certDir = temp.appendingPathComponent("cert-noexec")
+        try FileManager.default.createDirectory(at: certDir, withIntermediateDirectories: true)
+        // Writable for pre-flight, but without the search bit no file can be created in it.
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: certDir.path)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: certDir.path)
+            try? FileManager.default.removeItem(at: temp)
+        }
+
+        let warning = try certificateWarningAfterRejection(
+            in: temp, certificateURL: certDir.appendingPathComponent("cert.json"))
+
+        XCTAssertTrue(warning.hasPrefix("警告：憑證寫入失敗"), warning)
+        XCTAssertTrue(warning.hasSuffix("。"), warning)
+        XCTAssertFalse(warning.hasSuffix("。。"), warning)
+    }
+
+    /// Guard only: this path already printed one full stop before macdoc#137. It fails
+    /// when the library and the CLI both end the sentence, or neither does.
+    func testCertificateCollisionAfterARejectedTransactionEndsWithOneFullStop() throws {
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("cli-stop-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: temp) }
+        guard directoryIsCaseInsensitive(temp) else {
+            throw XCTSkip("this filesystem is case-sensitive — the collision needs a case-insensitive volume (APFS's default)")
+        }
+
+        // The preserved candidate is Out.rejected.docx: the same file, different case.
+        let warning = try certificateWarningAfterRejection(
+            in: temp, certificateURL: temp.appendingPathComponent("out.rejected.docx"))
+
+        XCTAssertTrue(warning.hasPrefix("警告：憑證寫入已取消"), warning)
+        XCTAssertTrue(warning.hasSuffix("。"), warning)
+        XCTAssertFalse(warning.hasSuffix("。。"), warning)
     }
 
     // MARK: - R4 (review-c137-r3.md Finding E HIGH, Finding F HIGH)

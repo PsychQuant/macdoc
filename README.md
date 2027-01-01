@@ -5,7 +5,7 @@
 > - Anthropic token-count transport 層：macOS 27.0（arm64）、Apple Swift 6.3.3；狀態為 `implemented-not-live-verified`，固定 endpoint、錯誤映射與資料遮蔽只以注入 transport 驗證，沒有呼叫 live Anthropic。
 > - Windows／Linux token 計數：macdoc CLI 與 `TokenCounter` package；狀態為 `not-supported`，目前 manifests 僅宣告 macOS 14+，不得由離線演算法外推 runtime 支援。
 > - `docflow` plugin（`doc-synth` skill）：只有提示詞、沒有 binary，不綁平台；`.docx` 的段落抽取要用 `che-word-mcp`（macOS），`.tex` 輸出的驗證要用 `xelatex`；狀態為 `prompt-only`，沒有自動化測試。
-> - `che-latex-mcp` plugin：macOS 的 binary MCP server，wrapper 從 [PsychQuant/che-latex-mcp](https://github.com/PsychQuant/che-latex-mcp) 的 GitHub Release 下載 binary；plugin 於 2026-12 由 psychquant-claude-plugins 移入（#258）；2026-12-25 在 macOS 27（arm64）以空的家目錄執行 wrapper，下載、驗證並啟動 v0.5.0，`tools/list` 回 20 個工具。還沒有用 `claude plugin install` 從這個 marketplace 安裝過。
+> - `che-latex-mcp` plugin：macOS 的 binary MCP server，wrapper 從 [PsychQuant/che-latex-mcp](https://github.com/PsychQuant/che-latex-mcp) 的 GitHub Release 下載 binary；plugin 於 2026-12 由 psychquant-claude-plugins 移入（#258）；2026-12-25 在 macOS 27（arm64）以空的家目錄執行 wrapper，下載、驗證並啟動 v0.5.0，`tools/list` 回 20 個工具。同一天用獨立的設定資料夾執行 `claude plugin install che-latex-mcp@macdoc`，裝到 0.7.2，再以空的家目錄啟動，結果相同。
 > - 證據：`swift test --filter TokenCountCommandTests`、`swift test`（`packages/token-counter-swift`），以及 `Tests/MacDocCLITests/TokenCountCommandTests.swift`。
 
 原生 macOS 文件處理工具集，使用 Swift 開發，專注於**直接、格式感知（format-aware）的文件轉換**、PDF 工作流與文件自動化，並充分利用 Apple 平台原生能力（PDFKit、Vision.framework）。通用 OCR CLI 已移交 [`PsychQuant/bestOCR`](https://github.com/PsychQuant/bestOCR)；macdoc 仍在特定 PDF 管線內使用 Vision OCR 作為流程元件。

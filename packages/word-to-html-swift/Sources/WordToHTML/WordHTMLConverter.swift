@@ -304,12 +304,11 @@ public struct WordHTMLConverter: DocumentConverter {
     ) -> String {
         var result = ""
 
-        for run in paragraph.runs {
-            result += renderRun(run, context: &context)
-        }
-
-        for hyperlink in paragraph.hyperlinks {
-            result += renderHyperlink(hyperlink, context: context)
+        for piece in inlinePieces(of: paragraph) {
+            switch piece {
+            case .run(let run): result += renderRun(run, context: &context)
+            case .hyperlink(let hyperlink): result += renderHyperlink(hyperlink, context: context)
+            }
         }
 
         for footnoteId in paragraph.footnoteIds {
@@ -328,6 +327,29 @@ public struct WordHTMLConverter: DocumentConverter {
         }
 
         return result
+    }
+
+    private enum InlinePiece {
+        case run(Run)
+        case hyperlink(Hyperlink)
+    }
+
+    /// The paragraph's runs and links in the order of the Word file (macdoc#360).
+    ///
+    /// `DocxReader` numbers both from 1 in `position`. Those without a number,
+    /// in a document built in code, follow in the order `DocxWriter` writes
+    /// them: runs, then links.
+    private func inlinePieces(of paragraph: Paragraph) -> [InlinePiece] {
+        let pieces: [(position: Int?, piece: InlinePiece)] =
+            paragraph.runs.map { ($0.position, .run($0)) }
+            + paragraph.hyperlinks.map { ($0.position, .hyperlink($0)) }
+        func order(_ position: Int?) -> Int {
+            guard let position, position > 0 else { return Int.max }
+            return position
+        }
+        return pieces.enumerated()
+            .sorted { (order($0.element.position), $0.offset) < (order($1.element.position), $1.offset) }
+            .map(\.element.piece)
     }
 
     private func renderRun(
@@ -476,11 +498,12 @@ public struct WordHTMLConverter: DocumentConverter {
     }
 
     private func collectPlainText(_ paragraph: Paragraph) -> String {
-        var text = paragraph.runs.map(\.text).joined()
-        for hyperlink in paragraph.hyperlinks {
-            text += hyperlink.text
-        }
-        return text
+        inlinePieces(of: paragraph).map { piece in
+            switch piece {
+            case .run(let run): return run.text
+            case .hyperlink(let hyperlink): return hyperlink.text
+            }
+        }.joined()
     }
 
     private func isHTMLContentEmpty(_ html: String) -> Bool {

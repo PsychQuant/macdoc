@@ -23,7 +23,7 @@ public struct APAStyler {
             return .report(styleReport(entry))
         case "PRESENTATION":
             return .presentation(stylePresentation(entry))
-        case "ONLINE", "MISC":
+        case "ONLINE", "MISC", "SOFTWARE":
             return .online(styleOnline(entry))
         default:
             return .online(styleOnline(entry))
@@ -39,7 +39,7 @@ public struct APAStyler {
 
     /// Format a single BibEntry as a narrative citation: Author (Year)
     public static func formatNarrativeCitation(_ entry: BibEntry) -> String {
-        let authors = formatCitationAuthors(entry)
+        let authors = formatCitationAuthors(entry, twoAuthorJoiner: "and")
         let year = extractYear(entry)
         return "\(authors) (\(year))"
     }
@@ -58,6 +58,7 @@ public struct APAStyler {
             volume: field(entry, "VOLUME").map(plainText),
             issue: field(entry, "NUMBER").map(plainText),
             pages: field(entry, "PAGES").map(normalizePages),
+            articleNumber: nonemptyText(entry, "EID"),
             doi: normalizeDOI(entry),
             url: doi(entry) == nil ? field(entry, "URL").map(stripBraces) : nil
         )
@@ -171,10 +172,13 @@ public struct APAStyler {
     }
 
     private static func styleOnline(_ entry: BibEntry) -> APAOnlineRef {
+        let software = entry.normalizedType == "SOFTWARE"
         return APAOnlineRef(
             authors: formatAuthorsString(entry),
             date: formatDate(entry),
             title: buildTitle(entry),
+            softwareVersion: software ? nonemptyText(entry, "VERSION") : nil,
+            softwareType: software ? nonemptyText(entry, "TITLEADDON") : nil,
             publisher: field(entry, "PUBLISHER").map(plainText),
             doi: normalizeDOI(entry),
             url: doi(entry) == nil ? field(entry, "URL").map(stripBraces) : nil
@@ -182,6 +186,12 @@ public struct APAStyler {
     }
 
     // MARK: - Helpers
+
+    private static func nonemptyText(_ entry: BibEntry, _ key: String) -> String? {
+        guard let raw = field(entry, key) else { return nil }
+        let text = plainText(raw).trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
+    }
 
     private static func doi(_ entry: BibEntry) -> String? {
         entry.doi.flatMap { $0.isEmpty ? nil : $0 }
