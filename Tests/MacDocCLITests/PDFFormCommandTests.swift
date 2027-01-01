@@ -251,13 +251,16 @@ final class PDFFormCommandTests {
 
     // MARK: form-fill
 
+    /// The first xelatex run on a fresh machine also builds the font cache, and any of these tests can be that run.
+    private static let xelatexTimeout: TimeInterval = 300
+
     @Test("form-fill on a clean overlay reports the output and five zero checks", .enabled(if: xelatexAvailable, "xelatex not found"))
     func formFillClean() throws {
         let dir = try directory()
         try Self.pdf([(Self.nearA4, Self.form)], at: dir.appendingPathComponent("blank.pdf"))
         let tex = dir.appendingPathComponent("filled.tex")
         try Self.overlayTeX("\\at{123}{310}{12}{42};").write(to: tex, atomically: true, encoding: .utf8)
-        let result = try CLITestHelper.run(["pdf", "form-fill", tex.path], timeout: 120)
+        let result = try CLITestHelper.run(["pdf", "form-fill", tex.path], timeout: Self.xelatexTimeout)
         #expect(result.exitCode == 0, "stdout: \(result.stdout)\nstderr: \(result.stderr)")
         #expect(result.stderr.contains("已寫入: \(dir.appendingPathComponent("filled.pdf").path)"))
         #expect(result.stdout.contains("exactA4"))
@@ -273,7 +276,7 @@ final class PDFFormCommandTests {
         try Self.pdf([(Self.nearA4, Self.form)], at: dir.appendingPathComponent("blank.pdf"))
         let tex = dir.appendingPathComponent("filled.tex")
         try Self.overlayTeX("\\at{148}{300}{12}{42};").write(to: tex, atomically: true, encoding: .utf8)
-        let result = try CLITestHelper.run(["pdf", "form-fill", tex.path], timeout: 120)
+        let result = try CLITestHelper.run(["pdf", "form-fill", tex.path], timeout: Self.xelatexTimeout)
         #expect(result.exitCode != 0)
         #expect(result.stdout.contains("✗ overlayInkOnOriginalInk"))
         #expect(FileManager.default.fileExists(atPath: dir.appendingPathComponent("filled.pdf").path))
@@ -287,7 +290,7 @@ final class PDFFormCommandTests {
         let source = Self.overlayTeX("\\at{148}{100}{12}{\\href{https://example.org}{X}};")
             .replacingOccurrences(of: "\\pagestyle{empty}", with: "\\usepackage{hyperref}\n\\pagestyle{empty}")
         try source.write(to: tex, atomically: true, encoding: .utf8)
-        let result = try CLITestHelper.run(["pdf", "form-fill", tex.path], timeout: 120)
+        let result = try CLITestHelper.run(["pdf", "form-fill", tex.path], timeout: Self.xelatexTimeout)
         #expect(result.exitCode != 0)
         #expect(result.stderr.contains("錯誤：疊印層帶有 1 個註解"), "stderr: \(result.stderr)")
         #expect(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("filled.pdf").path))
@@ -299,7 +302,7 @@ final class PDFFormCommandTests {
         try Self.pdf([(Self.nearA4, Self.form)], at: dir.appendingPathComponent("blank.pdf"))
         let tex = dir.appendingPathComponent("filled.tex")
         try Self.overlayTeX("\\at{148}{100}{12}{\\special{pdf:content /Nope Do}X};").write(to: tex, atomically: true, encoding: .utf8)
-        let result = try CLITestHelper.run(["pdf", "form-fill", tex.path], timeout: 120)
+        let result = try CLITestHelper.run(["pdf", "form-fill", tex.path], timeout: Self.xelatexTimeout)
         #expect(result.exitCode != 0)
         #expect(result.stderr.contains("錯誤：疊印層有 1 處無法定位"), "stderr: \(result.stderr)")
         #expect(result.stderr.contains("Type3") && result.stderr.contains("漸層"), "stderr: \(result.stderr)")
@@ -314,7 +317,7 @@ final class PDFFormCommandTests {
         try Self.overlayTeX("\\at{123}{310}{12}{42};").replacingOccurrences(of: "{blank.pdf}", with: "{form.pdf}")
             .write(to: tex, atomically: true, encoding: .utf8)
         let before = try Data(contentsOf: blank)
-        let result = try CLITestHelper.run(["pdf", "form-fill", tex.path], timeout: 120)
+        let result = try CLITestHelper.run(["pdf", "form-fill", tex.path], timeout: Self.xelatexTimeout)
         #expect(result.exitCode != 0)
         #expect(result.stderr.contains("不能把成品寫在空白表單上"))
         #expect(try Data(contentsOf: blank) == before)
@@ -327,7 +330,7 @@ final class PDFFormCommandTests {
         let tex = dir.appendingPathComponent("filled.tex")
         try Self.overlayTeX("").write(to: tex, atomically: true, encoding: .utf8)
         let before = try Data(contentsOf: tex)
-        let result = try CLITestHelper.run(["pdf", "form-fill", tex.path, "--output", tex.path], timeout: 120)
+        let result = try CLITestHelper.run(["pdf", "form-fill", tex.path, "--output", tex.path], timeout: Self.xelatexTimeout)
         #expect(result.exitCode != 0)
         #expect(result.stderr.contains("不能把成品寫在.tex 原始檔上"))
         #expect(try Data(contentsOf: tex) == before)
@@ -439,8 +442,7 @@ final class PDFFormCommandTests {
         #expect(skeleton.exitCode == 0, "stderr: \(skeleton.stderr)")
         // Filled as written: macOS downloads PingFang on demand, so a fresh
         // machine lacks it and takes the skeleton's Heiti TC (macdoc#372).
-        // The first xelatex run on a fresh machine builds the font cache: 98 seconds on a CI machine.
-        let result = try CLITestHelper.run(["pdf", "form-fill", tex.path, "--page", "original"], timeout: 300)
+        let result = try CLITestHelper.run(["pdf", "form-fill", tex.path, "--page", "original"], timeout: Self.xelatexTimeout)
         #expect(result.exitCode == 0, "stdout: \(result.stdout)\nstderr: \(result.stderr)")
         #expect(result.stdout.contains("(exactA4, landscape)"))
     }
@@ -549,7 +551,7 @@ final class PDFFormCommandTests {
         try Self.externalStreamForm(at: dir.appendingPathComponent("blank.pdf"))
         let tex = dir.appendingPathComponent("filled.tex")
         try Self.overlayTeX("").write(to: tex, atomically: true, encoding: .utf8)
-        let result = try CLITestHelper.run(["pdf", "form-fill", tex.path], timeout: 120)
+        let result = try CLITestHelper.run(["pdf", "form-fill", tex.path], timeout: Self.xelatexTimeout)
         #expect(result.exitCode != 0)
         #expect(result.stderr.contains("（有資料存放在外部檔案的串流）"), "stderr: \(result.stderr)")
         #expect(!result.stderr.contains("external"))
