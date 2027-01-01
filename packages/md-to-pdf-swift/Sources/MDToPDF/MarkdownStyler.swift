@@ -648,13 +648,21 @@ private struct StyledTextBuilder: MarkupWalker {
     /// scheme is kept.
     private static let linkSchemes: Set<String> = ["http", "https", "mailto"]
 
+    /// A destination as a warning names it: a whole document can stand in one.
+    private static func excerpt(of destination: String) -> String {
+        let scalars = destination.unicodeScalars
+        guard let end = scalars.index(scalars.startIndex, offsetBy: 200, limitedBy: scalars.endIndex),
+              end < scalars.endIndex else { return destination }
+        return String(scalars[..<end]) + "…"
+    }
+
     mutating func visitLink(_ link: Markdown.Link) {
         let destination = link.destination ?? ""
         guard let url = Self.url(from: destination),
               url.scheme.map({ Self.linkSchemes.contains($0.lowercased()) }) ?? true else {
             // Text that looks like a link but leads nowhere would mislead. An empty
             // destination loses nothing, so it is not reported.
-            if !destination.isEmpty { warnings.append(.linkNotWritten(url: destination)) }
+            if !destination.isEmpty { warnings.append(.linkNotWritten(url: Self.excerpt(of: destination))) }
             descendInto(link)
             return
         }

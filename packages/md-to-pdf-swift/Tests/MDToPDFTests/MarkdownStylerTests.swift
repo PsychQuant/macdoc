@@ -260,6 +260,11 @@ struct MarkdownStylerTests {
             #expect(weightTrait(of: strong) > weightTrait(of: regular))
         }
 
+        // A long destination: 200 characters name it, the rest is left out of the warning.
+        let start = "x:" + String(repeating: "a", count: 198)
+        #expect(styler.style("[甲](\(start))\n").warnings == [.linkNotWritten(url: start)])
+        #expect(styler.style("[甲](\(start)b)\n").warnings == [.linkNotWritten(url: start + "…")])
+
         // An empty destination leads nowhere: no link, and nothing to report.
         let empty = styler.style("[甲]()\n")
         #expect(empty.text.attribute(.link, of: "甲") == nil)

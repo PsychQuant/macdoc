@@ -118,7 +118,7 @@
 
 ### Requirement: Inline styles
 
-`MarkdownStyler` SHALL express inline elements through the attributes the layout engine supports: strong text in a font heavier than the surrounding text; emphasized text in a font that either carries the italic trait or has a non-zero horizontal shear; strikethrough text with the single strikethrough style; inline code in a monospaced font with a background color; link text with the link attribute set to its destination. Inline code inside strong or emphasized text SHALL stay in the monospaced font at the same size, in the heavier weight or the slant of the text around it; inline code in a heading or a table header without strong text SHALL keep the regular weight. Only destinations with the scheme http, https or mailto, in any letter case, and destinations without a scheme SHALL become links. The text of any other link, and of one whose destination is empty or is no URL, SHALL be laid out like the text around it, without the link attribute and the link color, and one warning carrying the destination as written SHALL be recorded unless the destination is empty.
+`MarkdownStyler` SHALL express inline elements through the attributes the layout engine supports: strong text in a font heavier than the surrounding text; emphasized text in a font that either carries the italic trait or has a non-zero horizontal shear; strikethrough text with the single strikethrough style; inline code in a monospaced font with a background color; link text with the link attribute set to its destination. Inline code inside strong or emphasized text SHALL stay in the monospaced font at the same size, in the heavier weight or the slant of the text around it; inline code in a heading or a table header without strong text SHALL keep the regular weight. Only destinations with the scheme http, https or mailto, in any letter case, and destinations without a scheme SHALL become links. The text of any other link, and of one whose destination is empty or is no URL, SHALL be laid out like the text around it, without the link attribute and the link color, and one warning carrying the destination as written, or its first 200 Unicode scalars and an ellipsis when it is longer, SHALL be recorded unless the destination is empty.
 
 #### Scenario: Attributes of styled inline elements
 
@@ -163,6 +163,7 @@ In every row the font has the monospace trait, and in the first three rows the s
 | https://example.com, HTTPS://EXAMPLE.COM, http://example.com, mailto:a@example.com, other.md, #section, //example.com/x | link attribute, no warning |
 | none, as in `[甲]()` | no link attribute, the color of body text, no warning |
 | javascript:alert(1), JavaScript:x, file:///etc/hosts, smb://h/s | no link attribute, the color of body text, 粗 still heavier, exactly one link-not-written warning carrying the destination |
+| x: followed by 198 and by 199 letters | the same; the warning carries all 200 characters of the first, and the first 200 and … for the second |
 
 ### Requirement: Source map
 
