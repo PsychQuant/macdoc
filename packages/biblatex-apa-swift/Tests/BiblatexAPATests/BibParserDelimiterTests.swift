@@ -302,6 +302,75 @@ final class BibParserDelimiterTests: XCTestCase {
         }
     }
 
+    func testPercentSignInsideAnUnbracedValueLosesNothing() {
+        let url = "http://x.org/a%20b"
+        for (source, pairs) in [
+            ("url = " + url + ", year=2020,", ["url", url, "year", "2020"]), ("url = " + url, ["url", url]),
+            ("url = http://x.org/%E4%B8%AD?q=5%2C6, year=2020", ["url", "http://x.org/%E4%B8%AD?q=5%2C6", "year", "2020"]),
+            ("doi = 10.1/a%3Cb% c", []), ("url = http://x.org/a% b, year = 2020", []), ("url = http://x.org/a%, year = 2020", []),
+            ("note = 50% off, year = 2020", []), ("note = 50 % off, year = 2020", []), ("note = 50%, year = 2020", []),
+            ("note = 50% off,\n year = 2020", []), ("note = 5%20b", []), ("note = 50% off,", []), ("note = a%20b", []),
+            ("url = http://x.org/a,%20b,", []), ("url = http://x.org/a %20b,", []), ("url = http://x.org/a,%added\n year = 2020", ["url", "http://x.org/a", "year", "2020"]),
+            ("title = about 50% of it\n, year = 2020", []), ("title = about 50 % of it\n, year = 2020", [])
+        ] {
+            let parsed = BibParser.parseWithRanges(content: "@misc{k, " + source + "\n}\n@misc{b, title={T}}")
+            XCTAssertEqual(parsed.file.entries.map(\.key), pairs.isEmpty ? ["b"] : ["k", "b"], source)
+            if !pairs.isEmpty { XCTAssertEqual(parsed.file.entries.first?.fields.pairs.flatMap { [$0.key, $0.value] }, pairs, source) }
+            XCTAssertEqual(parsed.unreadEntryLines, pairs.isEmpty ? [1] : [], source)
+        }
+        XCTAssertEqual(read("@misc{k, url = " + url + "}\n@misc{b, title={T}}").keys, ["k", "b"])
+        XCTAssertEqual(read("@misc{k, note = 50% off, year = 2020}\n@misc{b, title={T}}").unread, [1])
+    }
+
+    func testCommentBehindANumberOrAnAbbreviationStaysAComment() {
+        for (source, value) in [
+            ("2020 % comment\n", "2020"), ("2020% c\n", "2020"), ("2020%c\n", "2020"), ("2020% a, b = c?\n", nil), ("2020% a, b\n,", "2020"),
+            ("2020 % a, b\n % c\n,", "2020"), ("jan, % c, d = e\n", "jan"), ("jan% c\n,", "jan"), ("2020-05-01% c\n,", "2020-05-01"),
+            ("http://x.org/a % c\n,", "http://x.org/a"), ("{50}% off, d = 1\n", "50"), ("2020% c\n note = {x},", "2020"), ("2020% {a,\n,", "2020")
+        ] as [(String, String?)] {
+            let parsed = BibParser.parseWithRanges(content: "@misc{k, year = " + source + "}\n@misc{b, title={T}}")
+            XCTAssertEqual(parsed.file.entries.map(\.key), value == nil ? ["b"] : ["k", "b"], source)
+            if let value { XCTAssertEqual(parsed.file.entry(forKey: "k")?.fields["year"], value, source) }
+            XCTAssertEqual(parsed.unreadEntryLines, value == nil ? [1] : [], source)
+        }
+    }
+
+    func testEqualsSignInsideAnUnbracedTextDoesNotSplitIt() {
+        for source in [
+            "title = a study of x = 5", "note = where p = .05", "note = p = .05", "note =\n year = 2020", "note = some text year = {2020}",
+            "month = jan year = 2020", "title = a b date_added\n = \"x\"", "year = 2020 1st = {x}"
+        ] {
+            let result = read("@misc{ok, title={T}}\n@misc{k, " + source + ", publisher = {P}}\n@misc{b, title={T}}")
+            XCTAssertEqual(result.keys, ["ok", "b"], source)
+            XCTAssertEqual(result.unread, [2], source)
+        }
+        for (source, values) in [
+            ("year = 2020 note = x", ["2020", "x"]), ("month = jan year = {2020}", ["jan", "2020"]),
+            ("url = http://h/?a=1&b=2", ["http://h/?a=1&b=2"]), ("url = http://h/?q={x}", ["http://h/?q={x}"]), ("url = http://h/?q=\"x, year = {2020}, note = \"y\"", ["http://h/?q=\"x", "2020", "y"]), ("note = see http://h/?a=1", ["see http://h/?a=1"]),
+            ("year = 2020\n url = http://h/a%20b\n note = {x}", ["2020", "http://h/a%20b", "x"])
+        ] {
+            let parsed = BibParser.parseWithRanges(content: "@misc{k, " + source + "}")
+            XCTAssertEqual(parsed.file.entries.first?.fields.pairs.map(\.value), values, source)
+            XCTAssertEqual(parsed.unreadEntryLines, [], source)
+        }
+    }
+
+    func testLongUnbracedValuesAreReadInLinearTime() {
+        for part in ["a/?b=", "a/%20", "x = ", "/=", "% ", "a% "] {
+            let start = Date()
+            _ = BibParser.parseWithRanges(content: "@misc{k, url = http://h/?" + String(repeating: part, count: 40_000) + "\n}")
+            XCTAssertLessThan(Date().timeIntervalSince(start), 10, part)
+        }
+    }
+
+    func testTextOutsideEntriesThatLooksLikeAFieldOrAnEntryIsReported() {
+        for text in ["Version = 3", "@todo (check)", "by me@host {x}"] {
+            XCTAssertEqual(read(text + "\n@misc{a, title={T}}").unread, [1], text)
+            XCTAssertEqual(read("% " + text + "\n@misc{a, title={T}}").unread, [], text)
+        }
+        XCTAssertEqual(read("@misc{smith=2020, title={T}}").unread, [1])
+    }
+
     func testDirectiveThatSwallowsAnEntryIsReported() {
         for directive in ["@string{j = \"J\"", "@string{j = \"J\",", "@preamble{\"x\""] {
             XCTAssertEqual(read(directive + "\n@misc{a, title={T}}\n}").unread, [1, 2], directive)

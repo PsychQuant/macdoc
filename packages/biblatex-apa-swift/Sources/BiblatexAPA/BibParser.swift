@@ -395,15 +395,37 @@ public struct BibParser {
     }
 
     /// Where a value without delimiters ends: at a comma, a comment or a `#`, or before the next
-    /// field if the comma is missing. Nil if it runs into another record.
+    /// field if the comma is missing. Nil if it runs into another record, or if it is not clear
+    /// which text belongs to the value.
     private static func endOfBareValue(_ text: Scalars) -> String.Index? {
         var delimiters = Delimiters()
+        delimiters.expectingValue = true
         for index in text.indices {
             let ch = text[index]
             if delimiters.depth == 1, !delimiters.inQuote {
-                if ch == "," || ch == "%" && !delimiters.escaped || ch == "#" { return index }
+                if ch == "," || ch == "#" {
+                    // A comma in an address: `http://host/a,%20b`.
+                    let behind = text[index...].dropFirst()
+                    return delimiters.bare?.isURL == true && behind.first == "%" && startsWithCode(behind.dropFirst(), withDigit: true) ? nil : index
+                }
+                if ch == "%", !delimiters.escaped {
+                    switch delimiters.percentSign(at: index, in: text) {
+                    case .comment: return index
+                    case .unclear: return nil
+                    case .text: break
+                    }
+                }
                 if ch == "@", record(at: index, in: text[index...], at: 0, of: []) != nil { return nil }
-                if ch == "=", let name = nameOfNextField(in: text[..<index]) { return name }
+                if ch == "=", let bare = delimiters.bare {
+                    let next = text[index...].dropFirst().first { !$0.properties.isWhitespace }
+                    let opensValue = next == "{" || next == "\""
+                    // An `=` as in `http://host/?id=5` belongs to the value.
+                    if bare.isName || opensValue && !(bare.isURL && bare.isInWord) {
+                        // `2020 note =` lacks a comma. In `a study of x = 5` nobody can tell.
+                        guard bare.isName, bare.words == 2, bare.beginsWithNumber || opensValue else { return nil }
+                        return startOfLastWord(in: text[..<index])
+                    }
+                }
             }
             delimiters.consume(ch)
             if delimiters.depth < 1 { return nil }
@@ -411,16 +433,48 @@ public struct BibParser {
         return text.endIndex
     }
 
-    /// In `2020 note`, read up to the `=`, the start of `note`. An `=` as in `http://host/?id=5` belongs to the value.
-    private static func nameOfNextField(in text: Scalars) -> String.Index? {
+    /// Whether the text begins like that behind the `%` of `%20`. A comment can begin with letters, as in `%added`.
+    private static func startsWithCode(_ text: Scalars, withDigit: Bool = false) -> Bool {
+        let code = text.prefix(2)
+        return code.count == 2 && code.allSatisfy(\.properties.isASCIIHexDigit)
+            && (!withDigit || code.contains { ("0"..."9").contains($0) })
+    }
+
+    private static func startOfLastWord(in text: Scalars) -> String.Index? {
         guard let last = text.lastIndex(where: { !$0.properties.isWhitespace }),
               let space = text[...last].lastIndex(where: \.properties.isWhitespace) else { return nil }
-        let name = text[text.index(after: space)...last]
-        guard name.first?.properties.isAlphabetic == true, name.allSatisfy({
-            $0.properties.isAlphabetic || $0.properties.numericType != nil || "_:+-".unicodeScalars.contains($0)
-        }) else { return nil }
-        return name.startIndex
+        return text.index(after: space)
     }
+
+    /// What was read of a value without delimiters, up to the current character.
+    private struct BareValue {
+        private(set) var words = 0
+        /// Whether the last character was part of a word.
+        private(set) var isInWord = false
+        private(set) var beginsWithNumber = false
+        // About the last word. `2020-05-01` is a number, and an abbreviation or the name of a field is a name.
+        private(set) var isNumber = false
+        private(set) var isName = false
+        private(set) var isURL = false
+
+        mutating func consume(_ ch: Unicode.Scalar) {
+            if !isInWord {
+                words += 1
+                isInWord = true
+                isNumber = true
+                isName = ch.properties.isAlphabetic
+                isURL = false
+            }
+            if !("0"..."9").contains(ch), ch != "-", ch != ".", ch != "/" { isNumber = false }
+            if !ch.properties.isAlphabetic, ch.properties.numericType == nil, !"_:+-.".unicodeScalars.contains(ch) { isName = false }
+            if ch == "/" { isURL = true }
+            if words == 1 { beginsWithNumber = isNumber }
+        }
+
+        mutating func endWord() { isInWord = false }
+    }
+
+    private enum PercentSign { case comment, text, unclear }
 
     /// The entry scanner and the field reader must agree about where a
     /// quoted value ends. Braces inside quotes protect literal quote marks.
@@ -435,6 +489,8 @@ public struct BibParser {
         /// In a preamble there are no fields to check, only texts.
         private(set) var hasStrayRecord = false
         private(set) var escaped = false
+        /// Nil outside of a value without delimiters.
+        private(set) var bare: BareValue?
         /// Up to the first comma an entry has its key, in which `%` is text
         /// (`doi%2F…`), as `parseEntry` reads it.
         private var inKey = true
@@ -449,21 +505,50 @@ public struct BibParser {
 
         /// Returns the index of the delimiter that closes the record.
         mutating func scanLine(_ line: Scalars) -> String.Index? {
-            defer { escaped = false }
+            defer {
+                escaped = false
+                bare?.endWord()
+            }
             for index in line.indices {
-                if line[index] == "%", startsComment { return nil }
+                if line[index] == "%", canStartComment, percentSign(at: index, in: line, isLine: true) == .comment {
+                    bare = nil
+                    return nil
+                }
                 consume(line[index])
                 if depth == 0 { return index }
             }
             return nil
         }
 
-        /// Whether a `%` here hides the rest of the line. In `@comment` it is text, and so is `\%`.
-        private var startsComment: Bool {
+        /// In `@comment` a `%` is text, and so is `\%`.
+        private var canStartComment: Bool {
             depth == 1 && !inQuote && !escaped && directive != "comment" && !(directive == nil && inKey)
         }
 
+        /// A `%` hides the rest of the line. But behind a value without delimiters it can be part of the text:
+        /// it is in `http://host/a%20b`, and in `50% off, year = 2020` nobody can tell.
+        /// In a line alone it cannot be seen what follows the comment. The reader of the fields decides then.
+        func percentSign(at index: String.Index, in text: Scalars, isLine: Bool = false) -> PercentSign {
+            guard let bare else { return .comment }
+            let behind = text[index...].dropFirst()
+            if bare.isInWord, bare.isURL, startsWithCode(behind) { return .text }
+            if bare.isInWord, !bare.isNumber, !bare.isName { return .unclear }
+            if bare.isInWord || bare.isURL, startsWithCode(behind, withDigit: true) { return .unclear }
+            // BibTeX knows no more than one word without delimiters.
+            guard bare.words == 1 else { return .unclear }
+            let line = behind.prefix { $0 != "\n" && $0 != "\r" }
+            guard line.contains(",") else { return .comment }
+            if String(line).range(of: #",\s*[A-Za-z][\w:+.-]*\s*="#, options: .regularExpression) != nil { return .unclear }
+            guard !isLine else { return .comment }
+            // If the next field follows without a comma, then the one in the line was meant.
+            var next = behind[line.endIndex...]
+            skipSpaceAndComments(&next)
+            if next.isEmpty, bare.isInWord, line.last(where: { !$0.properties.isWhitespace }) == "," { return .unclear }
+            return next.isEmpty || next.first == "," || next.first == "#" ? .comment : .unclear
+        }
+
         mutating func consume(_ ch: Unicode.Scalar) {
+            followBareValue(ch)
             if ch == "{" {
                 depth += 1
             } else if ch == "}" {
@@ -476,10 +561,24 @@ public struct BibParser {
                 hasStrayRecord = true
             }
             if !ch.properties.isWhitespace {
-                expectingValue = (ch == "=" || ch == "#") && depth == 1 && !inQuote && directive != "comment"
+                expectingValue = (ch == "=" || ch == "#") && bare == nil && depth == 1 && !inQuote && directive != "comment"
                 if ch == ",", depth == 1 { inKey = false }
             }
             escaped = ch == "\\" && !escaped
+        }
+
+        private mutating func followBareValue(_ ch: Unicode.Scalar) {
+            guard directive == nil || directive == "string" else { return }
+            if depth > 1 || inQuote {
+                bare?.consume(ch)
+            } else if ch == "," || ch == "#" || ch == "=" && bare?.isName == true {
+                bare = nil
+            } else if ch.properties.isWhitespace {
+                bare?.endWord()
+            } else {
+                if bare == nil, expectingValue, ch != "{", ch != "\"" { bare = BareValue() }
+                bare?.consume(ch)
+            }
         }
     }
 }

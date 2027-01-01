@@ -97,9 +97,9 @@ extension MacDoc.Bib {
                 print(result.summary)
                 // Notes on what is missing are no reason to write the entry anew.
                 guard result.actions.contains(where: { $0.kind != .warning }) else { continue }
-                if Self.wouldLoseText(entry) {
+                if Self.wouldLoseText(entry) || Self.wouldLoseField(entry, fixed: result.fixedEntry) {
                     skipped += 1
-                    print("  未修正：這筆有註解、縮寫、重複的欄位或以 # 相接的值，重寫會遺失，請手動修改")
+                    print("  未修正：這筆有註解、縮寫、重複或意義相同的欄位，或以 # 相接的值，重寫會遺失，請手動修改")
                     continue
                 }
                 let fixed = BibWriter.serialize(result.fixedEntry)
@@ -157,6 +157,19 @@ extension MacDoc.Bib {
                 || entry.fields.keys.contains { $0.range(of: #"^[\w:+-]+$"#, options: .regularExpression) == nil }
                 || entry.rawText.range(of: #"(?m)(^|,)\s*[\w-]+\s*=\s*[A-Za-z]"#, options: .regularExpression) != nil
                 || entry.fields.pairs.contains { isJoined($0.value, in: entry.rawText) }
+        }
+
+        /// `title` and `Title`, or `journal` and `journaltitle`, become one field, and only one of two values can stay.
+        /// A year that the full date has as well is no loss.
+        static func wouldLoseField(_ entry: BibEntry, fixed: BibEntry) -> Bool {
+            let groups = Dictionary(grouping: entry.fields.pairs) { pair -> String in
+                let name = pair.key.uppercased()
+                return APADataModel.fieldAliases[name] ?? name
+            }
+            return groups.contains { name, pairs in
+                let kept = name == "DATE" ? fixed.date : nil
+                return Set(pairs.map(\.value)).count > 1 && !pairs.allSatisfy { kept?.hasPrefix($0.value) == true }
+            }
         }
 
         /// A value with an abbreviation is read as written: `"10~" # jan`. A `#` of a text is inside its delimiters.

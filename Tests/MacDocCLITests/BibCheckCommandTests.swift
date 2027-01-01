@@ -91,6 +91,38 @@ final class BibCheckCommandTests: XCTestCase {
         }
     }
 
+    /// The two become one field when the entry is written, and one value would be lost.
+    func testFixLeavesAnEntryWithTwoFieldsOfTheSameMeaning() throws {
+        for line in ["Title = {U}", "journaltitle = {K}", "date = {2021-05}"] {
+            let text = old.replacingOccurrences(of: "  title = {T},", with: "  title = {T},\n  \(line),")
+            let path = try file(text)
+            let result = try bib("fix", path, "--apply")
+            XCTAssertEqual(result.exitCode, 0, result.stderr)
+            XCTAssertTrue(result.stdout.contains("1 筆需要手動修改"), line)
+            XCTAssertEqual(try String(contentsOfFile: path, encoding: .utf8), text, line)
+        }
+        // With the same value in both, or the year in the full date as well, there is nothing to lose.
+        for line in ["journaltitle = {J}", "date = {2020-05}"] {
+            let path = try file(old.replacingOccurrences(of: "  title = {T},", with: "  title = {T},\n  \(line),"))
+            XCTAssertTrue(try bib("fix", path, "--apply").stdout.contains("1 筆已修正"), line)
+        }
+    }
+
+    func testPercentSignsInAnUnbracedAddressAreKept() throws {
+        let path = try file("@misc{web, url = http://x.org/a%20b, year = 2020}\n@misc{off, note = 50% off, year = 2020}\n")
+        let result = try bib("list", path)
+        XCTAssertNotEqual(result.exitCode, 0, result.stdout)
+        XCTAssertTrue(result.stderr.contains("第 2 行") && result.stderr.contains("共 1 筆"), result.stderr)
+        XCTAssertEqual(try bib("list", file("@misc{web, url = http://x.org/a%20b, year = 2020}\n")).stdout, "web\n")
+    }
+
+    func testTextOutsideEntriesThatLooksLikeAFieldIsExplained() throws {
+        let result = try bib("list", file("Version = 3\n" + good))
+        XCTAssertNotEqual(result.exitCode, 0, result.stdout)
+        XCTAssertTrue(result.stderr.contains("第 1 行") && result.stderr.contains("條目外"), result.stderr)
+        XCTAssertEqual(try bib("list", file("% Version = 3\n" + good)).stdout, "good\n")
+    }
+
     func testLiteralInchMarkKeepsNextEntryDuringListingValidationAndFix() throws {
         let text = old.replacingOccurrences(of: "{T}", with: #"{A 5" disk}"#) + "\n\n" + good + "\n"
         let path = try file(text)
