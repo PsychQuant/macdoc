@@ -11,6 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `macdoc word reverse --slot` 拒絕沒有名稱的指定（PsychQuant/macdoc#399）：`--slot =title=0000A001` 原本略過最前面的等號，當成名稱 `title` 接受。現在名稱或段落 ID 是空的都會報錯，仍只以第一個等號分隔。
+- `macdoc word reverse --slot` 的內容遺失警告，遇到相容格式（`mc:AlternateContent`）時只計算第一個有內容的選項（PsychQuant/macdoc#325）：原本在 run 裡一律算成 1 個圖或物件，只有文字也算，裡面的 tab 與符號則漏算；包住整個 run 時會把各個選項加起來。`w16se:symEx` 算符號，`w14:contentPart` 算圖或物件。
+
+### Changed
+
+- `swiftify` skill 的 Slot 一節寫明還沒有的兩項行為：值含換行或 tab 時不會被擋下（PsychQuant/macdoc#325），待填空格的底線可能蓋到整段（PsychQuant/macdoc#343）。兩項都要等 ooxml-swift 發布新版本。
+
 ## [1.15.2] - 2026-12-27
 
 ### Fixed
