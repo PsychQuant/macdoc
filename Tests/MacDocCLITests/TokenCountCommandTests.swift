@@ -504,6 +504,7 @@ final class TokenCountCommandTests: XCTestCase {
             ["--full"],
             ["--frontmatter"],
             ["--html-extensions"],
+            ["--article"],
         ] {
             let result = try CLITestHelper.convert(
                 to: "tokens",

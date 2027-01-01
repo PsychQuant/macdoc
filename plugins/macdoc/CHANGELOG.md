@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `macdoc convert --to md --article file.html`（需要比 1.15.2 新的 CLI，PsychQuant/macdoc#346）：只輸出文章正文，不含網站的選單、側欄與頁尾；MathML 與網頁附的 TeX 寫成 `$…$`／`$$…$$`，上標下標保留。轉不了的公式保留原始內容，並在 stderr 逐一列出第幾個、在哪個標題下與原因；頁面沒有 `article`、`main` 或 `role="main"` 時失敗，不寫檔。不加 `--article` 時輸出不變。
 - `macdoc convert --to pdf file.md --image-ppi <n>`（需要下一版 CLI，PsychQuant/macdoc#314）：擺放後每英寸像素數超過 n 的圖縮到 n，沒有透明部分的存成 JPEG。不帶時保留全部像素。
 - `macdoc convert --to pdf file.md --images-within-folder`（需要下一版 CLI，PsychQuant/macdoc#317）：只嵌入 Markdown 檔所在資料夾（含子資料夾）裡的圖片，其他的改顯示替代文字並警告。
 

@@ -219,6 +219,7 @@ Markdown → Word 的數學模式預設為 `literal`，因此未指定 `--math o
 | `--stdout` | 輸出到 stdout |
 | `--frontmatter` | 含 YAML frontmatter（Word → MD） |
 | `--html-extensions` | 保留 `<u>/<sup>/<sub>/<mark>`（→ MD） |
+| `--article` | HTML → MD 只輸出文章正文，公式轉成 `$…$`／`$$…$$`；轉不了的公式保留原始內容並列在 stderr；用單一 `$` 當界線的公式不轉也不列出 |
 | `--math literal\|omath` | Markdown → DOCX 數學模式（預設 `literal`；`omath` 為原生 Word 數學） |
 | `--images-within-folder` | Markdown → PDF 只嵌入 Markdown 檔所在資料夾（含子資料夾）裡的圖片；其他的改顯示替代文字並警告 |
 | `--image-ppi <n>` | Markdown → PDF：每英寸像素數超過 n 的圖縮到 n，沒有透明部分的存成 JPEG（預設保留全部像素） |

@@ -26,7 +26,7 @@
 (docx, md)                    → WordConverter
 (docx, html)                  → WordHTMLConverter
 (docx, marker)                 → MarkerWordConverter（目錄輸出，不支援 stdout）
-(html, md), (htm, md)          → HTMLConverter（支援 --html-extensions，保留 <u>/<sup>/<sub>/<mark> 為 raw HTML）
+(html, md), (htm, md)          → HTMLConverter（支援 --html-extensions，保留 <u>/<sup>/<sub>/<mark> 為 raw HTML；--article 只輸出文章正文並把公式轉成 TeX）
 (html, pdf), (htm, pdf)        → playwright pdf CLI（二進位輸出，不支援 stdout，需要 playwright）
 (html, docx), (htm, docx)      → HTMLToWordConverter（二進位輸出，不支援 stdout）
 (md, html), (markdown, html)   → MarkdownConverter（支援 --full）
@@ -66,6 +66,7 @@
 - `--html-extensions` — HTML → Markdown 時保留 `<u>/<sup>/<sub>/<mark>` 為 raw HTML
 - `--images-within-folder` — Markdown → PDF 只嵌入 Markdown 檔所在資料夾裡的圖片
 - `--image-ppi <n>` — Markdown → PDF 時把每英寸像素數超過 n 的圖縮到 n
+- `--article` — HTML → Markdown 時只輸出文章正文，公式轉成 TeX；找不到正文時失敗，不輸出整頁
 - `--full` — HTML 輸出時包含完整文件結構（DOCTYPE + head + CSS + body）
 - `--css <style>` — HTML 輸出時選擇 CSS 風格
 

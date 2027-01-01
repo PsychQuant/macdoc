@@ -85,6 +85,9 @@ extension MacDoc {
         @Flag(name: .long, help: "Embed only images inside the folder of the Markdown file, with symbolic links followed (Markdown to PDF only)")
         var imagesWithinFolder: Bool = false
 
+        @Flag(name: .long, help: "Convert only the article of a web page, with its formulas as TeX (HTML to Markdown only)")
+        var article: Bool = false
+
         @Option(name: .long, help: "Markdown math mode: literal|omath (Markdown to DOCX only; default: literal)")
         private var math: MathOption?
 
@@ -120,6 +123,11 @@ extension MacDoc {
 
             if math != nil && !(["md", "markdown"].contains(ext) && target == "docx") {
                 throw ValidationError("--math 只支援 Markdown 轉 DOCX")
+            }
+
+            // --to tokens 由 validateTokenRouteOptions 一次列出全部不適用的選項。
+            if article && target != "tokens" && !(["html", "htm"].contains(ext) && target == "md") {
+                throw ValidationError("--article 只支援 HTML 轉 Markdown")
             }
 
             if target == "tokens" {
@@ -285,11 +293,25 @@ extension MacDoc {
             )
 
             let converter = HTMLConverter()
+            if article {
+                let converted = try converter.convertArticle(input: inputURL, options: options)
+                try writeStringOutput(converted.markdown, to: resolveOutputPath())
+                for formula in converted.unconvertedMath {
+                    FileHandle.standardError.write(Data("警告：\(Self.message(for: formula))\n".utf8))
+                }
+                return
+            }
             if let outputPath = resolveOutputPath() {
                 try converter.convertToFile(input: inputURL, output: URL(fileURLWithPath: outputPath), options: options)
             } else {
                 try converter.convertToStdout(input: inputURL, options: options)
             }
+        }
+
+        /// 標題與原因裡有網頁上的文字，所以跟檔名一樣要先換掉控制字元。
+        private static func message(for formula: UnconvertedMath) -> String {
+            let place = formula.heading.map { "（標題「\($0)」下）" } ?? ""
+            return printable("第 \(formula.index) 個公式\(place)沒有轉成 TeX，保留原始內容：\(formula.reason)")
         }
 
         // MARK: - HTML → Word
@@ -641,6 +663,7 @@ extension MacDoc {
             if frontmatter { unsupported.append("--frontmatter") }
             if hardBreaks { unsupported.append("--hard-breaks") }
             if htmlExtensions { unsupported.append("--html-extensions") }
+            if article { unsupported.append("--article") }
             if math != nil { unsupported.append("--math") }
             if profile != nil { unsupported.append("--profile") }
             if documentConfig != nil { unsupported.append("--document-config") }
@@ -664,6 +687,7 @@ extension MacDoc {
             if full { unsupported.append("--full") }
             if frontmatter { unsupported.append("--frontmatter") }
             if htmlExtensions { unsupported.append("--html-extensions") }
+            if article { unsupported.append("--article") }
             guard unsupported.isEmpty else {
                 throw ValidationError(
                     "--to tokens 不支援格式轉換選項：\(unsupported.joined(separator: ", "))"
