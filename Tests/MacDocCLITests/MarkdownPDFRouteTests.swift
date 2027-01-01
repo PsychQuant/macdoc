@@ -83,22 +83,22 @@ struct MarkdownPDFRouteTests {
         #expect(!workspace.exists("note.pdf"))
     }
 
-    /// Beyond the spec examples. The requirement names ten options in a fixed order, and
-    /// five of them are also refused by older, more general checks of the convert
+    /// Beyond the spec examples. The requirement names eleven options in a fixed order, and
+    /// six of them are also refused by older, more general checks of the convert
     /// command; the route's own message has to come first so that every option is named.
-    @Test("all ten refused options are named in the order of the requirement")
-    func allTenOptions() throws {
+    @Test("all refused options are named in the order of the requirement")
+    func allRefusedOptions() throws {
         let workspace = try Workspace(markdown: "內文\n")
         defer { workspace.remove() }
         let result = try CLITestHelper.convert(to: "pdf", input: workspace.input.path, flags: [
             "--allow-network", "--model", "gpt-4o", "--document-config", workspace.file("config.json").path,
-            "--profile", "official", "--math", "omath", "--html-extensions", "--hard-breaks",
+            "--profile", "official", "--math", "omath", "--article", "--html-extensions", "--hard-breaks",
             "--frontmatter", "--full", "--css", "dark",
         ])
 
         #expect(result.exitCode != 0)
         let expected = "Markdown → PDF 不支援這些選項：--css, --full, --frontmatter, --hard-breaks, "
-            + "--html-extensions, --math, --profile, --document-config, --model, --allow-network"
+            + "--html-extensions, --article, --math, --profile, --document-config, --model, --allow-network"
         #expect(result.stderr.contains(expected), "stderr: \(result.stderr)")
         #expect(!workspace.exists("note.pdf"))
     }
