@@ -786,10 +786,11 @@ public func formatAuthorsString(_ entry: BibEntry) -> String {
             mutable.fields["AUTHOR"] = editorRaw
             names = parseAuthors(mutable)
             if !names.isEmpty {
-                let edFormatted = formatAuthorNames(names)
+                // The names are printed as they are for authors: a period that ends
+                // them belongs to an initial or a suffix ("Kim, B.", "Kim, B., Jr.")
+                // and stays in front of the label.
                 let edLabel = names.count == 1 ? "Ed." : "Eds."
-                let edResult = edFormatted.hasSuffix(".") ? String(edFormatted.dropLast()) : edFormatted
-                return "\(edResult) (\(edLabel))."
+                return "\(formatAuthorNames(names)) (\(edLabel))."
             }
         }
         return ""

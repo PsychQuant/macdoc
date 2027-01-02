@@ -155,6 +155,32 @@ final class HTMLRendererTests: XCTestCase {
         XCTAssertEqual(BibToAPAHTMLFormatter.formatReference(entry), "Roe, JK. (2010). <em>A guide</em>.")
     }
 
+    // MARK: - Editors that open a reference keep the period of the last name
+
+    func testEditedBookOpensWithEditorsWhoseLastInitialKeepsItsPeriod() {
+        for (editor, opening) in [
+            ("Lee, Ann", "Lee, A. (Ed.)."),
+            ("Lee, Ann and Kim, Bo", "Lee, A., &amp; Kim, B. (Eds.)."),
+            ("Lee, Ann and Kim, Bo and Park, Cy", "Lee, A., Kim, B., &amp; Park, C. (Eds.)."),
+            ("Lee, Ann and Kim, Bo Ra", "Lee, A., &amp; Kim, B. R. (Eds.)."),
+            ("{Acme Board}", "Acme Board (Ed.)."),
+        ] {
+            for type in ["COLLECTION", "PROCEEDINGS", "REFERENCE", "BOOK"] {
+                let entry = makeEntry(type: type, fields: [
+                    "EDITOR": editor, "TITLE": "A Handbook", "DATE": "2018", "PUBLISHER": "Acme",
+                ])
+                XCTAssertEqual(BibToAPAHTMLFormatter.formatReference(entry),
+                    "\(opening) (2018). <em>A handbook</em>. Acme.", "\(type): \(editor)")
+            }
+        }
+
+        let authored = makeEntry(type: "BOOK", fields: [
+            "AUTHOR": "Lee, Ann and Kim, Bo", "EDITOR": "Park, Cy", "TITLE": "A Handbook", "DATE": "2018", "PUBLISHER": "Acme",
+        ])
+        XCTAssertEqual(BibToAPAHTMLFormatter.formatReference(authored),
+            "Lee, A., &amp; Kim, B. (2018). <em>A handbook</em>. Acme.", "authors are unchanged")
+    }
+
     // MARK: - Article
 
     func testArticleHTML() {

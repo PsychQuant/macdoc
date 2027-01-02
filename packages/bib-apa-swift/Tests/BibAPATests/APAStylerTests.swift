@@ -766,4 +766,73 @@ final class APAStylerTests: XCTestCase {
             XCTAssertEqual(APAStyler.formatNarrativeCitation(entry), "Lee (1936/1952)", type)
         }
     }
+
+    // MARK: - Editors that open a reference keep the period of the last name
+
+    func testEditorsThatOpenAReferenceKeepThePeriodBeforeTheLabel() {
+        for (editor, expected) in [
+            ("Lee, Ann", "Lee, A. (Ed.)."),
+            ("Lee, Ann and Kim, Bo", "Lee, A., & Kim, B. (Eds.)."),
+            ("Lee, Ann and Kim, Bo and Park, Cy", "Lee, A., Kim, B., & Park, C. (Eds.)."),
+            ("Lee, Ann and Kim, Bo Ra", "Lee, A., & Kim, B. R. (Eds.)."),
+            ("Lee, Ann and Kim, B. R.", "Lee, A., & Kim, B. R. (Eds.)."),
+            ("Lee, Ann and Kim, Bo-Ra", "Lee, A., & Kim, B.-R. (Eds.)."),
+            ("Lee, Ann and Kim, Jr., Bo", "Lee, A., & Kim, B., Jr. (Eds.)."),
+        ] {
+            let entry = makeEntry(type: "COLLECTION", fields: ["EDITOR": editor, "TITLE": "A handbook", "DATE": "2018"])
+            XCTAssertEqual(formatAuthorsString(entry), expected, editor)
+        }
+
+        // More than twenty editors: the ellipsis form ends the same way.
+        let many = (1...21).map { "Fam\($0), Ann" }.joined(separator: " and ")
+        let long = formatAuthorsString(makeEntry(type: "COLLECTION", fields: ["EDITOR": many, "TITLE": "T", "DATE": "2018"]))
+        XCTAssertTrue(long.hasSuffix("Fam19, A., . . . Fam21, A. (Eds.)."), long)
+    }
+
+    func testANameWithoutInitialsGetsNoPeriodBeforeTheEditorLabel() {
+        // The period belongs to an initial or a suffix. A group name, or a family
+        // name alone, has none of its own and gets none here.
+        for (editor, expected) in [
+            ("{Acme Board}", "Acme Board (Ed.)."),
+            ("Plato", "Plato (Ed.)."),
+            ("Lee, Ann and {Acme Board}", "Lee, A., & Acme Board (Eds.)."),
+            // A group name that ends in a period keeps it: it is part of the name.
+            ("{Acme \\& Co.}", "Acme & Co. (Ed.)."),
+        ] {
+            let entry = makeEntry(type: "COLLECTION", fields: ["EDITOR": editor, "TITLE": "A handbook", "DATE": "2018"])
+            XCTAssertEqual(formatAuthorsString(entry), expected, editor)
+        }
+    }
+
+    func testEveryEntryTypeOpensWithTheSameEditors() {
+        for type in ["BOOK", "COLLECTION", "PROCEEDINGS", "REFERENCE", "MVCOLLECTION", "MVBOOK", "REPORT", "MISC"] {
+            let entry = makeEntry(type: type, fields: ["EDITOR": "Lee, Ann and Kim, Bo", "TITLE": "A handbook", "DATE": "2018"])
+            XCTAssertEqual(formatAuthorsString(entry), "Lee, A., & Kim, B. (Eds.).", type)
+        }
+        let entry = makeEntry(type: "COLLECTION", fields: ["EDITOR": "Lee, Ann and Kim, Bo", "TITLE": "A handbook", "DATE": "2018"])
+        guard case .book(let book) = APAStyler.style(entry) else { return XCTFail("Expected book") }
+        XCTAssertEqual(book.authors, "Lee, A., & Kim, B. (Eds.).")
+    }
+
+    func testAuthorsStillEndInExactlyOnePeriod() {
+        // With an author the editors do not open the reference and no label is printed.
+        let many = (1...21).map { "Fam\($0), Ann" }.joined(separator: " and ")
+        for (author, expected) in [
+            ("Lee, Ann", "Lee, A."),
+            ("Lee, Ann and Kim, Bo", "Lee, A., & Kim, B."),
+            ("Lee, Ann and Kim, Bo and Park, Cy", "Lee, A., Kim, B., & Park, C."),
+            ("Lee, Ann and Kim, Jr., Bo", "Lee, A., & Kim, B., Jr."),
+            ("{Acme Board}", "Acme Board."),
+            ("{Acme \\& Co.}", "Acme & Co."),
+            ("Plato", "Plato."),
+        ] {
+            let entry = makeEntry(type: "BOOK", fields: ["AUTHOR": author, "EDITOR": "Park, Cy", "TITLE": "T", "DATE": "2018"])
+            XCTAssertEqual(formatAuthorsString(entry), expected, author)
+        }
+        let long = formatAuthorsString(makeEntry(type: "BOOK", fields: ["AUTHOR": many, "TITLE": "T", "DATE": "2018"]))
+        XCTAssertTrue(long.hasSuffix("Fam19, A., . . . Fam21, A."), long)
+        XCTAssertFalse(long.hasSuffix(".."), long)
+        XCTAssertEqual(formatAuthorsString(makeEntry(type: "BOOK", fields: ["TITLE": "T", "DATE": "2018"])), "")
+        XCTAssertEqual(formatAuthorsString(makeEntry(type: "BOOK", fields: ["EDITOR": "", "TITLE": "T", "DATE": "2018"])), "")
+    }
 }

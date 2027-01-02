@@ -105,6 +105,26 @@ final class JSONFormatterTests: XCTestCase {
         }
     }
 
+    // MARK: - Editors that open a reference keep the period of the last name
+
+    func testEditedBookOpensWithEditorsWhoseLastInitialKeepsItsPeriod() throws {
+        let input = """
+        @collection{two, editor = {Lee, Ann and Kim, Bo}, title = {A Handbook}, date = {2018}, publisher = {Acme}}
+        @collection{one, editor = {Lee, Ann}, title = {A Handbook}, date = {2018}, publisher = {Acme}}
+        @proceedings{three, editor = {Lee, Ann and Kim, Bo Ra and Park, Cy}, title = {A Handbook}, date = {2018}, publisher = {Acme}}
+        @reference{board, editor = {{Acme Board}}, title = {A Handbook}, date = {2018}, publisher = {Acme}}
+        @book{authored, author = {Lee, Ann and Kim, Bo}, editor = {Park, Cy}, title = {A Handbook}, date = {2018}, publisher = {Acme}}
+        """
+        let json = try BibToAPAJSONFormatter.formatJSON(BibParser.parse(content: input).entries)
+        let items = try JSONDecoder().decode([APAJSONEntry].self, from: Data(json.utf8))
+        let rendered = Dictionary(uniqueKeysWithValues: items.map { ($0.key, $0.rendered) })
+        XCTAssertEqual(rendered["two"], "Lee, A., &amp; Kim, B. (Eds.). (2018). <em>A handbook</em>. Acme.")
+        XCTAssertEqual(rendered["one"], "Lee, A. (Ed.). (2018). <em>A handbook</em>. Acme.")
+        XCTAssertEqual(rendered["three"], "Lee, A., Kim, B. R., &amp; Park, C. (Eds.). (2018). <em>A handbook</em>. Acme.")
+        XCTAssertEqual(rendered["board"], "Acme Board (Ed.). (2018). <em>A handbook</em>. Acme.")
+        XCTAssertEqual(rendered["authored"], "Lee, A., &amp; Kim, B. (2018). <em>A handbook</em>. Acme.", "authors are unchanged")
+    }
+
     // MARK: - Single Entry
 
     func testSingleEntryHasAllFields() {
