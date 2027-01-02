@@ -31,7 +31,7 @@ Tables are written with a fixed layout, so Word uses the column widths in the fi
 
 The package has no font metrics. Text is measured with fixed estimates for the 11 pt body font: 120 twips for a Latin letter or digit, 135 for a character of inline code, 240 for an East Asian wide character, plus 360 twips a column for cell margins, border and a little slack. The rules and the constants are in `Sources/MDToWord/MarkdownTableColumnWidths.swift`.
 
-A table inside a block quote or a list item is written at the left margin, without the indent of the text around it.
+A table inside a block quote or a list item is written at the left margin, without the indent of the text around it. The paragraph in a cell has no space after it, so a row is as tall as its text.
 
 ## Usage
 

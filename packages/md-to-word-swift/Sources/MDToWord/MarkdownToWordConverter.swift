@@ -915,16 +915,26 @@ private struct MarkdownWordBuilder {
         }
     }
 
+    /// The paragraph of a cell. It has no space after it: the 200 twips that
+    /// follow a paragraph of body text made every row that much taller than
+    /// its text (macdoc#402). An empty cell would get them from the document
+    /// defaults, so it is set there too.
+    private mutating func makeTableCellParagraph(from cell: Markdown.Table.Cell) throws -> WordParagraph {
+        var paragraph = try makeParagraph(
+            fromInlineChildren: Array(cell.children),
+            quoteDepth: 0
+        ) ?? WordParagraph(text: "")
+        paragraph.properties.spacing = Spacing(after: 0, line: 276, lineRule: .auto)
+        return paragraph
+    }
+
     private mutating func makeTableHeaderRow(
         from head: Markdown.Table.Head
     ) throws -> TableRow {
         var cells: [TableCell] = []
         for child in head.children {
             guard let cell = child as? Markdown.Table.Cell else { continue }
-            let paragraph = try makeParagraph(
-                fromInlineChildren: Array(cell.children),
-                quoteDepth: 0
-            ) ?? WordParagraph(text: "")
+            let paragraph = try makeTableCellParagraph(from: cell)
 
             var properties = TableCellProperties()
             properties.shading = CellShading.solid("EFEFEF")
@@ -943,10 +953,7 @@ private struct MarkdownWordBuilder {
         var cells: [TableCell] = []
         for child in row.children {
             guard let cell = child as? Markdown.Table.Cell else { continue }
-            let paragraph = try makeParagraph(
-                fromInlineChildren: Array(cell.children),
-                quoteDepth: 0
-            ) ?? WordParagraph(text: "")
+            let paragraph = try makeTableCellParagraph(from: cell)
 
             var properties = TableCellProperties()
             if isHeader {

@@ -149,6 +149,38 @@ final class MarkdownTableWidthTests: XCTestCase {
         }
     }
 
+    // MARK: - Cell paragraphs
+
+    /// macdoc#402: a cell's paragraph carried the space that follows a
+    /// paragraph of body text (200 twips), so every row was that much taller
+    /// than its text. An empty cell got it from the document defaults.
+    func testCellParagraphsHaveNoSpaceAfter() throws {
+        let xml = try documentXML("""
+        Before the table.
+
+        | a | b |
+        |---|---|
+        | 1 |   |
+
+        After the table.
+        """, converter: converter)
+        let start = try XCTUnwrap(xml.range(of: "<w:tbl>")), end = try XCTUnwrap(xml.range(of: "</w:tbl>"))
+        let tableXML = String(xml[start.lowerBound..<end.upperBound])
+        let bodyXML = String(xml[..<start.lowerBound]) + String(xml[end.upperBound...])
+
+        let cellSpacing = matches("<w:spacing [^>]*/>", in: tableXML, group: 0).map { $0[0] }
+        XCTAssertEqual(tableXML.components(separatedBy: "</w:p>").count - 1, 4, "Got: \(tableXML)")
+        XCTAssertEqual(cellSpacing,
+                       Array(repeating: "<w:spacing w:after=\"0\" w:line=\"276\" w:lineRule=\"auto\"/>", count: 4),
+                       "Got: \(tableXML)")
+
+        // Body text keeps its space after.
+        let bodySpacing = matches("<w:spacing [^>]*/>", in: bodyXML, group: 0).map { $0[0] }
+        XCTAssertEqual(bodySpacing,
+                       Array(repeating: "<w:spacing w:after=\"200\" w:line=\"276\" w:lineRule=\"auto\"/>", count: 2),
+                       "Got: \(bodyXML)")
+    }
+
     // MARK: - The width rules
 
     private typealias Widths = MarkdownTableColumnWidths
