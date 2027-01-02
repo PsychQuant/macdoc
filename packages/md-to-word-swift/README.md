@@ -27,7 +27,7 @@ Tables are written with a fixed layout, so Word uses the column widths in the fi
 
 - A table whose content fits is as wide as its content, not as the page.
 - Otherwise the table fills the text area. Columns with more text get more of it, short columns stay on one line, and a column keeps the width of its longest word.
-- When even the longest words do not fit side by side, all columns are scaled down and long words are broken.
+- When even the longest words do not fit side by side, the table still fills the text area and some words are broken. A column whose longest word is short enough keeps it. Only the columns with the longest words are cut, and they share the room that is left equally. So one long string without spaces (a URL, a path) is broken, as it would be at any width, and the other columns stay as wide as their words.
 
 The package has no font metrics. Text is measured with fixed estimates for the 11 pt body font: 120 twips for a Latin letter or digit, 135 for a character of inline code, 240 for an East Asian wide character, plus 360 twips a column for cell margins, border and a little slack. The rules and the constants are in `Sources/MDToWord/MarkdownTableColumnWidths.swift`.
 

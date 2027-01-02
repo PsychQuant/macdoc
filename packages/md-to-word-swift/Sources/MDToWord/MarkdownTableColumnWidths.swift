@@ -20,9 +20,13 @@ import OOXMLSwift
 ///    columns stay on one line, and of two long columns the longer one is the
 ///    wider. When the half shares and the longest words do not fit together,
 ///    the columns start from their longest words alone.
-/// 4. When even the longest words do not fit side by side, every column is
-///    scaled down in proportion to its longest word. Words are then cut, but
-///    the table still ends at the margin.
+/// 4. When even the longest words do not fit side by side, the table is as
+///    wide as the text area and some words are cut. A column whose longest
+///    word is short enough keeps it; only the columns with the longest words
+///    are cut, and they share the room that is left equally. So one long
+///    string without white space (an address, a path) is cut, which it would
+///    be at any width, and does not make the other columns narrower than
+///    their words.
 ///
 /// This package has no font metrics, so text is measured with fixed
 /// estimates for the 11 pt body font of the written file (1 em = 220 twips).
@@ -87,7 +91,8 @@ enum MarkdownTableColumnWidths {
 
     /// The width of each column, in twips, for a table whose cells need
     /// `rows` (one array per row) on a page with `available` twips between the
-    /// margins. The widths never add up to more than `available`.
+    /// margins. The widths never add up to more than `available`, unless it
+    /// is less than a twip a column.
     static func fit(_ rows: [[CellWidth]], within available: Int) -> [Int] {
         let count = rows.map(\.count).max() ?? 0
         guard count > 0 else { return [] }
@@ -100,14 +105,16 @@ enum MarkdownTableColumnWidths {
                 minimum[column] = max(minimum[column], cell.word + columnOverhead)
             }
         }
-        // A page without room between its margins still gets a twip a column.
+        // A page without room between its margins is treated as one with a
+        // twip a column. The longest words cannot fit on it, so the equal
+        // split below gives every column at least one twip.
         let available = max(available, count)
 
         if natural.reduce(0, +) <= available {
             return natural
         }
         if minimum.reduce(0, +) >= available {
-            return share(available, by: minimum)
+            return fairShare(available, among: minimum)
         }
 
         // Every column starts from its floor: its longest word, or half of an
@@ -121,6 +128,35 @@ enum MarkdownTableColumnWidths {
         // width, in proportion to how much each of them lacks.
         let lacking = zip(natural, floors).map { max($0 - $1, 0) }
         return zip(floors, share(available - floors.reduce(0, +), by: lacking)).map(+)
+    }
+
+    /// `available` split among columns that want `wanted` and cannot all have
+    /// it (max-min fairness). The columns are taken from the smallest want to
+    /// the largest. A column gets what it wants as long as every column still
+    /// left could get as much. From the first column for which that is not so,
+    /// the columns still left share what remains equally; the twips lost to
+    /// rounding down go to the first of them in table order. The parts add up
+    /// to `available`, and no column that gets less than it wants gets less
+    /// than a column that gets all of it (the rounding twip apart).
+    private static func fairShare(_ available: Int, among wanted: [Int]) -> [Int] {
+        var parts = wanted
+        var remaining = available
+        let ascending = wanted.indices.sorted { (wanted[$0], $0) < (wanted[$1], $1) }
+        for (position, column) in ascending.enumerated() {
+            let left = ascending.count - position
+            if wanted[column] * left <= remaining {
+                remaining -= wanted[column]
+                continue
+            }
+            let level = remaining / left
+            var extra = remaining - level * left
+            for cut in ascending[position...].sorted() {
+                parts[cut] = level + (extra > 0 ? 1 : 0)
+                extra -= 1
+            }
+            break
+        }
+        return parts
     }
 
     /// `total` split in proportion to `weights`, in whole twips that add up

@@ -65,9 +65,10 @@ final class MarkdownTableWidthTests: XCTestCase {
         XCTAssertLessThanOrEqual(abs(layout.grid[2] - layout.grid[3]), 1, "equal text, equal share. Got: \(layout.grid)")
     }
 
-    /// When even the longest words do not fit side by side, every column
-    /// shrinks and the table still ends at the margin.
-    func testWordsTooLongToFitAreScaledDown() throws {
+    /// When even the longest words do not fit side by side and no column has
+    /// a shorter word than the others, the columns share the page equally and
+    /// the table still ends at the margin.
+    func testWordsTooLongToFitShareThePageEqually() throws {
         let word = String(repeating: "abcdefghij", count: 4)
         let layout = try tableLayout(table(header: ["a", "b", "c"], rows: [[word, word, word]]))
         assertConsistentAndInsideTextArea(layout, "three long words")
@@ -77,6 +78,50 @@ final class MarkdownTableWidthTests: XCTestCase {
         assertConsistentAndInsideTextArea(many, "40 columns")
         XCTAssertEqual(many.grid.count, 40)
         XCTAssertTrue(many.grid.allSatisfy { $0 > 0 }, "Got: \(many.grid)")
+    }
+
+    /// One string that is too long for any column (a bare URL, a path) is
+    /// broken by Word whatever the widths are. It used to shrink every other
+    /// column in proportion (378, 528 and 8454 twips here), so that words of
+    /// two to four letters were broken too. Columns whose longest word fits
+    /// keep it, and the long string gets the rest of the page.
+    func testOneUnbreakableStringDoesNotSqueezeTheShortColumns() throws {
+        let url = "https://example.com/" + String(repeating: "abcdefghi/", count: 9)
+        XCTAssertEqual(url.count, 110)
+        let narrow = Widths.narrowCharacterWidth, overhead = Widths.columnOverhead
+        for link in [url, "<\(url)>"] {
+            let layout = try tableLayout(table(header: ["id", "name", "link"], rows: [["7", "item", link]]))
+            assertConsistentAndInsideTextArea(layout, link)
+            XCTAssertEqual(layout.grid,
+                           [2 * narrow + overhead, 4 * narrow + overhead, layout.textWidth - 6 * narrow - 2 * overhead],
+                           "\(link): the short columns keep the width of `id` and `name`")
+        }
+    }
+
+    /// A compound of 78 characters without white space next to three columns
+    /// of ordinary words: the compound cannot fit and is the only column that
+    /// is cut (it used to take 7261 of the 9360 twips and leave the text
+    /// columns about four characters a line).
+    func testLongCompoundIsTheOnlyColumnCutNextToOrdinaryText() throws {
+        let compound = Array(repeating: "metropolitan", count: 6).joined(separator: "-") + "s"
+        XCTAssertEqual(compound.count, 78)
+        let sentence = String(repeating: "several short words that can wrap ", count: 10)
+        let layout = try tableLayout(table(header: ["term", "a", "b", "c"], rows: [[compound, sentence, sentence, sentence]]))
+        assertConsistentAndInsideTextArea(layout, "long compound")
+        let longestWord = try tableLayout(table(header: ["w"], rows: [["several"]])).grid[0]
+        XCTAssertEqual(Array(layout.grid[1...]), Array(repeating: longestWord, count: 3),
+                       "the text columns keep their longest word. Got: \(layout.grid)")
+        XCTAssertEqual(layout.grid[0], layout.textWidth - 3 * longestWord, "the compound gets the rest. Got: \(layout.grid)")
+        XCTAssertGreaterThan(layout.grid[0], longestWord, "Got: \(layout.grid)")
+    }
+
+    /// More columns than the page has room for, even for one character each:
+    /// every column is cut to the same width.
+    func testSixtyColumnsGetEqualWidths() throws {
+        let layout = try tableLayout(table(header: (1...60).map { "c\($0)" }, rows: [(1...60).map { "\($0)" }]))
+        assertConsistentAndInsideTextArea(layout, "60 columns")
+        XCTAssertEqual(layout.grid, Array(repeating: 156, count: 60))
+        XCTAssertEqual(layout.grid.reduce(0, +), layout.textWidth)
     }
 
     /// An East Asian wide character takes the room of two Latin letters, and a
@@ -247,6 +292,131 @@ final class MarkdownTableWidthTests: XCTestCase {
         // An empty column is as wide as one character.
         XCTAssertEqual(Widths.fit([[.init(), .init()]], within: 9360),
                        Array(repeating: Widths.narrowCharacterWidth + Widths.columnOverhead, count: 2))
+    }
+
+    // MARK: - Words that do not fit side by side
+
+    private func column(word: Int, line: Int? = nil) -> Widths.CellWidth {
+        .init(line: (line ?? word) * Widths.narrowCharacterWidth, word: word * Widths.narrowCharacterWidth)
+    }
+
+    /// The columns are taken from the shortest longest word to the longest.
+    /// A column keeps its word while every column still left could have as
+    /// much; the others share what is left equally. The twips lost to
+    /// rounding go to the first of the cut columns in table order, whatever
+    /// the length of their words.
+    func testColumnsThatCannotKeepTheirWordShareTheRestEqually() {
+        // Longest words of 1, 40 and 20 characters need 480, 5160 and 2760 twips.
+        let row = [column(word: 1), column(word: 40), column(word: 20)]
+        XCTAssertEqual(Widths.fit([row], within: 2000), [480, 760, 760])
+        XCTAssertEqual(Widths.fit([row], within: 2001), [480, 761, 760])
+        // With 6000 twips the 20-character word fits as well (2 × 2760 ≤ 5520).
+        XCTAssertEqual(Widths.fit([row], within: 6000), [480, 2760, 2760])
+        XCTAssertEqual(Widths.fit([row], within: 7000), [480, 3760, 2760])
+        // Nobody can keep a word: three equal parts, the odd twip to the first.
+        XCTAssertEqual(Widths.fit([row], within: 1000), [334, 333, 333])
+
+        let sixty = Widths.fit([Array(repeating: column(word: 3), count: 60)], within: 9360)
+        XCTAssertEqual(sixty, Array(repeating: 156, count: 60))
+        XCTAssertEqual(sixty.reduce(0, +), 9360)
+    }
+
+    /// A page without room between its margins is treated as one with a twip
+    /// for every column, so no column is written with a width of 0, whatever
+    /// the words are (in proportion to the words, the 54 short columns here
+    /// got 0).
+    func testPageWithoutRoomStillGivesEveryColumnATwip() {
+        let row = Array(repeating: column(word: 1), count: 54) + [column(word: 2000)]
+        for available in [55, 1, 0, -500] {
+            XCTAssertEqual(Widths.fit([row], within: available), Array(repeating: 1, count: 55), "available \(available)")
+        }
+        let widths = Widths.fit([row], within: 100)
+        XCTAssertEqual(widths, Array(repeating: 2, count: 45) + Array(repeating: 1, count: 10))
+    }
+
+    /// A fixed sequence of pseudo-random numbers (SplitMix64), so that the
+    /// test below checks the same tables on every run and on every platform.
+    private struct FixedSequence {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return z ^ (z >> 31)
+        }
+        /// A number from `range`.
+        mutating func next(in range: ClosedRange<Int>) -> Int {
+            range.lowerBound + Int(next() % UInt64(range.count))
+        }
+    }
+
+    func testWidthRulesHoldForManyTables() {
+        var sequence = FixedSequence(state: 402)
+        let narrow = Widths.narrowCharacterWidth, overhead = Widths.columnOverhead
+        var tablesWithCutColumns = 0, tablesWithCutAndWholeColumns = 0, fullTables = 0, sparseTables = 0
+        for table in 0..<400 {
+            let count = sequence.next(in: 0...9) == 0 ? sequence.next(in: 13...60) : sequence.next(in: 1...12)
+            let row: [Widths.CellWidth] = (0..<count).map { _ in
+                switch sequence.next(in: 0...9) {
+                case 0:
+                    return .init()                                                       // empty cell
+                case 1...4:
+                    return column(word: sequence.next(in: 1...9))                         // a label
+                case 5...7:
+                    let word = sequence.next(in: 2...14)
+                    return column(word: word, line: word + sequence.next(in: 0...400))    // a sentence
+                default:
+                    let word = sequence.next(in: 30...200)
+                    return column(word: word, line: word + sequence.next(in: 0...60))     // a string without spaces
+                }
+            }
+            let available = [2631, 8306, 9360, 13958, sequence.next(in: max(count, 300)...16000)][sequence.next(in: 0...4)]
+            let natural = row.map { max($0.line, narrow) + overhead }
+            let minimum = row.map { max($0.word, narrow) + overhead }
+            let widths = Widths.fit([row], within: available)
+            let label = "table \(table), available \(available), minimum \(minimum), natural \(natural), widths \(widths)"
+
+            XCTAssertEqual(widths, Widths.fit([row], within: available), "same input, same widths. \(label)")
+            XCTAssertEqual(widths.count, count, label)
+            XCTAssertLessThanOrEqual(widths.reduce(0, +), available, label)
+            XCTAssertTrue(widths.allSatisfy { $0 >= 1 }, label)
+            XCTAssertTrue(zip(widths, natural).allSatisfy { $0 <= $1 }, "no column is wider than its text. \(label)")
+            if natural.reduce(0, +) > available {
+                XCTAssertEqual(widths.reduce(0, +), available, "a table that is short of room uses all of it. \(label)")
+                fullTables += 1
+            } else {
+                XCTAssertEqual(widths, natural, label)
+                sparseTables += 1
+            }
+            if minimum.reduce(0, +) <= available {
+                XCTAssertTrue(zip(widths, minimum).allSatisfy { $0 >= $1 }, "every longest word fits. \(label)")
+                continue
+            }
+            // The longest words do not fit side by side.
+            let cut = widths.indices.filter { widths[$0] < minimum[$0] }
+            let whole = widths.indices.filter { widths[$0] >= minimum[$0] }
+            XCTAssertFalse(cut.isEmpty, label)
+            tablesWithCutColumns += 1
+            if !whole.isEmpty { tablesWithCutAndWholeColumns += 1 }
+            // A column that is cut is not narrower than one that is not. (The
+            // twip is the one a cut column can get from the rounding.)
+            if let narrowestCut = cut.map({ widths[$0] }).min(), let widestWhole = whole.map({ widths[$0] }).max() {
+                XCTAssertGreaterThanOrEqual(narrowestCut + 1, widestWhole, label)
+            }
+            // A word that fits in an equal share of the page is never cut.
+            for index in widths.indices where minimum[index] <= available / count {
+                XCTAssertEqual(widths[index], minimum[index], "column \(index). \(label)")
+            }
+            // The cut columns differ by the rounding twip at most.
+            let cutWidths = cut.map { widths[$0] }
+            XCTAssertLessThanOrEqual((cutWidths.max() ?? 0) - (cutWidths.min() ?? 0), 1, label)
+        }
+        // The sequence reaches every rule.
+        XCTAssertGreaterThan(sparseTables, 20)
+        XCTAssertGreaterThan(fullTables - tablesWithCutColumns, 20)
+        XCTAssertGreaterThan(tablesWithCutAndWholeColumns, 20)
+        XCTAssertGreaterThan(tablesWithCutColumns - tablesWithCutAndWholeColumns, 5)
     }
 
     // MARK: - Helpers
