@@ -61,6 +61,50 @@ final class JSONFormatterTests: XCTestCase {
         }
     }
 
+    func testYearOfAnEntryInPressAgreesWithItsCitationAndReference() throws {
+        let input = """
+        @article{abel, author={Abel, Bo}, title={A Study}, journaltitle={Journal of Fixtures}, pubstate={inpress}}
+        @book{lee, author={Lee, Ann}, title={A Guide}, pubstate={InPress}}
+        """
+        let items = BibToAPAJSONFormatter.formatEntries(try BibParser.parse(content: input).entries)
+        let article = try XCTUnwrap(items.first { $0.key == "abel" })
+        XCTAssertEqual(article.year, "in press")
+        XCTAssertEqual(article.citation, "<a href=\"#ref-abel\">(Abel, in press)</a>")
+        XCTAssertEqual(article.narrativeCitation, "<a href=\"#ref-abel\">Abel (in press)</a>")
+        XCTAssertEqual(article.rendered, "Abel, B. (in press). A study. <em>Journal of Fixtures</em>.")
+        let book = try XCTUnwrap(items.first { $0.key == "lee" })
+        XCTAssertEqual(book.year, "in press")
+        XCTAssertEqual(book.citation, "<a href=\"#ref-lee\">(Lee, \(book.year))</a>")
+        XCTAssertEqual(book.rendered, "Lee, A. (\(book.year)). <em>A guide</em>.")
+
+        // A DATE field that is present but empty counts as no date, as it does in the citation.
+        let empty = BibToAPAJSONFormatter.formatEntry(makeEntry(type: "ARTICLE", key: "empty", fields: [
+            "AUTHOR": "Lee, Ann", "TITLE": "T", "DATE": "", "PUBSTATE": "inpress",
+        ]))
+        XCTAssertEqual(empty.year, "in press")
+        XCTAssertEqual(empty.citation, "<a href=\"#ref-empty\">(Lee, in press)</a>")
+    }
+
+    func testYearIsUnchangedUnlessTheEntryIsInPressWithoutADate() {
+        // A date that is given is the year, whatever the state.
+        for (date, year) in [("2020", "2020"), ("2020-05-01", "2020")] {
+            let dated = BibToAPAJSONFormatter.formatEntry(makeEntry(type: "ARTICLE", key: "dated", fields: [
+                "AUTHOR": "Lee, Ann", "TITLE": "T", "JOURNALTITLE": "J", "DATE": date, "PUBSTATE": "inpress",
+            ]))
+            XCTAssertEqual(dated.year, year, date)
+            XCTAssertEqual(dated.citation, "<a href=\"#ref-dated\">(Lee, 2020)</a>", date)
+        }
+
+        // No date and any other state, or no state: "n.d.", as before.
+        for state in [nil, "submitted", "forthcoming"] {
+            var fields = ["AUTHOR": "Lee, Ann", "TITLE": "T"]
+            fields["PUBSTATE"] = state
+            let undated = BibToAPAJSONFormatter.formatEntry(makeEntry(type: "ARTICLE", key: "undated", fields: fields))
+            XCTAssertEqual(undated.year, "n.d.", state ?? "no state")
+            XCTAssertEqual(undated.citation, "<a href=\"#ref-undated\">(Lee, n.d.)</a>", state ?? "no state")
+        }
+    }
+
     // MARK: - Single Entry
 
     func testSingleEntryHasAllFields() {

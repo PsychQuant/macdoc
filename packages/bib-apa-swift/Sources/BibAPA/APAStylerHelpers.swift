@@ -109,12 +109,14 @@ public func formatSingleAuthorForIn(_ author: AuthorName) -> String {
     return initials.isEmpty ? author.lastName : "\(initials) \(author.lastName)"
 }
 
-/// Names in running order, as after "In" and before "Trans.": "A. Lee & B. Kim".
-/// Two names take an ampersand (macdoc#394); longer lists are joined as before.
+/// Names in running order, as after "In" and before "Trans.", joined as authors are:
+/// "A. Lee", "A. Lee & B. Kim", "A. Lee, B. Kim, & C. Park". Two names take an
+/// ampersand alone; three or more take commas and ", & " before the last (macdoc#394).
 public func formatNamesForIn(_ names: [AuthorName]) -> String {
     let formatted = names.map(formatSingleAuthorForIn)
-    if formatted.count == 2 { return "\(formatted[0]) & \(formatted[1])" }
-    return formatted.joined(separator: ", ")
+    guard let last = formatted.last, formatted.count > 1 else { return formatted.first ?? "" }
+    if formatted.count == 2 { return "\(formatted[0]) & \(last)" }
+    return formatted.dropLast().joined(separator: ", ") + ", & " + last
 }
 
 /// Convert first name to initials: "Hau-Hung" → "H.-H.", "Sarah Michelle" → "S. M.",

@@ -32,12 +32,11 @@ public struct BibToAPAJSONFormatter {
         let html = BibToAPAHTMLFormatter.formatReference(entry)
         let citation = BibToAPAHTMLFormatter.formatInTextCitation(entry)
         let narrative = BibToAPAHTMLFormatter.formatNarrativeInTextCitation(entry)
-        let year = entry.date ?? "n.d."
 
         return APAJSONEntry(
             key: entry.key,
             type: entry.normalizedType,
-            year: extractYear(year),
+            year: yearText(entry),
             rendered: html,
             citation: citation,
             narrativeCitation: narrative
@@ -61,6 +60,18 @@ public struct BibToAPAJSONFormatter {
     }
 
     // MARK: - Helpers
+
+    /// The `year` key: the first four characters of `DATE`, "n.d." without one. An
+    /// entry in press without a date says "in press", as `citation` and `rendered`
+    /// do (macdoc#394): where the styler puts something other than "n.d." in place of
+    /// the missing year, that is the year here too. Dated entries are not affected.
+    private static func yearText(_ entry: BibEntry) -> String {
+        guard let date = entry.date, !date.isEmpty else {
+            let label = BibAPA.extractYear(entry)
+            return label == "n.d." ? extractYear(entry.date ?? "n.d.") : label
+        }
+        return extractYear(date)
+    }
 
     private static func extractYear(_ date: String) -> String {
         // Extract just the year from dates like "2025", "2025-05-01", etc.

@@ -95,6 +95,66 @@ final class HTMLRendererTests: XCTestCase {
             + "<a href=\"https://doi.org/10.1000/fixture\">https://doi.org/10.1000/fixture</a> (Original work published 1936)")
     }
 
+    func testThreeOrMoreEditorsAndTranslatorsTakeAnAmpersandBeforeTheLast() {
+        var chapter = [
+            "AUTHOR": "Roe, Jan", "TITLE": "A Chapter", "BOOKTITLE": "A Book",
+            "EDITOR": "Lee, Ann and Kim, Bo and Park, Cy", "PUBLISHER": "Acme Press", "DATE": "2010",
+        ]
+        XCTAssertEqual(BibToAPAHTMLFormatter.formatReference(makeEntry(type: "INCOLLECTION", fields: chapter)),
+            "Roe, J. (2010). A chapter. In A. Lee, B. Kim, &amp; C. Park (Eds.), <em>A book</em>. Acme Press.")
+        chapter["EDITOR"] = "Lee, Ann and Kim, Bo and Park, Cy and Dale, Di"
+        XCTAssertEqual(BibToAPAHTMLFormatter.formatReference(makeEntry(type: "INCOLLECTION", fields: chapter)),
+            "Roe, J. (2010). A chapter. In A. Lee, B. Kim, C. Park, &amp; D. Dale (Eds.), <em>A book</em>. Acme Press.")
+
+        let book = makeEntry(type: "BOOK", fields: [
+            "AUTHOR": "Roe, Jan", "TITLE": "The Book", "TRANSLATOR": "Cole, Mai and Dale, Bo and Park, Cy",
+            "DATE": "1952", "ORIGDATE": "1936", "PUBLISHER": "Acme Press",
+        ])
+        XCTAssertEqual(BibToAPAHTMLFormatter.formatReference(book),
+            "Roe, J. (1952). <em>The book</em> (M. Cole, B. Dale, &amp; C. Park, Trans.). Acme Press. (Original work published 1936)")
+    }
+
+    func testChapterAndArticleIgnoreTranslatorAndOriginalYear() {
+        // Only the types laid out as a book read TRANSLATOR and ORIGDATE; these
+        // references and citations are the ones printed before translators were read.
+        let extra = ["TRANSLATOR": "Cole, Mai", "ORIGDATE": "1936"]
+        let chapter = [
+            "AUTHOR": "Roe, Jan", "TITLE": "A Chapter", "BOOKTITLE": "A Book",
+            "EDITOR": "Lee, Ann", "PUBLISHER": "Acme Press", "DATE": "1952",
+        ]
+        let article = ["AUTHOR": "Roe, Jan", "TITLE": "A Study", "JOURNALTITLE": "Journal of Fixtures", "DATE": "1952"]
+        for (type, fields, reference) in [
+            ("INCOLLECTION", chapter, "Roe, J. (1952). A chapter. In A. Lee (Ed.), <em>A book</em>. Acme Press."),
+            ("INBOOK", chapter, "Roe, J. (1952). A chapter. In A. Lee (Ed.), <em>A book</em>. Acme Press."),
+            ("ARTICLE", article, "Roe, J. (1952). A study. <em>Journal of Fixtures</em>."),
+        ] {
+            let plain = makeEntry(type: type, fields: fields)
+            let translated = makeEntry(type: type, fields: fields.merging(extra) { _, new in new })
+            XCTAssertEqual(BibToAPAHTMLFormatter.formatReference(plain), reference, type)
+            XCTAssertEqual(BibToAPAHTMLFormatter.formatReference(translated), reference, type)
+            XCTAssertEqual(BibToAPAHTMLFormatter.formatInTextCitation(translated), "<a href=\"#ref-test\">(Roe, 1952)</a>", type)
+            XCTAssertEqual(BibToAPAHTMLFormatter.formatNarrativeInTextCitation(translated), "<a href=\"#ref-test\">Roe (1952)</a>", type)
+        }
+    }
+
+    func testEveryBookLikeTypePrintsTranslatorAndOriginalYear() {
+        for type in ["COLLECTION", "PROCEEDINGS", "REFERENCE"] {
+            let entry = makeEntry(type: type, fields: [
+                "EDITOR": "{Acme Board}", "TITLE": "The Volume", "TRANSLATOR": "Cole, Mai",
+                "DATE": "1952", "ORIGDATE": "1936", "PUBLISHER": "Acme Press",
+            ])
+            XCTAssertEqual(BibToAPAHTMLFormatter.formatReference(entry),
+                "Acme Board (Ed.). (1952). <em>The volume</em> (M. Cole, Trans.). Acme Press. (Original work published 1936)", type)
+            XCTAssertEqual(BibToAPAHTMLFormatter.formatInTextCitation(entry), "<a href=\"#ref-test\">(Acme Board, 1936/1952)</a>", type)
+            XCTAssertEqual(BibToAPAHTMLFormatter.formatNarrativeInTextCitation(entry), "<a href=\"#ref-test\">Acme Board (1936/1952)</a>", type)
+        }
+    }
+
+    func testTwoCapitalLettersAsAGivenNameStillPrintAsWritten_todaysBehaviourNotAClaimOfCorrectness() {
+        let entry = makeEntry(type: "BOOK", fields: ["AUTHOR": "Roe, JK", "TITLE": "A Guide", "DATE": "2010"])
+        XCTAssertEqual(BibToAPAHTMLFormatter.formatReference(entry), "Roe, JK. (2010). <em>A guide</em>.")
+    }
+
     // MARK: - Article
 
     func testArticleHTML() {

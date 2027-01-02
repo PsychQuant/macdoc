@@ -692,4 +692,78 @@ final class APAStylerTests: XCTestCase {
         ])
         XCTAssertEqual(APAStyler.formatCitation(full), "(Roe, 1936/1952)", "only the years are cited")
     }
+
+    // MARK: - Three or more names after "In" and before "Trans." (macdoc#394)
+
+    func testEditorsAfterInTakeAnAmpersandBeforeTheLastName() {
+        for (editor, expected) in [
+            ("Lee, Ann", "A. Lee (Ed.)"),
+            ("Lee, Ann and Kim, Bo", "A. Lee & B. Kim (Eds.)"),
+            ("Lee, Ann and Kim, Bo and Park, Cy", "A. Lee, B. Kim, & C. Park (Eds.)"),
+            ("Lee, Ann and Kim, Bo and Park, Cy and Dale, Di", "A. Lee, B. Kim, C. Park, & D. Dale (Eds.)"),
+        ] {
+            let entry = makeEntry(type: "INCOLLECTION", fields: [
+                "AUTHOR": "Roe, Jan", "TITLE": "A chapter", "BOOKTITLE": "A book", "EDITOR": editor, "DATE": "2018",
+            ])
+            guard case .chapter(let chapter) = APAStyler.style(entry) else { return XCTFail("Expected chapter") }
+            XCTAssertEqual(chapter.editors, expected, editor)
+        }
+    }
+
+    func testNamesInRunningOrderAreJoinedLikeAuthors() {
+        let names = parseNameList("Lee, Ann and Kim, Bo and Park, Cy and Dale, Di")
+        XCTAssertEqual(formatNamesForIn([]), "")
+        XCTAssertEqual(formatNamesForIn(Array(names.prefix(1))), "A. Lee")
+        XCTAssertEqual(formatNamesForIn(Array(names.prefix(2))), "A. Lee & B. Kim", "two names: no comma")
+        XCTAssertEqual(formatNamesForIn(Array(names.prefix(3))), "A. Lee, B. Kim, & C. Park")
+        XCTAssertEqual(formatNamesForIn(names), "A. Lee, B. Kim, C. Park, & D. Dale")
+    }
+
+    func testThreeTranslatorsTakeAnAmpersandBeforeTheLastName() {
+        let entry = makeEntry(type: "BOOK", fields: [
+            "AUTHOR": "Roe, Jan", "TITLE": "The Book", "TRANSLATOR": "Cole, Mai and Dale, Bo and Park, Cy",
+            "DATE": "1952", "ORIGDATE": "1936",
+        ])
+        guard case .book(let book) = APAStyler.style(entry) else { return XCTFail("Expected book") }
+        XCTAssertEqual(book.translators, "M. Cole, B. Dale, & C. Park")
+        XCTAssertEqual(book.translatorNote, "M. Cole, B. Dale, & C. Park, Trans.")
+    }
+
+    // MARK: - Limits of the translator, original year and short-name rules (macdoc#394)
+
+    func testChapterAndArticleDoNotReadTranslatorOrOriginalYear() {
+        // Only the types laid out as a book read TRANSLATOR and ORIGDATE. A chapter
+        // and an article cite the publication year alone, as they did before.
+        for type in ["INCOLLECTION", "INBOOK", "ARTICLE"] {
+            let entry = makeEntry(type: type, fields: [
+                "AUTHOR": "Roe, Jan", "TITLE": "A study", "BOOKTITLE": "A book", "JOURNALTITLE": "Journal of Fixtures",
+                "TRANSLATOR": "Cole, Mai", "DATE": "1952", "ORIGDATE": "1936",
+            ])
+            XCTAssertEqual(APAStyler.formatCitation(entry), "(Roe, 1952)", type)
+            XCTAssertEqual(APAStyler.formatNarrativeCitation(entry), "Roe (1952)", type)
+        }
+    }
+
+    func testTwoCapitalLettersAsAGivenNameStillPrintAsWritten_todaysBehaviourNotAClaimOfCorrectness() {
+        // "JK" is taken as initials already written and gets one period. Whether it
+        // should read "J. K." is open; this only keeps a change from going unnoticed.
+        XCTAssertEqual(formatInitials("JK"), "JK.")
+        let entry = makeEntry(type: "BOOK", fields: ["AUTHOR": "Roe, JK", "TITLE": "T", "DATE": "2010"])
+        guard case .book(let book) = APAStyler.style(entry) else { return XCTFail("Expected book") }
+        XCTAssertEqual(book.authors, "Roe, JK.")
+    }
+
+    func testEveryBookLikeTypeReadsTranslatorAndOriginalYear() {
+        for type in ["COLLECTION", "PROCEEDINGS", "REFERENCE"] {
+            let entry = makeEntry(type: type, fields: [
+                "EDITOR": "Lee, Ann", "TITLE": "The Volume", "TRANSLATOR": "Cole, Mai",
+                "DATE": "1952", "ORIGDATE": "1936", "PUBLISHER": "Acme Press",
+            ])
+            guard case .book(let book) = APAStyler.style(entry) else { return XCTFail("Expected book for \(type)") }
+            XCTAssertEqual(book.translatorNote, "M. Cole, Trans.", type)
+            XCTAssertEqual(book.originalPublicationNote, "(Original work published 1936)", type)
+            XCTAssertEqual(APAStyler.formatCitation(entry), "(Lee, 1936/1952)", type)
+            XCTAssertEqual(APAStyler.formatNarrativeCitation(entry), "Lee (1936/1952)", type)
+        }
+    }
 }
