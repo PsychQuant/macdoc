@@ -16,10 +16,22 @@ This package keeps the conversion path direct: Markdown AST is mapped into nativ
 - headings → Word heading styles
 - paragraphs + inline formatting
 - ordered / unordered lists
-- tables
+- tables (column widths follow the content; see below)
 - hyperlinks
 - fenced code blocks (monospace + shaded paragraphs)
 - YAML frontmatter → Word document properties
+
+## Table widths
+
+Tables are written with a fixed layout, so Word uses the column widths in the file as they are. A table is never wider than the text area (page width minus the left and right margins, 9360 twips for the page this converter writes).
+
+- A table whose content fits is as wide as its content, not as the page.
+- Otherwise the table fills the text area. Columns with more text get more of it, short columns stay on one line, and a column keeps the width of its longest word.
+- When even the longest words do not fit side by side, all columns are scaled down and long words are broken.
+
+The package has no font metrics. Text is measured with fixed estimates for the 11 pt body font: 120 twips for a Latin letter or digit, 135 for a character of inline code, 240 for an East Asian wide character, plus 360 twips a column for cell margins, border and a little slack. The rules and the constants are in `Sources/MDToWord/MarkdownTableColumnWidths.swift`.
+
+A table inside a block quote or a list item is written at the left margin, without the indent of the text around it.
 
 ## Usage
 

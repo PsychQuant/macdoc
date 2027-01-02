@@ -872,12 +872,47 @@ private struct MarkdownWordBuilder {
 
         guard !rows.isEmpty else { return nil }
 
+        // The layout is fixed, so these widths are the ones Word uses. They
+        // are shared out by content and never add up to more than the text
+        // area (macdoc#402). A table in a quote or a list is written at the
+        // left margin like any other, so it has the same room. `w:tblGrid` is
+        // written from the cells of the first row.
+        let widths = MarkdownTableColumnWidths.fit(
+            rows.map { $0.cells.map { MarkdownTableColumnWidths.measure(layoutRuns(of: $0)) } },
+            within: MarkdownTableColumnWidths.textWidth(of: document.sectionProperties)
+        )
+        for rowIndex in rows.indices {
+            var cells = rows[rowIndex].cells
+            for column in cells.indices {
+                cells[column].properties.width = widths[column]
+                cells[column].properties.widthType = .dxa
+            }
+            rows[rowIndex].cells = cells
+        }
+
         var properties = TableProperties()
         properties.borders = TableBorders.all(Border(style: .single, size: 4, color: "BDBDBD"))
         properties.layout = .fixed
-        properties.widthType = .auto
+        properties.width = widths.reduce(0, +)
+        properties.widthType = .dxa
 
         return OOXMLSwift.Table(rows: rows, properties: properties)
+    }
+
+    /// The text of a cell as it is laid out, in reading order: a link is its
+    /// label, a formula the characters in it, and inline code is marked as
+    /// monospaced.
+    private func layoutRuns(of cell: TableCell) -> [(text: String, monospace: Bool)] {
+        func layout(_ run: Run) -> (text: String, monospace: Bool) {
+            (run.rawXML.map(stripHTML(from:)) ?? run.text, run.properties.fontName == "Menlo")
+        }
+        return cell.paragraphs.flatMap { paragraph -> [(text: String, monospace: Bool)] in
+            guard !paragraph.hyperlinks.isEmpty else { return paragraph.runs.map(layout) }
+            // With links, `placeHyperlinks` has given every run a position.
+            let runs = paragraph.runs.map { (position: $0.position ?? 0, runs: [layout($0)]) }
+            let links = paragraph.hyperlinks.map { (position: $0.position ?? 0, runs: $0.runs.map(layout)) }
+            return (runs + links).sorted { $0.position < $1.position }.flatMap(\.runs)
+        }
     }
 
     private mutating func makeTableHeaderRow(
@@ -892,8 +927,6 @@ private struct MarkdownWordBuilder {
             ) ?? WordParagraph(text: "")
 
             var properties = TableCellProperties()
-            properties.width = 2400
-            properties.widthType = .dxa
             properties.shading = CellShading.solid("EFEFEF")
             cells.append(TableCell(paragraphs: [paragraph], properties: properties))
         }
@@ -916,8 +949,6 @@ private struct MarkdownWordBuilder {
             ) ?? WordParagraph(text: "")
 
             var properties = TableCellProperties()
-            properties.width = 2400
-            properties.widthType = .dxa
             if isHeader {
                 properties.shading = CellShading.solid("EFEFEF")
             }
