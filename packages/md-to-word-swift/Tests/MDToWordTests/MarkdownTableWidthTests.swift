@@ -145,15 +145,22 @@ final class MarkdownTableWidthTests: XCTestCase {
     /// Links, formatting and formulas are measured as the text they show, not
     /// as their Markdown source.
     func testWidthFollowsTheTextShownNotItsMarkdown() throws {
+        let narrow = Widths.narrowCharacterWidth, overhead = Widths.columnOverhead
+        let target = "https://example.com/a/very/long/path/that/is/not/shown"
         let plain = try tableLayout(table(header: ["h"], rows: [["label"]]))
-        let marked = try tableLayout(table(header: ["h"], rows: [["[**label**](https://example.com/a/very/long/path/that/is/not/shown)"]]))
-        XCTAssertEqual(marked.grid, plain.grid)
+        let marked = try tableLayout(table(header: ["h"], rows: [["[**label**](\(target))"]]))
+        XCTAssertTrue(marked.tableXML.contains("<w:hyperlink"), "Got: \(marked.tableXML)")
+        // Five characters: neither the Markdown around the label nor the address counts.
+        XCTAssertEqual(plain.grid, [5 * narrow + overhead])
+        XCTAssertEqual(marked.grid, [5 * narrow + overhead])
+        // The same address as the text of the cell does count.
+        let shown = try tableLayout(table(header: ["h"], rows: [[target]]))
+        XCTAssertEqual(shown.grid, [target.count * narrow + overhead])
 
-        let letter = try tableLayout(table(header: ["h"], rows: [["x"]]))
         let formula = try tableLayout(table(header: ["h"], rows: [["$x$"]]),
                                       converter: MarkdownToWordConverter(mathMode: .omath))
         XCTAssertTrue(formula.tableXML.contains("<m:oMath>"), "Got: \(formula.tableXML)")
-        XCTAssertEqual(formula.grid, letter.grid)
+        XCTAssertEqual(formula.grid, [narrow + overhead], "one character, not the three of `$x$` or the formula's XML")
     }
 
     /// Inline code is set in a monospaced font, which is wider than body text.
@@ -332,6 +339,20 @@ final class MarkdownTableWidthTests: XCTestCase {
         }
         let widths = Widths.fit([row], within: 100)
         XCTAssertEqual(widths, Array(repeating: 2, count: 45) + Array(repeating: 1, count: 10))
+    }
+
+    /// One word takes most of the page, so the other columns cannot start
+    /// from half of an equal share (1560 each): 7560 + 1560 + 1560 is more
+    /// than 9360. All three start from their longest word instead (7560, 840
+    /// and 840), and the 120 twips left are shared by what the two text
+    /// columns still lack (23520 and 2160).
+    func testLongWordLeavesTheOtherColumnsTheirLongestWordAndTheRest() {
+        let row = [column(word: 60), column(word: 4, line: 200), column(word: 4, line: 22)]
+        let widths = Widths.fit([row], within: 9360)
+        XCTAssertEqual(widths, [7560, 950, 850])
+        XCTAssertEqual(widths.reduce(0, +), 9360)
+        // The twip lost to rounding goes to the first column that lacks room.
+        XCTAssertEqual(Widths.fit([Array(row.reversed())], within: 9360), [851, 949, 7560])
     }
 
     /// A fixed sequence of pseudo-random numbers (SplitMix64), so that the
