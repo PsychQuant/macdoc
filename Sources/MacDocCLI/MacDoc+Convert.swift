@@ -400,7 +400,11 @@ extension MacDoc {
 
             let outputURL = try resolveDocxOutputURL(inputURL: inputURL)
             let converter = MarkdownToWordConverter(mathMode: (math ?? .literal).converterMode)
-            try writeProfiledDocument(converter.convertToDocument(input: inputURL, options: options), to: outputURL)
+            try writeProfiledDocument(
+                converter.convertToDocument(input: inputURL, options: options),
+                to: outputURL,
+                fittingMarkdownTables: true
+            )
             FileHandle.standardError.write(Data("已寫入: \(outputURL.path)\n".utf8))
         }
 
@@ -728,12 +732,29 @@ extension MacDoc {
             try resolveBinaryOutputURL(inputURL: inputURL, ext: "docx")
         }
 
-        private func writeProfiledDocument(_ converted: WordDocument, to outputURL: URL) throws {
+        /// - Parameter fittingMarkdownTables: 只有 Markdown → Word 傳 `true`（#402）。Markdown 的表格是固定版面，
+        ///   欄寬在轉換時依轉換器自己的紙張與邊界分配；文件設定換掉紙張大小與邊界之後，要依寫出的檔案實際的
+        ///   版面重新分配，否則表格可能超出右邊界。其他三條路由的表格不是這樣產生的，維持原樣。
+        private func writeProfiledDocument(
+            _ converted: WordDocument,
+            to outputURL: URL,
+            fittingMarkdownTables: Bool = false
+        ) throws {
             var document = converted
             defer { document.close() }
             let store = DocumentProfileStore(configURL: documentConfig.map { URL(fileURLWithPath: $0) } ?? DocumentProfileStore.defaultConfigURL)
             if let selected = try store.resolve(explicit: profile?.kind, context: .newDocument) {
                 try document.applyFormattingProfile(selected, context: .newDocument)
+                if fittingMarkdownTables {
+                    // 套用之後才知道實際的版面。欄寬要在套用之前改：套用之後再改，document.xml 會改由
+                    // 模型重新寫出，文件設定放進分節、模型不保存的內容（例如 w:pgSz 的 w:code）就不見了。
+                    // 所以拿轉換出來的文件依套用後的版面重新分配欄寬，欄寬有變才再套用一次。
+                    var refitted = converted
+                    if MarkdownToWordConverter.fitTableWidths(in: &refitted, toPageOf: document.sectionProperties) {
+                        try refitted.applyFormattingProfile(selected, context: .newDocument)
+                        document = refitted
+                    }
+                }
             }
             let fm = FileManager.default
             func checkDestination() throws {

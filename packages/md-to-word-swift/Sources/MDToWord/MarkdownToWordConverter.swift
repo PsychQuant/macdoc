@@ -334,6 +334,80 @@ public struct MarkdownToWordConverter: DocumentConverter {
 
 public typealias MarkdownDOCXConverter = MarkdownToWordConverter
 
+extension MarkdownToWordConverter {
+    /// Fits the tables of a converted document to another page.
+    ///
+    /// The converter gives every table its column widths for the page it
+    /// writes itself (US Letter with one-inch margins). The layout is fixed,
+    /// so a table keeps those widths when the page size or the margins are
+    /// changed afterwards, and it can then end past the right margin
+    /// (macdoc#402). This measures every table again, exactly as during the
+    /// conversion, and shares its columns out over the width between the left
+    /// and right margins of `section`. A document whose tables already fit
+    /// that width in this way is not touched.
+    ///
+    /// When to call it:
+    ///
+    /// - After changing `document.sectionProperties` yourself: call it with
+    ///   `document` alone, before the document is written.
+    /// - With `WordDocument.applyFormattingProfile(_:context:)`, which
+    ///   replaces page size and margins: call it *before* the profile is
+    ///   applied to `document`, with the section the profile gives (for
+    ///   example the `sectionProperties` of a copy the profile was applied
+    ///   to). Calling it afterwards works as well, but the document part is
+    ///   then written again from the typed model, which drops what that model
+    ///   does not hold of the profile's section (`w:code` of `w:pgSz`).
+    ///
+    /// Only the tables this converter writes are fitted: tables directly in
+    /// the body, with a fixed layout and without merged cells. A table inside
+    /// a cell or a content control is left alone.
+    ///
+    /// The text is measured for the converter's own body font (11 pt).
+    /// Styles that set another size afterwards, as a formatting profile can,
+    /// are not taken into account: with a larger font the text is wider than
+    /// the estimate and wraps earlier. The table is as wide as computed
+    /// either way.
+    ///
+    /// - Parameters:
+    ///   - document: A document this converter returned.
+    ///   - section: The page to fit the tables to. `nil`, the default, is the
+    ///     document's own `sectionProperties` as they are now.
+    /// - Returns: `true` when a width was changed. `word/document.xml` is then
+    ///   marked as modified, so that the writer does not use an older copy of
+    ///   the part.
+    @discardableResult
+    public static func fitTableWidths(
+        in document: inout WordDocument,
+        toPageOf section: SectionProperties? = nil
+    ) -> Bool {
+        let available = MarkdownTableColumnWidths.textWidth(of: section ?? document.sectionProperties)
+        var changed = false
+        var tableIndex = -1
+        for index in document.body.children.indices {
+            guard case .table(let original) = document.body.children[index] else { continue }
+            tableIndex += 1
+            var table = original
+            guard MarkdownTableColumnWidths.isWrittenByConverter(table),
+                  MarkdownTableColumnWidths.assign(to: &table, within: available) else { continue }
+            document.body.children[index] = .table(table)
+            // `body.tables` repeats the tables of `body.children`.
+            if tableIndex < document.body.tables.count, document.body.tables[tableIndex] == original {
+                document.body.tables[tableIndex] = table
+            }
+            changed = true
+        }
+        if changed {
+            document.markPartDirty("word/document.xml")
+        }
+        return changed
+    }
+}
+
+/// `text` without its tags.
+func stripHTML(from text: String) -> String {
+    text.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+}
+
 private struct MarkdownWordBuilder {
     private(set) var document = WordDocument()
     private let options: ConversionOptions
@@ -875,9 +949,32 @@ private struct MarkdownWordBuilder {
         var properties = TableProperties()
         properties.borders = TableBorders.all(Border(style: .single, size: 4, color: "BDBDBD"))
         properties.layout = .fixed
-        properties.widthType = .auto
+        var converted = OOXMLSwift.Table(rows: rows, properties: properties)
 
-        return OOXMLSwift.Table(rows: rows, properties: properties)
+        // The layout is fixed, so the widths in the file are the ones Word
+        // uses. They are shared out by content and never add up to more than
+        // the text area of the page the document has now (macdoc#402). A table
+        // in a quote or a list is written at the left margin like any other,
+        // so it has the same room. A caller that changes the page afterwards
+        // calls `MarkdownToWordConverter.fitTableWidths(in:)`.
+        MarkdownTableColumnWidths.assign(
+            to: &converted,
+            within: MarkdownTableColumnWidths.textWidth(of: document.sectionProperties)
+        )
+        return converted
+    }
+
+    /// The paragraph of a cell. It has no space after it: the 200 twips that
+    /// follow a paragraph of body text made every row that much taller than
+    /// its text (macdoc#402). An empty cell would get them from the document
+    /// defaults, so it is set there too.
+    private mutating func makeTableCellParagraph(from cell: Markdown.Table.Cell) throws -> WordParagraph {
+        var paragraph = try makeParagraph(
+            fromInlineChildren: Array(cell.children),
+            quoteDepth: 0
+        ) ?? WordParagraph(text: "")
+        paragraph.properties.spacing = Spacing(after: 0, line: 276, lineRule: .auto)
+        return paragraph
     }
 
     private mutating func makeTableHeaderRow(
@@ -886,14 +983,9 @@ private struct MarkdownWordBuilder {
         var cells: [TableCell] = []
         for child in head.children {
             guard let cell = child as? Markdown.Table.Cell else { continue }
-            let paragraph = try makeParagraph(
-                fromInlineChildren: Array(cell.children),
-                quoteDepth: 0
-            ) ?? WordParagraph(text: "")
+            let paragraph = try makeTableCellParagraph(from: cell)
 
             var properties = TableCellProperties()
-            properties.width = 2400
-            properties.widthType = .dxa
             properties.shading = CellShading.solid("EFEFEF")
             cells.append(TableCell(paragraphs: [paragraph], properties: properties))
         }
@@ -910,14 +1002,9 @@ private struct MarkdownWordBuilder {
         var cells: [TableCell] = []
         for child in row.children {
             guard let cell = child as? Markdown.Table.Cell else { continue }
-            let paragraph = try makeParagraph(
-                fromInlineChildren: Array(cell.children),
-                quoteDepth: 0
-            ) ?? WordParagraph(text: "")
+            let paragraph = try makeTableCellParagraph(from: cell)
 
             var properties = TableCellProperties()
-            properties.width = 2400
-            properties.widthType = .dxa
             if isHeader {
                 properties.shading = CellShading.solid("EFEFEF")
             }
@@ -1107,10 +1194,6 @@ private struct MarkdownWordBuilder {
         default:
             return markup.children.map(plainText).joined()
         }
-    }
-
-    private func stripHTML(from text: String) -> String {
-        text.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
     }
 
     private func applyCodeStyle(

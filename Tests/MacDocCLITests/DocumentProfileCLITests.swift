@@ -343,6 +343,79 @@ final class DocumentProfileCLITests: XCTestCase {
         XCTAssertEqual(docDefaultsRFonts.attributeValue(prefix: "w", localName: "eastAsia"), "DFKai-SB")
     }
 
+    // MARK: - Markdown 表格與文件設定的版面（PsychQuant/macdoc#402）
+
+    /// Markdown 的表格是固定版面，欄寬在轉換時依轉換器自己的版面分配（Letter、左右邊界 1440，文字寬度
+    /// 9360 twips）。official 文件設定之後換成範本的紙張與邊界（這裡的合成範本是 A4、左右 1800，文字寬度
+    /// 8306 twips），表格要依寫出的檔案實際的版面重新分配欄寬；沒有重新分配時表格仍是 9360 twips，右邊
+    /// 1054 twips 落在邊界外。版面一律從寫出的 document.xml 的 `w:pgSz`／`w:pgMar` 讀。
+    func testMarkdownTableFitsThePageOfTheAppliedProfile() throws {
+        let dir = try directory(), config = dir.appendingPathComponent("config.json")
+        let store = DocumentProfileStore(configURL: config)
+        try store.importOfficial(from: template(in: dir))
+
+        // 六欄、每欄文字都比版面長：表格在任何一種版面都會用滿文字寬度。
+        let sentence = String(repeating: "several short words that can wrap ", count: 6)
+        func row(_ cells: [String]) -> String { "| " + cells.joined(separator: " | ") + " |" }
+        let header = (1...6).map { "column \($0)" }
+        let markdown = [row(header), row(header.map { _ in "---" }), row(Array(repeating: sentence, count: 6))]
+            .joined(separator: "\n") + "\n"
+        let input = dir.appendingPathComponent("table.md")
+        try Data(markdown.utf8).write(to: input)
+
+        func twips(_ node: XmlNode, _ name: String) throws -> Int {
+            try XCTUnwrap(node.attributeValue(prefix: "w", localName: name).flatMap { Int($0) }, name)
+        }
+        /// 轉換並回傳寫出的檔案裡的表格寬度與文字寬度（紙寬減左右邊界）。
+        func convert(_ name: String, _ arguments: [String]) throws -> (tableWidth: Int, textWidth: Int) {
+            let output = dir.appendingPathComponent("\(name).docx")
+            let result = try CLITestHelper.run(
+                ["convert", "--to", "docx", input.path, "--output", output.path, "--document-config", config.path] + arguments)
+            XCTAssertEqual(result.exitCode, 0, result.stderr)
+            let documentData = try XCTUnwrap(RawPartChannel.readAllParts(from: output)["word/document.xml"], name)
+            let documentRoot = try parseXml(documentData)
+            let pgSz = try XCTUnwrap(descendant(documentRoot, "body", "sectPr", "pgSz"), name)
+            let pgMar = try XCTUnwrap(descendant(documentRoot, "body", "sectPr", "pgMar"), name)
+            let textWidth = try twips(pgSz, "w") - twips(pgMar, "left") - twips(pgMar, "right")
+
+            let table = try XCTUnwrap(descendant(documentRoot, "body", "tbl"), name)
+            let tblW = try XCTUnwrap(descendant(table, "tblPr", "tblW"), name)
+            XCTAssertEqual(tblW.attributeValue(prefix: "w", localName: "type"), "dxa", name)
+            let tableWidth = try twips(tblW, "w")
+            XCTAssertLessThanOrEqual(tableWidth, textWidth, "\(name)：表格比文字寬度寬，右邊落在邊界外")
+
+            // 表格、格線與每一列的儲存格說的是同一組寬度。
+            let grid = try allElements(try XCTUnwrap(descendant(table, "tblGrid"), name), localName: "gridCol")
+                .map { try twips($0, "w") }
+            XCTAssertEqual(grid.count, 6, name)
+            XCTAssertEqual(grid.reduce(0, +), tableWidth, name)
+            let rows = table.children.filter {
+                $0.kind == .element && $0.namespaceURI == Self.wordNamespace && $0.localName == "tr"
+            }
+            XCTAssertEqual(rows.count, 2, name)
+            for tableRow in rows {
+                XCTAssertEqual(try allElements(tableRow, localName: "tcW").map { try twips($0, "w") }, grid, name)
+            }
+            return (tableWidth, textWidth)
+        }
+
+        // 明示 --profile official。
+        let official = try convert("official", ["--profile", "official"])
+        XCTAssertEqual(official.textWidth, 11906 - 1800 - 1800)
+        XCTAssertEqual(official.tableWidth, official.textWidth, "內容放不下時，表格與文字寬度同寬")
+
+        // 明示 --profile inherit：版面是轉換器自己的。
+        let inherit = try convert("inherit", ["--profile", "inherit"])
+        XCTAssertEqual(inherit.textWidth, 12240 - 1440 - 1440)
+        XCTAssertEqual(inherit.tableWidth, inherit.textWidth)
+
+        // 設定檔把 official 設為預設，沒帶 --profile 時走同一條路。
+        try store.setDefaultProfile(.official)
+        let byDefault = try convert("default-official", [])
+        XCTAssertEqual(byDefault.textWidth, official.textWidth)
+        XCTAssertEqual(byDefault.tableWidth, official.tableWidth)
+    }
+
     // MARK: - config document gc（issue #194：不可變快照的清理策略）
 
     /// 預設只列出、不刪除；`--force` 才刪。被 officialSnapshot 引用的快照與
