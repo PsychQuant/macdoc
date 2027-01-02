@@ -49,18 +49,36 @@ public struct APABookRef: Equatable, Sendable {
     public let authors: String
     public let date: String
     public let title: String          // sentence case (renderer italicizes)
+    public let translators: String?   // "F. M. Last" or "F. M. Last & F. Last", as after "In"
     public let edition: String?       // "2nd ed."
     public let volume: String?
     public let publisher: String?
+    public let originalYear: String?  // year of first publication, when it differs from `date`
     public let doi: String?
     public let url: String?
 
     public init(authors: String, date: String, title: String,
+                translators: String? = nil,
                 edition: String? = nil, volume: String? = nil, publisher: String? = nil,
+                originalYear: String? = nil,
                 doi: String? = nil, url: String? = nil) {
         self.authors = authors; self.date = date; self.title = title
+        self.translators = translators
         self.edition = edition; self.volume = volume; self.publisher = publisher
+        self.originalYear = originalYear
         self.doi = doi; self.url = url
+    }
+
+    /// Opens the parentheses after the title, before the edition (macdoc#394).
+    public var translatorNote: String? {
+        guard let translators, !translators.isEmpty else { return nil }
+        return "\(translators), Trans."
+    }
+
+    /// Closes the reference, after the DOI or URL, with no period after it.
+    public var originalPublicationNote: String? {
+        guard let originalYear, !originalYear.isEmpty else { return nil }
+        return "(Original work published \(originalYear))"
     }
 }
 

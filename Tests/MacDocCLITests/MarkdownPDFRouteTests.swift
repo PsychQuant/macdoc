@@ -234,6 +234,26 @@ struct MarkdownPDFRouteTests {
         #expect(!workspace.exists("note.docx"))
     }
 
+    /// spec-example: md-to-pdf-conversion / image written into the Markdown file, with the flag
+    @Test("images-within-folder still embeds a bitmap that is written into its destination")
+    func imagesWithinFolderKeepsDataImages() throws {
+        let workspace = try Workspace(markdown: "內文\n")
+        defer { workspace.remove() }
+        // The bitmap goes into the Markdown file; no image file is left beside it.
+        try workspace.writePNG("p.png", width: 120, height: 60)
+        let base64 = try Data(contentsOf: workspace.file("p.png")).base64EncodedString()
+        try FileManager.default.removeItem(at: workspace.file("p.png"))
+        try "![圖](data:image/png;base64,\(base64))\n".write(to: workspace.input, atomically: true, encoding: .utf8)
+
+        let flagSets: [[String]] = [["--images-within-folder"], []]
+        for flags in flagSets {
+            let result = try CLITestHelper.convert(to: "pdf", input: workspace.input.path, flags: flags)
+            #expect(result.exitCode == 0, "\(flags), stderr: \(result.stderr)")
+            #expect(!result.stderr.contains("警告："), "\(flags), stderr: \(result.stderr)")
+            #expect(workspace.imageWidths(inFirstPageOf: "note.pdf").contains(120), "\(flags)")
+        }
+    }
+
     /// spec-example: md-to-pdf-conversion / link to a local file
     @Test("a link with a scheme that is not allowed is reported, and the PDF has no link")
     func refusedLink() throws {

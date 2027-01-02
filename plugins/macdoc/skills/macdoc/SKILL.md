@@ -43,7 +43,7 @@ macdoc convert --to <format> [options] <input>
 | `docx` | 轉 Word | MD→DOCX | word-builder-swift |
 | `pdf` | 轉 PDF — MD 來源 | MD→PDF：GFM 排成 A4 分頁，不需要外部工具；本機點陣圖嵌入，網路圖片不下載、改顯示替代文字（CLI 1.15.0+） | md-to-pdf-swift（內建） |
 | `pdf` | 轉 PDF — HTML 來源 | HTML（含 CSS / `@page` / page-break / grid）→ PDF，**完整保留排版** | **playwright Chromium** |
-| `json` | 轉 JSON | SRT→結構化 JSON | bib-apa-to-json-swift |
+| `json` | 轉 JSON | BIB→JSON：APA 7 書目（只有 `.bib` 來源） | bib-apa-to-json-swift |
 
 **HTML→PDF 路徑前置需求**:
 
@@ -202,9 +202,9 @@ macdoc word form apply filled.docx --to-docx final.docx \
   --insert-after <paraId>=<文字> --remove <paraId> --remove-table <paraId> --truncate-from <paraId>
 ```
 
-`classify` 只列出 `w14:paraId` 是 8 位十六進位的段落，其他值（損壞或刻意構造的檔案）不印出、只在 stderr 計數；前 30 字裡，tab、換行與其他控制字元、行／段分隔符、雙向文字控制字元都換成空白。`word/numbering.xml` 不是合法 XML（以 XML parser 判定）時，只停用 `list-checkbox` 判定，其餘照常列出，stderr 會說明；`word reverse --slot` 遇到同樣情況也會印同一行說明。
+`classify` 只列出 `w14:paraId` 是 8 位十六進位的段落，其他值（損壞或刻意構造的檔案）不印出、只在 stderr 計數；沒有 `w14:paraId` 的段落也不列出，stderr 另有一行寫出數量，並建議用 Word 另存成新的 .docx 後再執行 `classify`（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#373）；前 30 字裡，tab、換行與其他控制字元、行／段分隔符、雙向文字控制字元都換成空白。`word/numbering.xml` 不是合法 XML（以 XML parser 判定）時，只停用 `list-checkbox` 判定，其餘照常列出，stderr 會說明；`word reverse --slot` 遇到同樣情況也會印同一行說明。
 
-類型是封閉列舉，依結構判定（依序取第一個符合的）：`list-checkbox`（段落自己的 `w:numPr` 指到的清單層級文字是方框）、`checkbox-line`（段落文字含 □ ■ ☐ ☑ ☒）、`table-field`（最近的容器是表格儲存格；穿過內容控制項計算，儲存格裡文字方塊內的段落不算）、`body`（其餘）。**提示行不是類型**——「說明：」這類段落結構上和內文一樣，只能用 `--remove` 明確點名。
+類型是封閉列舉，依結構判定（依序取第一個符合的）：`list-checkbox`（段落自己的 `w:numPr` 指到的清單層級文字是方框）、`checkbox-line`（段落文字含 □ ■ ☐ ☑ ☒）、`table-field`（最近的容器是表格儲存格，標籤格與填寫格都是這一類；穿過內容控制項計算，儲存格裡文字方塊內的段落不算）、`body`（其餘）。**提示行不是類型**——「說明：」這類段落結構上和內文一樣，只能用 `--remove` 明確點名。
 
 | 選項 | 做什麼 | 什麼情況拒絕 |
 |------|--------|-------------|

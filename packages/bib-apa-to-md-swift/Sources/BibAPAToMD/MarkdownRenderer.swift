@@ -39,14 +39,21 @@ public struct MarkdownRenderer: APAReferenceRenderer {
         var parenthetical: [String] = []
         if let ed = ref.edition { parenthetical.append(ed) }
         if let vol = ref.volume, !vol.isEmpty { parenthetical.append("Vol. \(vol)") }
-        let paren = parenthetical.isEmpty ? "" : " (\(parenthetical.joined(separator: ", ")))"
+        // The translator comes first and is set off by a semicolon: "(M. Cole, Trans.; 2nd ed.)".
+        var groups: [String] = []
+        if let translator = ref.translatorNote { groups.append(translator) }
+        if !parenthetical.isEmpty { groups.append(parenthetical.joined(separator: ", ")) }
+        let paren = groups.isEmpty ? "" : " (\(groups.joined(separator: "; ")))"
         let body = "*\(ref.title)*\(paren)."
 
         var sourceParts: [String] = []
-        if let pub = ref.publisher, !pub.isEmpty { sourceParts.append("\(pub).") }
+        if let pub = ref.publisher, !pub.isEmpty { sourceParts.append(endingWithPeriod(pub)) }
         appendLink(&sourceParts, doi: ref.doi, url: ref.url)
 
-        return assemble(authors: ref.authors, date: ref.date, body: body, source: sourceParts.joined(separator: " "))
+        let reference = assemble(authors: ref.authors, date: ref.date, body: body, source: sourceParts.joined(separator: " "))
+        // Last of all, after the link, and with no period of its own.
+        guard let original = ref.originalPublicationNote else { return reference }
+        return "\(reference) \(original)"
     }
 
     // MARK: - Chapter
@@ -72,7 +79,7 @@ public struct MarkdownRenderer: APAReferenceRenderer {
         let body = "\(chapterTitle) \(inPart)"
 
         var sourceParts: [String] = []
-        if let pub = ref.publisher, !pub.isEmpty { sourceParts.append("\(pub).") }
+        if let pub = ref.publisher, !pub.isEmpty { sourceParts.append(endingWithPeriod(pub)) }
         appendLink(&sourceParts, doi: ref.doi, url: ref.url)
 
         return assemble(authors: ref.authors, date: ref.date, body: body, source: sourceParts.joined(separator: " "))
@@ -138,7 +145,7 @@ public struct MarkdownRenderer: APAReferenceRenderer {
         let body = "*\(ref.title)*\(ref.titleSuffix)."
 
         var sourceParts: [String] = []
-        if let pub = ref.publisher, !pub.isEmpty { sourceParts.append("\(pub).") }
+        if let pub = ref.publisher, !pub.isEmpty { sourceParts.append(endingWithPeriod(pub)) }
         appendLink(&sourceParts, doi: ref.doi, url: ref.url)
 
         return assemble(authors: ref.authors, date: ref.date, body: body, source: sourceParts.joined(separator: " "))

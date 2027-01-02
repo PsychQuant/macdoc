@@ -44,24 +44,13 @@ struct ImageLoadingTests {
         // The header of a PNG states 20000 x 20000 pixels.
         var data = try Data(contentsOf: picture)
         data.replaceSubrange(16..<24, with: [0, 0, 0x4E, 0x20, 0, 0, 0x4E, 0x20])
-        data.replaceSubrange(29..<33, with: Self.checksum(of: data[12..<29]))
+        data.replaceSubrange(29..<33, with: pngChecksum(of: data[12..<29]))
         let huge = directory.url.appendingPathComponent("huge.png")
         try data.write(to: huge)
         let styled = styler.style("![大圖](huge.png)\n", baseDirectory: directory.url)
         #expect(styled.text.string.contains("大圖"))
         #expect(styled.text.firstAttachment == nil)
         #expect(styled.warnings == [.imageUnreadable(path: huge.standardizedFileURL.path)])
-    }
-
-    /// The CRC-32 of a PNG chunk, big-endian.
-    private static func checksum(of bytes: Data) -> [UInt8] {
-        var crc: UInt32 = .max
-        for byte in bytes {
-            crc ^= UInt32(byte)
-            for _ in 0..<8 { crc = crc & 1 == 1 ? (crc >> 1) ^ 0xEDB8_8320 : crc >> 1 }
-        }
-        crc = ~crc
-        return [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: crc >> UInt32($0)) }
     }
 
     /// spec-example: md-to-pdf-conversion / one file referred to three times

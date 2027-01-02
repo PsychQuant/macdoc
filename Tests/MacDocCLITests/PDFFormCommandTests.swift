@@ -447,6 +447,38 @@ final class PDFFormCommandTests {
         #expect(result.stdout.contains("(exactA4, landscape)"))
     }
 
+    @Test("form-fill prints a skeleton field once its macro is set and its placement line is uncommented", .enabled(if: xelatexAvailable, "xelatex not found"))
+    func formFillEditedSkeleton() throws {
+        let dir = try directory()
+        let blank = try Self.pdf([(Self.nearA4, Self.form)], at: dir.appendingPathComponent("blank.pdf"))
+        let tex = dir.appendingPathComponent("filled.tex")
+        let skeleton = try CLITestHelper.run(["pdf", "form-skeleton", "--pdf", blank.path, "--output", tex.path])
+        #expect(skeleton.exitCode == 0, "stderr: \(skeleton.stderr)")
+        // The documented workflow (macdoc#245): give the label's macro a value
+        // in the settings section and take the "% " off its placement line.
+        let generated = try String(contentsOf: tex, encoding: .utf8)
+        let lines = generated.components(separatedBy: "\n")
+        #expect(lines.filter { $0.hasPrefix("\\newcommand{\\FieldA}{}") }.count == 1, "skeleton: \(generated)")
+        #expect(lines.filter { $0.hasPrefix("% \\at{") && $0.contains("{\\FieldA};") }.count == 1, "skeleton: \(generated)")
+        let edited = lines.map { line -> String in
+            if line.hasPrefix("\\newcommand{\\FieldA}{}") {
+                return line.replacingOccurrences(of: "\\newcommand{\\FieldA}{}", with: "\\newcommand{\\FieldA}{42}")
+            }
+            if line.hasPrefix("% \\at{") && line.contains("{\\FieldA};") {
+                return String(line.dropFirst(2))
+            }
+            return line
+        }
+        try edited.joined(separator: "\n").write(to: tex, atomically: true, encoding: .utf8)
+        let result = try CLITestHelper.run(["pdf", "form-fill", tex.path], timeout: Self.xelatexTimeout)
+        #expect(result.exitCode == 0, "stdout: \(result.stdout)\nstderr: \(result.stderr)")
+        #expect(FileManager.default.fileExists(atPath: dir.appendingPathComponent("filled.pdf").path))
+        // A field whose placement line is still a comment passes every check
+        // too, so also require that the typed text changed the page.
+        #expect(result.stdout.contains("Changed pixels: "), "stdout: \(result.stdout)")
+        #expect(!result.stdout.contains("Changed pixels: 0 at"), "stdout: \(result.stdout)")
+    }
+
     @Test("form-fill refuses a --diff-dir whose report.json is the --output")
     func formFillArtifactIsOutput() throws {
         let dir = try directory()

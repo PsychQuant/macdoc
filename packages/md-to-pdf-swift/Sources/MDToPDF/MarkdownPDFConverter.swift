@@ -29,7 +29,7 @@ public struct MarkdownPDFConverter {
 
     public var theme: Theme
     public var pageSetup: PageSetup
-    /// Which local images are embedded (see `MarkdownStyler.imageScope`).
+    /// Which image files are embedded (see `MarkdownStyler.imageScope`).
     public var imageScope = ImageScope.anywhere
     /// The most pixels per inch an image keeps (see `MarkdownStyler.maximumImagePPI`).
     public var maximumImagePPI: Int?

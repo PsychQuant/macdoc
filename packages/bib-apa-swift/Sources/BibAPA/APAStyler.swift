@@ -6,6 +6,10 @@ import BiblatexAPA
 
 public struct APAStyler {
 
+    /// Entry types laid out as a book. `TRANSLATOR` and `ORIGDATE` are read for
+    /// these only, in the reference and in the citation alike (macdoc#394).
+    private static let bookTypes: Set<String> = ["BOOK", "COLLECTION", "PROCEEDINGS", "REFERENCE"]
+
     // MARK: - Public API
 
     /// Convert a BibEntry into a format-agnostic APAReference.
@@ -13,7 +17,7 @@ public struct APAStyler {
         switch entry.normalizedType {
         case "ARTICLE":
             return .article(styleArticle(entry))
-        case "BOOK", "COLLECTION", "PROCEEDINGS", "REFERENCE":
+        case let type where bookTypes.contains(type):
             return .book(styleBook(entry))
         case "INBOOK", "INCOLLECTION", "INPROCEEDINGS":
             return .chapter(styleChapter(entry))
@@ -33,15 +37,26 @@ public struct APAStyler {
     /// Format a single BibEntry as an in-text citation: (Author, Year)
     public static func formatCitation(_ entry: BibEntry) -> String {
         let authors = formatCitationAuthors(entry)
-        let year = extractYear(entry)
+        let year = citationYear(entry)
         return "(\(authors), \(year))"
     }
 
     /// Format a single BibEntry as a narrative citation: Author (Year)
     public static func formatNarrativeCitation(_ entry: BibEntry) -> String {
         let authors = formatCitationAuthors(entry, twoAuthorJoiner: "and")
-        let year = extractYear(entry)
+        let year = citationYear(entry)
         return "\(authors) (\(year))"
+    }
+
+    /// The year in a citation; a republished book gives both years, "1936/1952".
+    private static func citationYear(_ entry: BibEntry) -> String {
+        let year = extractYear(entry)
+        guard let original = bookOriginalYear(entry) else { return year }
+        return "\(original)/\(year)"
+    }
+
+    private static func bookOriginalYear(_ entry: BibEntry) -> String? {
+        bookTypes.contains(entry.normalizedType) ? originalYear(entry) : nil
     }
 
     // MARK: - Per-Type Styling
@@ -71,9 +86,11 @@ public struct APAStyler {
             authors: formatAuthorsString(entry),
             date: formatDate(entry),
             title: title,
+            translators: translatorString(entry),
             edition: formatEdition(field(entry, "EDITION")),
             volume: field(entry, "VOLUME").map(plainText),
-            publisher: field(entry, "PUBLISHER").map(plainText),
+            publisher: publisherText(entry),
+            originalYear: bookOriginalYear(entry),
             doi: normalizeDOI(entry),
             url: doi(entry) == nil ? field(entry, "URL").map(stripBraces) : nil
         )
@@ -94,7 +111,7 @@ public struct APAStyler {
             edition: formatEdition(field(entry, "EDITION")),
             volume: field(entry, "VOLUME").map { "Vol. \(plainText($0))" },
             pages: pages,
-            publisher: field(entry, "PUBLISHER").map(plainText),
+            publisher: publisherText(entry),
             doi: normalizeDOI(entry),
             url: doi(entry) == nil ? field(entry, "URL").map(stripBraces) : nil
         )
@@ -179,7 +196,7 @@ public struct APAStyler {
             title: buildTitle(entry),
             softwareVersion: software ? nonemptyText(entry, "VERSION") : nil,
             softwareType: software ? nonemptyText(entry, "TITLEADDON") : nil,
-            publisher: field(entry, "PUBLISHER").map(plainText),
+            publisher: publisherText(entry),
             doi: normalizeDOI(entry),
             url: doi(entry) == nil ? field(entry, "URL").map(stripBraces) : nil
         )
@@ -191,6 +208,25 @@ public struct APAStyler {
         guard let raw = field(entry, key) else { return nil }
         let text = plainText(raw).trimmingCharacters(in: .whitespacesAndNewlines)
         return text.isEmpty ? nil : text
+    }
+
+    /// `PUBLISHER` as printed. A publisher that is the author is left out: the name
+    /// already opens the reference (macdoc#394).
+    private static func publisherText(_ entry: BibEntry) -> String? {
+        guard let raw = field(entry, "PUBLISHER") else { return nil }
+        let publisher = plainText(raw)
+        if let author = nonemptyText(entry, "AUTHOR"),
+           author == publisher.trimmingCharacters(in: .whitespacesAndNewlines) {
+            return nil
+        }
+        return publisher
+    }
+
+    /// `TRANSLATOR` in running order, "M. Cole" or "M. Cole & B. Dale".
+    private static func translatorString(_ entry: BibEntry) -> String? {
+        guard let raw = field(entry, "TRANSLATOR") else { return nil }
+        let names = formatNamesForIn(parseNameList(raw))
+        return names.isEmpty ? nil : names
     }
 
     private static func doi(_ entry: BibEntry) -> String? {
@@ -228,7 +264,7 @@ public struct APAStyler {
     private static func buildEditorString(_ entry: BibEntry) -> String? {
         guard let edRaw = field(entry, "EDITOR"), !edRaw.isEmpty else { return nil }
         let editors = parseNameList(edRaw)
-        let edNames = editors.map(formatSingleAuthorForIn).joined(separator: ", ")
+        let edNames = formatNamesForIn(editors)
         let edLabel = editors.count == 1 ? "Ed." : "Eds."
         return "\(edNames) (\(edLabel))"
     }

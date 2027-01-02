@@ -55,6 +55,59 @@ struct ImageResolutionTests {
         }
     }
 
+    /// Beyond the spec examples: the measurement for the section on images and file size
+    /// of docs/md-to-pdf-benchmark.md (#359). The sizes are printed, one line each that
+    /// starts with IMAGE-PPI-SIZE, and only their order is a condition: a size depends on
+    /// the encoders of the system. No clock is read, so any machine can measure them.
+    ///
+    /// The picture is the same on every machine: three gradients under noise of a fixed
+    /// seed, three bits in each color, so that it is not stored in next to no bytes as a
+    /// picture of one color is.
+    @Test("a 4000 x 3000 pixel PNG gives a smaller PDF with a limit of 150 pixels per inch; both sizes are printed")
+    func sizeWithLimit() throws {
+        let directory = try TemporaryDirectory()
+        let (width, height) = (4000, 3000)
+        let context = try #require(CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ))
+        let pixels = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+        var state: UInt32 = 0x2545_F491
+        for y in 0..<height {
+            let row = y * context.bytesPerRow
+            for x in 0..<width {
+                // Xorshift: the same numbers wherever the test runs.
+                state ^= state << 13
+                state ^= state >> 17
+                state ^= state << 5
+                let offset = row + x * 4
+                pixels[offset] = UInt8(x * 248 / width) + UInt8(state & 7)
+                pixels[offset + 1] = UInt8(y * 248 / height) + UInt8((state >> 8) & 7)
+                pixels[offset + 2] = UInt8((x + y) * 248 / (width + height)) + UInt8((state >> 16) & 7)
+                pixels[offset + 3] = 255
+            }
+        }
+        let file = directory.url.appendingPathComponent("photo.png")
+        let destination = try #require(
+            CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil)
+        )
+        CGImageDestinationAddImage(destination, try #require(context.makeImage()), nil)
+        #expect(CGImageDestinationFinalize(destination))
+        let source = try Data(contentsOf: file).count
+
+        let whole = try stored("photo.png", in: directory, ppi: nil)
+        #expect(whole.sizes.contains([width, height]), "\(whole.sizes)")
+        // Shown 451.28 pt by 338.46 pt: 940 by 705 pixels at 150 per inch.
+        let limited = try stored("photo.png", in: directory, ppi: 150)
+        #expect(limited.sizes == [[940, 705]], "\(limited.sizes)")
+        #expect(limited.hasJPEG)
+        #expect(limited.output.data.count < whole.output.data.count)
+
+        print("IMAGE-PPI-SIZE source PNG: \(width) x \(height) pixels, \(source) bytes")
+        print("IMAGE-PPI-SIZE PDF without a limit: \(whole.output.data.count) bytes, image of \(width) x \(height) pixels")
+        print("IMAGE-PPI-SIZE PDF with a limit of 150: \(limited.output.data.count) bytes, image of 940 x 705 pixels, JPEG")
+    }
+
     /// In Display P3 the color has the values (72, 126, 198), which are another color in
     /// sRGB, so that file shows that a scaled image still states its color space.
     @Test("the picture stays the same picture: its size on the page and its color", arguments: [false, true])

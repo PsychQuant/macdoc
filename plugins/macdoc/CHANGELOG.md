@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `macdoc convert --to pdf file.md --images-within-folder`（需要下一版 CLI，PsychQuant/macdoc#317）：只嵌入 Markdown 檔所在資料夾（含子資料夾）裡的圖片，其他的改顯示替代文字並警告。
 - `macdoc convert --to md --article file.html`（需要比 1.15.2 新的 CLI，PsychQuant/macdoc#346）：只輸出文章正文，不含網站的選單、側欄與頁尾；MathML 與網頁附的 TeX 寫成 `$…$`／`$$…$$`，上標下標保留。轉不了的公式保留原始內容，並在 stderr 逐一列出第幾個、在哪個標題下與原因；頁面沒有 `article`、`main` 或 `role="main"` 時失敗，不寫檔。不加 `--article` 時輸出不變。
 - `macdoc docx validate <in.docx> [--schemas <目錄>] [--original <改動前的 docx>]`（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#354）：依 WordprocessingML 的 schema 檢查元素順序、必要的子元素與屬性、屬性值，回報 part、位置與原因；有問題，或應該檢查的 part 無法檢查時，以非 0 結束。給 `--original` 時只報原檔沒有的問題；比對看元素與問題種類，不看位置。schema 檔（ECMA-376 第 5 版的 Part 4）要自己下載。符合 schema 不代表 Word 一定打得開。
+- `macdoc bib to-html`、`to-md`、`to-json` 與 `macdoc convert` 排書目時，書（`BOOK`、`COLLECTION`、`PROCEEDINGS`、`REFERENCE`）會印 `TRANSLATOR` 與 `ORIGDATE`（需要下一版 CLI，PsychQuant/macdoc#394）：書名後印 `(M. Cole, Trans.)`，有版次時寫成 `(M. Cole, Trans.; 2nd ed.)`，多位譯者的相連方式與主編相同；條目最後印 `(Original work published 1936)`；引用寫成 `(Roe, 1936/1952)`。原始年份只在條目有出版年、而且兩個年份不同時才印。章節與期刊文章還不讀這兩個欄位。`to-json` 的欄位沒有增減。
 
 ### Changed
 
@@ -25,10 +26,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 超過 134,217,728 像素的圖不再解碼，改顯示替代文字並警告（PsychQuant/macdoc#319）。
   - 巢狀超過 256 層的文件以錯誤結束，不寫出 PDF；清單每一層算兩層，所以清單最多 126 層（PsychQuant/macdoc#320）。
   - 圖片照檔案裡的方向標記轉正（PsychQuant/macdoc#313）；引言與清單裡的表格跟著縮排（PsychQuant/macdoc#315）；程式碼裡的中文字用內文字型，粗體、斜體裡的行內程式碼跟著加粗、傾斜（PsychQuant/macdoc#316、PsychQuant/macdoc#322）。這幾項會改變版面，分頁可能不同。
+  - 直接寫在目的地裡的點陣圖（`data:image/png;base64,…`，base64 或 percent-encoding）會嵌入，縮放、方向標記、像素上限與 `--image-ppi` 都和圖檔相同，加了 `--images-within-folder` 也照樣嵌入；原本一律改顯示替代文字。解不開或不是點陣圖的資料（例如 SVG）不變：顯示替代文字並警告，警告只印目的地的開頭（PsychQuant/macdoc#369）。
 - `swiftify` skill 的 Slot 一節寫明還沒有的兩項行為：值含換行或 tab 時不會被擋下（PsychQuant/macdoc#325），待填空格的底線可能蓋到整段（PsychQuant/macdoc#343）。兩項都要等 ooxml-swift 發布新版本。
 - `.bib` 裡有條目讀不出來時，`macdoc bib list`、`to-html`、`to-md`、`to-json`、`diff-zotero` 與 `macdoc convert` 會列出行號並以錯誤結束，不輸出也不寫入；原本會少掉那幾筆或其中的欄位，而且沒有訊息。`validate` 與 `fix` 原本遇到讀不出來的條目就會失敗並指出行號，現在認得的情形更多（PsychQuant/macdoc#381）。
 - 算作讀不出來的情形：引號或大括號不成對；值是空的、少了「=」、少了 key 或 key 後面的逗號；key 裡有「=」（例如 `smith=2020`）；沒有大括號的值裡有「%」或「名稱 =」，而看不出是值的一部分、註解還是下一個欄位（例如 `note = 50% off, year = 2020`、`title = a study of x = 5`）；欄位名稱裡有空白或標點（例如用引號包住的標題裡有英吋符號，`title = "A 5" disk"`）；多一個 `}` 而讓後面的欄位落在條目外；沒有關好的 `@string`、`@preamble` 吞掉條目。其中空值、少了「=」、空的 key、有「=」的 key、沒有大括號的這類值與這類欄位名稱，原本仍會讀出那一筆（可能少了欄位），現在整份檔案都不處理，要先改好。條目外的一般文字不受影響，`@` 開頭的也一樣（例如 `@todo check`）。但條目外的文字如果寫得像欄位（例如 `Version = 3`）或像條目（`@` 接名稱再接 `{` 或 `(`，例如 `@todo (check)`、`by me@host {x}`），也算讀不出來，整份檔案不處理；在那一行的行首加上 `%` 就會略過（PsychQuant/macdoc#381）。
 - `macdoc pdf visual-diff --preserve` 的區域座標印到小數點後兩位；`pdf form-fill` 無法確認疊印層是否畫到頁外時，訊息會提到 Type3 字型與漸層（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#245）。
+- `macdoc word form classify`（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#373、PsychQuant/macdoc#375）：沒有 `w14:paraId` 的段落仍然不列出，stderr 多一行寫出數量，並建議用 Word 另存成新的 .docx 後再執行；說明文字寫明 `table-field` 也包含標籤格。
+- `macdoc word form apply` 省略 `--field-size` 時，說明與 stderr 訊息寫明只統計明確指定的字級，繼承自樣式或文件預設的字級不計入（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#374）。
+- `swiftify` 與 macdoc skill 寫明 `table-field` 是表格儲存格裡的段落，標籤格與填寫格都是這一類，哪幾段是填寫欄要自己點名（PsychQuant/macdoc#375）。
 
 ### Fixed
 
@@ -54,6 +59,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `@software` 在標題後面印出 `VERSION` 與 `TITLEADDON`，例如 `(Version 4.6.2) [Computer software]`。
   - 敘述式引用的兩位作者用 `and` 連接；括號式引用與書目仍用 `&`。
   - 作者寫成 `X and others` 時，引用印 `X et al.`。作者欄在 `and` 前後換行時，不再漏掉後面的作者。
+  - 專書章節 `In` 後面的主編照作者的方式相連：兩位用 `&`（`In A. Lee & B. Kim (Eds.)`），三位以上以逗號分隔，最後一位前加 `, &`（`In A. Lee, B. Kim, & C. Park (Eds.)`）。原本都只用逗號。
+  - 只有兩個字母的名字縮寫成一個字母：`Bo` 印成 `B.`，原本是 `Bo.`。
+  - 沒有作者、只有主編的條目，引用改用主編的姓，例如 `(Lee & Kim, 2018)`，原本是 `(Unknown, 2018)`。
+  - `PUBLISHER` 與 `AUTHOR` 相同時不再印出版者。出版者以句點結尾時不再多加一個句點（`Acme & Co.`，原本是 `Acme & Co..`）。
+  - 沒有 `DATE` 而 `PUBSTATE = {inpress}` 的條目，書目與引用印 `in press`，`to-json` 的 `year` 也是 `in press`；原本都是 `n.d.`。有 `DATE` 時照舊印日期。
+- `macdoc pdf form-skeleton`（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#372）：骨架不再只寫 PingFang TC。沒有下載過 PingFang TC 的 Mac 改用 Heiti TC，`pdf form-fill` 不會再因為找不到字型而編譯失敗。
+- macdoc skill 的 `convert` 表把 `json` 寫成「SRT→結構化 JSON」，但 JSON 只有 `.bib` 來源。改成 BIB→JSON（PsychQuant/macdoc#323）。
 
 ## [1.15.2] - 2026-12-27
 

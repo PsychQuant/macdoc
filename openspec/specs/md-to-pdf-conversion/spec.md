@@ -402,7 +402,7 @@ code:
 ---
 ### Requirement: Image handling
 
-An image destination SHALL be resolved against the directory of the Markdown file, or against the current directory of the process when the Markdown text is converted without a file; absolute paths and file URLs SHALL be accepted. The scheme of the destination decides, whatever its letter case: http and https are network destinations, and file is a file URL with or without the two slashes. The path of a file URL is percent-decoded; like any other path it is relative to the directory of the Markdown file unless it starts with a slash. A path SHALL be tried as written first and percent-decoded only when no file has that name. An empty destination, or a file URL with nothing after the scheme and the slashes that belong to it, names no file: it SHALL be treated as an image that is not found, with an empty path. A readable local image SHALL become an attachment whose size in points is its pixel size times 72 divided by its resolution (72 when the file states none), for the image turned upright as its orientation states, scaled down proportionally, never up, until it fits both the width and the height left for its line. An image whose file states an orientation (EXIF orientation 2 to 8) SHALL be shown upright; the PDF SHALL store its pixels as the file does. The width left for a line is the content width less the indent of the list item or block quote the image is in; inside a table cell it is the width of the cell without its padding and borders. The height left is the content height; inside a table cell it is the content height without the padding and the borders of the cell, and in the last row without the margin below the table. When the image is not alone in its paragraph, shares its line with the marker of a list item, or is in a table cell, the height that text takes below its baseline is subtracted too. A table row whose text and image together are taller than a page is reported as a page overflow. Scaling changes the size at which the image is placed, not its pixels: the PDF SHALL store the image with the pixel size of the file, whatever display the converting machine has, unless the caller sets `maximumImagePPI`. With that limit, an image with more pixels per inch at the size it is placed SHALL be scaled down to the limit, as a JPEG when every pixel is opaque and without loss otherwise; an image within the limit SHALL be stored as without one. An image whose header states more than `maximumImagePixels` pixels (134,217,728 by default) SHALL be treated as unreadable and SHALL NOT be decoded. A file SHALL be read and decoded once per document, however often and by whichever of its names (a symbolic or hard link, another letter case on a disk that ignores it) it is referred to. An image whose destination has the scheme http or https SHALL NOT be fetched. A destination with the scheme data holds the image itself, which is not embedded: the image is unreadable, and in the text laid out and in the warning only the start of the destination up to its first semicolon or comma, at most 64 characters, stands for it. A destination that leads, through any symbolic links, to something other than a regular file (a directory, a device, a named pipe) SHALL be treated as unreadable and SHALL NOT be opened. A file that is replaced while it is being loaded SHALL NOT make the conversion wait: what is opened is checked again, and read through the same file descriptor. By default a destination can name any local file. When the caller sets `imageScope` to the source directory, an image outside the directory of the Markdown file, once symbolic links are followed, SHALL NOT be opened, and SHALL be recorded as outside the directory whether the file exists or not. Only raster images are embedded: a file the system cannot decode as a raster image, which includes SVG and PDF files, is unreadable as an image. When an image is not embedded — network destination, file outside the allowed directory, file not found, or file unreadable as an image — its alternative text SHALL be laid out in its place (the destination when the alternative text is empty) and one warning SHALL be recorded. None of these cases SHALL fail the conversion.
+An image destination SHALL be resolved against the directory of the Markdown file, or against the current directory of the process when the Markdown text is converted without a file; absolute paths and file URLs SHALL be accepted. The scheme of the destination decides, whatever its letter case: http and https are network destinations, and file is a file URL with or without the two slashes. The path of a file URL is percent-decoded; like any other path it is relative to the directory of the Markdown file unless it starts with a slash. A path SHALL be tried as written first and percent-decoded only when no file has that name. An empty destination, or a file URL with nothing after the scheme and the slashes that belong to it, names no file: it SHALL be treated as an image that is not found, with an empty path. A readable local image SHALL become an attachment whose size in points is its pixel size times 72 divided by its resolution (72 when the file states none), for the image turned upright as its orientation states, scaled down proportionally, never up, until it fits both the width and the height left for its line. An image whose file states an orientation (EXIF orientation 2 to 8) SHALL be shown upright; the PDF SHALL store its pixels as the file does. The width left for a line is the content width less the indent of the list item or block quote the image is in; inside a table cell it is the width of the cell without its padding and borders. The height left is the content height; inside a table cell it is the content height without the padding and the borders of the cell, and in the last row without the margin below the table. When the image is not alone in its paragraph, shares its line with the marker of a list item, or is in a table cell, the height that text takes below its baseline is subtracted too. A table row whose text and image together are taller than a page is reported as a page overflow. Scaling changes the size at which the image is placed, not its pixels: the PDF SHALL store the image with the pixel size of the file, whatever display the converting machine has, unless the caller sets `maximumImagePPI`. With that limit, an image with more pixels per inch at the size it is placed SHALL be scaled down to the limit, as a JPEG when every pixel is opaque and without loss otherwise; an image within the limit SHALL be stored as without one. An image whose header states more than `maximumImagePixels` pixels (134,217,728 by default) SHALL be treated as unreadable and SHALL NOT be decoded. A file SHALL be read and decoded once per document, however often and by whichever of its names (a symbolic or hard link, another letter case on a disk that ignores it) it is referred to. An image whose destination has the scheme http or https SHALL NOT be fetched. A destination with the scheme data, whatever its letter case, holds the image itself: after the scheme a media type, which can be missing, then the word base64 when the data is base64, a comma, and the data. The data SHALL be percent-decoded (a percent sign with two hexadecimal digits after it stands for one byte, any other percent sign for itself) and then, when the last part before the comma is base64 in any letter case, read as base64: the alphabet of RFC 4648 with its padding, and nothing else. The resulting bytes SHALL be decoded as the bytes of an image file are, with the media type as the hint that the extension of a file name is: a raster image among them SHALL be embedded with the size, the orientation, the scaling and the limits (`maximumImagePixels`, `maximumImagePPI`) of the same bytes in a file. A destination with the scheme data that a document holds more than once SHALL be decoded once. No file is read for such an image, so it SHALL be embedded whatever `imageScope` is. When the destination has no comma, when its data is not base64 although it says so, or when the bytes are not a raster image within the limit of pixels, the image is unreadable. In the text laid out and in the warning only the start of the destination up to its first semicolon or comma, at most 64 characters, SHALL stand for an unreadable one; its data SHALL appear in neither. A destination that leads, through any symbolic links, to something other than a regular file (a directory, a device, a named pipe) SHALL be treated as unreadable and SHALL NOT be opened. A file that is replaced while it is being loaded SHALL NOT make the conversion wait: what is opened is checked again, and read through the same file descriptor. By default a destination can name any local file. When the caller sets `imageScope` to the source directory, an image file outside the directory of the Markdown file, once symbolic links are followed, SHALL NOT be opened, and SHALL be recorded as outside the directory whether the file exists or not. Only raster images are embedded: a file, or the data of a destination, that the system cannot decode as a raster image, which includes SVG and PDF, is unreadable as an image. When an image is not embedded — network destination, file outside the allowed directory, file not found, or file or data unreadable as an image — its alternative text SHALL be laid out in its place (when the alternative text is empty: the destination, or the start of a destination with the scheme data) and one warning SHALL be recorded. None of these cases SHALL fail the conversion.
 
 #### Scenario: Local image
 
@@ -432,7 +432,9 @@ An image destination SHALL be resolved against the directory of the Markdown fil
 
 ##### Example: image written into the destination
 
-| Destination, followed by 100000 characters of data | Alternative text | Text laid out | Warning |
+As base64 the letter A 100000 times is 75000 bytes of zeros, which are no image. The third destination has no comma.
+
+| Destination, followed by the letter A 100000 times | Alternative text | Text laid out | Warning |
 | --- | --- | --- | --- |
 | data:image/png;base64, | empty | data:image/png | image unreadable, carrying data:image/png |
 | DATA:image/png;base64, | 圖表 | 圖表 | image unreadable, carrying DATA:image/png |
@@ -443,6 +445,59 @@ An image destination SHALL be resolved against the directory of the Markdown fil
 - **GIVEN** a directory holding pipe.png, a named pipe with no writer, and folder.png, a directory, beside a Markdown source
 - **WHEN** a source holding only the image pipe.png with the alternative text 管線 is styled, and a source holding only the image folder.png with the alternative text 資料夾
 - **THEN** each call returns without opening the destination, lays out the alternative text, embeds no attachment, and records exactly one image-unreadable warning carrying the resolved path
+
+#### Scenario: Raster image written into the destination
+
+- **WHEN** a destination with the scheme data holds a raster image, as base64 or as percent-encoded bytes
+- **THEN** the image is embedded as the same bytes in a file are, and data that is no such image is replaced by text, with a warning that carries the start of the destination and not the data
+
+##### Example: bitmap written into the destination
+
+- **GIVEN** the bytes of a PNG file of 100 × 50 pixels with no stated resolution, and their base64, which starts with the letter i
+
+| Destination of an image with the alternative text 圖 | Result |
+| --- | --- |
+| data:image/png;base64, followed by the base64 | one attachment of 100 × 50 pt, no warning; neither the alternative text nor any part of the destination is laid out |
+| DATA:image/png;BASE64, followed by the base64 | the same |
+| data:;base64, followed by the base64 | the same |
+| the first destination, given in angle brackets by a reference definition | the same |
+| data:image/png;base64, followed by the base64 with its first letter written %69 | the same |
+| data:image/png, followed by every byte of the file written as a percent sign and two hexadecimal digits | the same |
+
+The PDF of the first row holds an image object of 100 × 50 pixels, and its conversion records no warning.
+
+##### Example: data that is no bitmap
+
+- **GIVEN** the base64 of a PNG file of 100 × 50 pixels, and an SVG drawing of one rectangle
+
+| Destination | Start of the destination |
+| --- | --- |
+| data:image/svg+xml, followed by every byte of the drawing written as a percent sign and two hexadecimal digits | data:image/svg+xml |
+| data:image/svg+xml;base64, followed by the base64 of the drawing | data:image/svg+xml |
+| data:text/plain;base64, followed by the base64 of the text not an image | data:text/plain |
+| data:image/png;base64, followed by the base64 of the PNG with an exclamation mark put into its middle | data:image/png |
+| data:image/png;base64, followed by the first 41 characters of the base64 of the PNG | data:image/png |
+| data:image/png;base64 followed, without a comma, by the first 40 characters of the base64 of the PNG | data:image/png |
+| data:image/png;base64, with nothing after the comma | data:image/png |
+
+In every row no attachment is embedded and exactly one image-unreadable warning is recorded, carrying the start of the destination. With the alternative text 圖表 the text laid out is 圖表; with an empty alternative text it is the start of the destination.
+
+##### Example: limits and orientation of a bitmap in the destination
+
+| PNG file whose base64 follows data:image/png;base64, | Setting | Result |
+| --- | --- | --- |
+| 100 × 50 pixels | `maximumImagePixels` 5000 | embedded, no warning |
+| 100 × 50 pixels | `maximumImagePixels` 4999 | no attachment, one image-unreadable warning carrying data:image/png |
+| the same file with a header that states 20000 × 20000 pixels, alternative text 大圖 | the defaults | the text 大圖, no attachment, one image-unreadable warning carrying data:image/png |
+| 2000 × 1000 pixels, opaque | `maximumImagePPI` 150 | an image object of 940 × 470 pixels in the PDF, JPEG, no warning |
+| 2000 × 1000 pixels, opaque | no `maximumImagePPI` | an image object of 2000 × 1000 pixels in the PDF, no JPEG, no warning |
+| 80 × 40 pixels, stating the orientation 6 | the defaults | an attachment of 40 × 80 pt, no warning |
+
+##### Example: one destination repeated
+
+- **GIVEN** two PNG files of 2000 × 1000 pixels, one grey and one darker, and a source of three paragraphs: two images that take their destination, data:image/png;base64, followed by the base64 of the first file, from one reference definition, and an image whose destination holds the second file in the same way
+- **WHEN** the source is styled without `maximumImagePPI` and with 150, and the first two paragraphs with the definition are converted with the defaults
+- **THEN** each styling records no warning and gives three attachments, of which the first two share one image and the third has another; the first PDF page holds one image object
 
 #### Scenario: Pixels of an embedded image
 
@@ -619,34 +674,27 @@ With the default page setup, for every row there is one page, no page overflows,
 | ../out/none.png, which does not exist; a symbolic link in doc to it; two symbolic links in doc that lead to each other | alternative text, one outside-directory warning | |
 | a symbolic link in doc to sub/none.png, which does not exist | one image-not-found warning | |
 
+##### Example: bitmap in the destination with the scope of the source directory
+
+- **GIVEN** a source in an empty directory that holds two paragraphs: the image 甲, whose destination is data:image/png;base64, followed by the base64 of a PNG file of 100 × 50 pixels, and the image 乙 with the destination ../none.png
+- **WHEN** the source is styled with `imageScope` set to the source directory
+- **THEN** 甲 is the only attachment, 100 × 50 pt, 乙 is laid out as text, and the only warning is the outside-directory warning of 乙
+
 <!-- @trace
-source: md-to-pdf-follow-ups
-updated: 2026-12-25
+source: idd-369-data-image-destinations
+updated: 2027-01-02
 code:
-  - packages/md-to-pdf-swift/Package.swift
-  - packages/md-to-pdf-swift/Sources/PagedLayout/PagedLayout.swift
-  - packages/md-to-pdf-swift/Sources/PagedLayout/PageRenderer.swift
-  - packages/md-to-pdf-swift/Sources/PagedLayout/TextKit1PagedLayout.swift
   - packages/md-to-pdf-swift/Sources/MDToPDF/ConversionWarning.swift
   - packages/md-to-pdf-swift/Sources/MDToPDF/ImageLoader.swift
   - packages/md-to-pdf-swift/Sources/MDToPDF/MarkdownPDFConverter.swift
   - packages/md-to-pdf-swift/Sources/MDToPDF/MarkdownStyler.swift
-  - packages/md-to-pdf-swift/Sources/MDToPDF/Theme.swift
-  - Sources/MacDocCLI/MacDoc+Convert.swift
-  - Sources/CLISpec/MacDocCLIMetadata.swift
-  - packages/md-to-pdf-swift/Tests/MDToPDFTests/MarkdownStylerTests.swift
-  - packages/md-to-pdf-swift/Tests/MDToPDFTests/SourceMapTests.swift
-  - Tests/MacDocCLITests/CLISpecContractTests.swift
-  - Tests/MacDocCLITests/MarkdownPDFRouteTests.swift
-  - docs/md-to-pdf-benchmark.md
-  - .claude/rules/cli-design/convert-entry-point.md
-  - packages/md-to-pdf-swift/Sources/MDToPDF/MarkdownNesting.swift
-  - packages/md-to-pdf-swift/Tests/MDToPDFTests/CodeFontTests.swift
+  - packages/md-to-pdf-swift/Tests/MDToPDFTests/DataImageTests.swift
   - packages/md-to-pdf-swift/Tests/MDToPDFTests/ImageLoadingTests.swift
-  - packages/md-to-pdf-swift/Tests/MDToPDFTests/ImageResolutionTests.swift
-  - packages/md-to-pdf-swift/Tests/MDToPDFTests/ImageScopeTests.swift
-  - packages/md-to-pdf-swift/Tests/MDToPDFTests/IndentedTableTests.swift
-  - packages/md-to-pdf-swift/Tests/MDToPDFTests/MarkdownNestingTests.swift
+  - packages/md-to-pdf-swift/Tests/MDToPDFTests/TestSupport.swift
+  - Tests/MacDocCLITests/MarkdownPDFRouteTests.swift
+  - CONVERSIONS.md
+  - README.md
+  - docs/md-to-pdf-benchmark.md
 -->
 
 ---
@@ -808,11 +856,11 @@ code:
 ---
 ### Requirement: Convert route for Markdown to PDF
 
-The convert command SHALL convert an input with the extension md or markdown to the target pdf. The output is a file: the path given by the output option, or the input path with the extension replaced by pdf. The route SHALL print the path written to stderr in the form used by the other binary routes. It SHALL refuse the stdout flag with the message of the binary-output helper. Before converting, it SHALL refuse these options when given, naming each in this order: css, full, frontmatter, hard-breaks, html-extensions, math, profile, document-config, model, allow-network; nothing is written in that case. It SHALL accept the flag images-within-folder, which limits images to the folder of the Markdown file, and the option image-ppi with a positive whole number, which limits the pixels per inch of images; without them the converter's defaults apply. A number below 1 SHALL be refused, and every other route SHALL refuse both by name. Each warning of the converter SHALL be printed as one stderr line and SHALL leave the exit code at 0. In the warnings, in the line that reports the path written, and in the message of a failed read or write, these characters SHALL be printed as a backslash, the letter u and the hexadecimal code point in braces, never as the character itself: the control characters (U+0000 to U+001F and U+007F to U+009F), the line separator U+2028, the paragraph separator U+2029, and the direction controls U+061C, U+200E, U+200F, U+202A to U+202E and U+2066 to U+2069. The texts of the warnings are:
+The convert command SHALL convert an input with the extension md or markdown to the target pdf. The output is a file: the path given by the output option, or the input path with the extension replaced by pdf. The route SHALL print the path written to stderr in the form used by the other binary routes. It SHALL refuse the stdout flag with the message of the binary-output helper. Before converting, it SHALL refuse these options when given, naming each in this order: css, full, frontmatter, hard-breaks, html-extensions, article, math, profile, document-config, model, allow-network; nothing is written in that case. It SHALL accept the flag images-within-folder, which limits image files to the folder of the Markdown file and leaves an image that is written into its destination (scheme data) embedded, and the option image-ppi with a positive whole number, which limits the pixels per inch of images; without them the converter's defaults apply. A number below 1 SHALL be refused, and every other route SHALL refuse both by name. Each warning of the converter SHALL be printed as one stderr line and SHALL leave the exit code at 0. In the warnings, in the line that reports the path written, and in the message of a failed read or write, these characters SHALL be printed as a backslash, the letter u and the hexadecimal code point in braces, never as the character itself: the control characters (U+0000 to U+001F and U+007F to U+009F), the line separator U+2028, the paragraph separator U+2029, and the direction controls U+061C, U+200E, U+200F, U+202A to U+202E and U+2066 to U+2069. The texts of the warnings are:
 
 - network image not fetched: 警告：不下載網路圖片，改顯示替代文字： followed by the URL
 - image not found: 警告：找不到圖片： followed by the path
-- image unreadable: 警告：無法讀取圖片： followed by the path
+- image unreadable: 警告：無法讀取圖片： followed by the path, or by the start of a destination with the scheme data
 - image outside the folder: 警告：圖片在 Markdown 檔的資料夾之外，改顯示替代文字： followed by the path
 - link not written: 警告：不寫入這種連結，只保留文字： followed by the destination
 - page overflow: 警告：第 N 頁有表格列超過一頁的高度，內容可能沒有完整顯示, where N counts pages from 1
@@ -901,6 +949,12 @@ In every row stderr holds neither U+001B nor U+202E.
 | target pdf | exit 0, exactly one line starting with 警告：, and it starts with 警告：圖片在 Markdown 檔的資料夾之外，改顯示替代文字： |
 | target docx | the exit code is not 0, stderr contains --images-within-folder 只支援 Markdown 轉 PDF, nothing is written |
 
+##### Example: image written into the Markdown file, with the flag
+
+- **GIVEN** an input note.md holding one image whose destination is data:image/png;base64, followed by the base64 of a PNG file 120 pixels wide, and no image file beside it
+- **WHEN** the route runs with target pdf, with the flag images-within-folder and without it
+- **THEN** each time the exit code is 0, stderr holds no 警告：, and the first page of note.pdf holds an image object 120 pixels wide
+
 ##### Example: numbers that are no limit
 
 | Option image-ppi | Target | Result |
@@ -921,33 +975,20 @@ In every row stderr holds neither U+001B nor U+202E.
 - **THEN** the exit code is 0, stderr holds exactly one line starting with 警告：, which is 警告：不寫入這種連結，只保留文字：file:///etc/hosts, and the PDF page contains 甲 and no annotation
 
 <!-- @trace
-source: md-to-pdf-follow-ups
-updated: 2026-12-25
+source: idd-369-data-image-destinations
+updated: 2027-01-02
 code:
-  - packages/md-to-pdf-swift/Package.swift
-  - packages/md-to-pdf-swift/Sources/PagedLayout/PagedLayout.swift
-  - packages/md-to-pdf-swift/Sources/PagedLayout/PageRenderer.swift
-  - packages/md-to-pdf-swift/Sources/PagedLayout/TextKit1PagedLayout.swift
   - packages/md-to-pdf-swift/Sources/MDToPDF/ConversionWarning.swift
   - packages/md-to-pdf-swift/Sources/MDToPDF/ImageLoader.swift
   - packages/md-to-pdf-swift/Sources/MDToPDF/MarkdownPDFConverter.swift
   - packages/md-to-pdf-swift/Sources/MDToPDF/MarkdownStyler.swift
-  - packages/md-to-pdf-swift/Sources/MDToPDF/Theme.swift
-  - Sources/MacDocCLI/MacDoc+Convert.swift
-  - Sources/CLISpec/MacDocCLIMetadata.swift
-  - packages/md-to-pdf-swift/Tests/MDToPDFTests/MarkdownStylerTests.swift
-  - packages/md-to-pdf-swift/Tests/MDToPDFTests/SourceMapTests.swift
-  - Tests/MacDocCLITests/CLISpecContractTests.swift
-  - Tests/MacDocCLITests/MarkdownPDFRouteTests.swift
-  - docs/md-to-pdf-benchmark.md
-  - .claude/rules/cli-design/convert-entry-point.md
-  - packages/md-to-pdf-swift/Sources/MDToPDF/MarkdownNesting.swift
-  - packages/md-to-pdf-swift/Tests/MDToPDFTests/CodeFontTests.swift
+  - packages/md-to-pdf-swift/Tests/MDToPDFTests/DataImageTests.swift
   - packages/md-to-pdf-swift/Tests/MDToPDFTests/ImageLoadingTests.swift
-  - packages/md-to-pdf-swift/Tests/MDToPDFTests/ImageResolutionTests.swift
-  - packages/md-to-pdf-swift/Tests/MDToPDFTests/ImageScopeTests.swift
-  - packages/md-to-pdf-swift/Tests/MDToPDFTests/IndentedTableTests.swift
-  - packages/md-to-pdf-swift/Tests/MDToPDFTests/MarkdownNestingTests.swift
+  - packages/md-to-pdf-swift/Tests/MDToPDFTests/TestSupport.swift
+  - Tests/MacDocCLITests/MarkdownPDFRouteTests.swift
+  - CONVERSIONS.md
+  - README.md
+  - docs/md-to-pdf-benchmark.md
 -->
 
 ---

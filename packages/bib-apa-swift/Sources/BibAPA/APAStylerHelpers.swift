@@ -109,14 +109,26 @@ public func formatSingleAuthorForIn(_ author: AuthorName) -> String {
     return initials.isEmpty ? author.lastName : "\(initials) \(author.lastName)"
 }
 
+/// Names in running order, as after "In" and before "Trans.", joined as authors are:
+/// "A. Lee", "A. Lee & B. Kim", "A. Lee, B. Kim, & C. Park". Two names take an
+/// ampersand alone; three or more take commas and ", & " before the last (macdoc#394).
+public func formatNamesForIn(_ names: [AuthorName]) -> String {
+    let formatted = names.map(formatSingleAuthorForIn)
+    guard let last = formatted.last, formatted.count > 1 else { return formatted.first ?? "" }
+    if formatted.count == 2 { return "\(formatted[0]) & \(last)" }
+    return formatted.dropLast().joined(separator: ", ") + ", & " + last
+}
+
 /// Convert first name to initials: "Hau-Hung" → "H.-H.", "Sarah Michelle" → "S. M.",
-/// "Xiao-ming" → "X.-m.", "bell" → "b." (every initial keeps its case, macdoc#247)
+/// "Xiao-ming" → "X.-m.", "bell" → "b." (every initial keeps its case, macdoc#247),
+/// "Bo" → "B." (a capital and a small letter are a name, not initials, macdoc#394)
 public func formatInitials(_ firstName: String) -> String {
     let parts = firstName.components(separatedBy: " ")
         .filter { !$0.isEmpty }
 
     return parts.map { part in
-        if part.count <= 2 && part.first?.isUppercase == true {
+        let isShortName = part.count == 2 && part.last?.isLowercase == true
+        if part.count <= 2 && part.first?.isUppercase == true && !isShortName {
             return part.hasSuffix(".") ? part : "\(part)."
         }
         if part.contains("-") {
@@ -144,20 +156,25 @@ public func formatCitationAuthors(_ entry: BibEntry) -> String {
 
 /// Whether the list ends in `and others`, as BibTeX writes "et al.". Asked of the
 /// field itself: a parsed name no longer says that `{others}` was in braces.
-private func endsWithOthers(_ entry: BibEntry) -> Bool {
-    guard let raw = field(entry, "AUTHOR") else { return false }
-    return splitNamesAtTopLevel(raw).last?.trimmingCharacters(in: .whitespacesAndNewlines) == "others"
+private func endsWithOthers(_ raw: String) -> Bool {
+    splitNamesAtTopLevel(raw).last?.trimmingCharacters(in: .whitespacesAndNewlines) == "others"
 }
 
 // Join the parsed names directly. An ampersand inside a corporate name
-// belongs to the name even in a narrative citation.
+// belongs to the name even in a narrative citation. An entry without an author
+// is cited by its editors, the names its reference starts with (macdoc#394).
 func formatCitationAuthors(_ entry: BibEntry, twoAuthorJoiner: String) -> String {
-    let names = parseAuthors(entry)
+    var raw = field(entry, "AUTHOR") ?? ""
+    var names = parseNameList(raw)
+    if names.isEmpty {
+        raw = field(entry, "EDITOR") ?? ""
+        names = parseNameList(raw)
+    }
     if names.isEmpty { return "Unknown" }
 
     switch names.count {
     case 1: return names[0].lastName
-    case 2 where endsWithOthers(entry): return "\(names[0].lastName) et al."
+    case 2 where endsWithOthers(raw): return "\(names[0].lastName) et al."
     case 2: return "\(names[0].lastName) \(twoAuthorJoiner) \(names[1].lastName)"
     default: return "\(names[0].lastName) et al."
     }
@@ -708,6 +725,14 @@ public func formatEventDate(_ eventDate: String) -> String {
     return formatNormalizedDate(normalized)
 }
 
+/// What stands where the date is missing: "in press" when `PUBSTATE` is `inpress`,
+/// otherwise "n.d." A date that is given is printed, whatever the state (macdoc#394).
+func missingDateLabel(_ entry: BibEntry) -> String {
+    let state = field(entry, "PUBSTATE").map(plainText)?
+        .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    return state == "inpress" ? "in press" : "n.d."
+}
+
 /// Format date for reference list
 public func formatDate(_ entry: BibEntry) -> String {
     let type = entry.normalizedType
@@ -717,16 +742,37 @@ public func formatDate(_ entry: BibEntry) -> String {
         }
     }
 
-    guard let dateStr = entry.date, !dateStr.isEmpty else { return "n.d." }
+    guard let dateStr = entry.date, !dateStr.isEmpty else { return missingDateLabel(entry) }
     let normalized = APAUtilities.normalizeDate(dateStr)
     return formatNormalizedDate(normalized)
 }
 
 /// Extract just the year
 public func extractYear(_ entry: BibEntry) -> String {
-    guard let dateStr = entry.date, !dateStr.isEmpty else { return "n.d." }
+    guard let dateStr = entry.date, !dateStr.isEmpty else { return missingDateLabel(entry) }
     let normalized = APAUtilities.normalizeDate(dateStr)
     return String(normalized.prefix(4))
+}
+
+/// The year of first publication (`ORIGDATE`), for a republished or translated work.
+/// Nil unless the entry also has a publication year and the two differ: the original
+/// year is only ever printed beside a publication year (macdoc#394).
+public func originalYear(_ entry: BibEntry) -> String? {
+    guard let raw = field(entry, "ORIGDATE") else { return nil }
+    let original = String(APAUtilities.normalizeDate(plainText(raw)).prefix(4))
+    let published = extractYear(entry)
+    guard isFourDigitYear(original), isFourDigitYear(published), original != published else { return nil }
+    return original
+}
+
+private func isFourDigitYear(_ text: String) -> Bool {
+    text.count == 4 && text.allSatisfy { $0.isASCII && $0.isNumber }
+}
+
+/// `text` closed by one period: a name that already ends in one, such as "Acme & Co.",
+/// does not get a second (macdoc#394).
+public func endingWithPeriod(_ text: String) -> String {
+    text.hasSuffix(".") ? text : text + "."
 }
 
 // MARK: - Reference List Authors
