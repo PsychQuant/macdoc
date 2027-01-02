@@ -6,7 +6,9 @@ public enum ConversionWarning: Equatable, Sendable {
     /// An image whose file does not exist; `path` is the resolved path.
     case imageNotFound(path: String)
     /// An image whose file exists but cannot be decoded; `path` is the resolved path.
-    /// Also an image written into its destination (`data:`); `path` is the start of it.
+    /// Also an image written into its destination (`data:`) whose data cannot be decoded as
+    /// an image; `path` is then the start of the destination, which names the kind of
+    /// image, without the data.
     case imageUnreadable(path: String)
     /// An image outside the directory `ImageScope.sourceDirectory` allows, whether the file
     /// exists or not; `path` is the resolved path.

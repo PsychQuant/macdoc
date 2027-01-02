@@ -3,14 +3,17 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Resolves image destinations and loads local images. Nothing here touches the
-/// network: a destination with an http or https scheme is reported, never fetched.
+/// Resolves image destinations and loads local images and the images a destination
+/// holds itself. Nothing here touches the network: a destination with an http or https
+/// scheme is reported, never fetched.
 enum ImageLoader {
     enum Destination: Equatable {
         /// An http or https destination, as written in the source.
         case network(String)
         /// A destination that holds the image itself (`data:image/png;base64,…`): its start,
-        /// which says what kind of image it is, without the data.
+        /// which says what kind of image it is, without the data. The start is the name of
+        /// the destination wherever one is needed; `load(dataDestination:maximumPixels:)`
+        /// reads the image from the whole destination.
         case data(String)
         /// A local file, as a standardized file URL.
         case file(URL)
@@ -114,7 +117,8 @@ enum ImageLoader {
     enum LoadFailure: Error {
         case notFound
         /// Not a regular file, not readable, not decodable as an image, or an image of
-        /// more pixels than `maximumPixels`.
+        /// more pixels than `maximumPixels`. For a data destination: no comma before the
+        /// data, or data that says it is base64 and is not.
         case unreadable
     }
 
@@ -142,6 +146,75 @@ enum ImageLoader {
         let hint = UTType(filenameExtension: url.pathExtension).map {
             [kCGImageSourceTypeIdentifierHint: $0.identifier] as CFDictionary
         }
+        return decode(data, hint: hint, maximumPixels: maximumPixels)
+    }
+
+    /// The first image of the data a data destination holds (RFC 2397:
+    /// `data:[<media type>][;base64],<data>`). It goes the way of the bytes of a file from
+    /// here on, so the limit of the pixels, the stated resolution and the orientation
+    /// count as they do for a file.
+    static func load(dataDestination destination: String, maximumPixels: Int) -> Result<LoadedImage, LoadFailure> {
+        guard let held = contents(ofDataDestination: destination), !held.data.isEmpty else {
+            return .failure(.unreadable)
+        }
+        // The media type is to the decoder what the extension of a file name is: a hint.
+        let stated = held.mediaType.isEmpty ? nil : UTType(mimeType: held.mediaType)
+        let hint = stated.map { [kCGImageSourceTypeIdentifierHint: $0.identifier] as CFDictionary }
+        return decode(held.data, hint: hint, maximumPixels: maximumPixels)
+    }
+
+    /// The media type a data destination states, empty when it states none, and the bytes
+    /// of its data. Nil when it has no comma, or when it says base64 and its data is not.
+    ///
+    /// The data is percent-decoded first, base64 or not, as a browser reads such a
+    /// destination. Base64 is then read strictly: the alphabet of RFC 4648 with its
+    /// padding, and nothing else.
+    static func contents(ofDataDestination destination: String) -> (mediaType: String, data: Data)? {
+        guard let colon = destination.firstIndex(of: ":"),
+              let comma = destination[colon...].firstIndex(of: ",") else { return nil }
+        let parameters = destination[destination.index(after: colon)..<comma]
+            .split(separator: ";", omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        let isBase64 = parameters.count > 1 && parameters[parameters.count - 1].lowercased() == "base64"
+        let bytes = percentDecoded(Array(destination[destination.index(after: comma)...].utf8))
+        if isBase64 {
+            guard let data = Data(base64Encoded: Data(bytes)) else { return nil }
+            return (parameters[0], data)
+        }
+        return (parameters[0], Data(bytes))
+    }
+
+    /// Bytes with every percent sign that two hexadecimal digits follow, and those digits,
+    /// replaced by the byte they name. Any other percent sign stands for itself.
+    private static func percentDecoded(_ bytes: [UInt8]) -> [UInt8] {
+        let percent = UInt8(ascii: "%")
+        guard bytes.contains(percent) else { return bytes }
+        func value(ofDigit byte: UInt8) -> UInt8? {
+            switch byte {
+            case UInt8(ascii: "0")...UInt8(ascii: "9"): return byte - UInt8(ascii: "0")
+            case UInt8(ascii: "a")...UInt8(ascii: "f"): return byte - UInt8(ascii: "a") + 10
+            case UInt8(ascii: "A")...UInt8(ascii: "F"): return byte - UInt8(ascii: "A") + 10
+            default: return nil
+            }
+        }
+        var result: [UInt8] = []
+        result.reserveCapacity(bytes.count)
+        var index = 0
+        while index < bytes.count {
+            if bytes[index] == percent, index + 2 < bytes.count,
+               let high = value(ofDigit: bytes[index + 1]), let low = value(ofDigit: bytes[index + 2]) {
+                result.append(high << 4 | low)
+                index += 3
+            } else {
+                result.append(bytes[index])
+                index += 1
+            }
+        }
+        return result
+    }
+
+    /// The first image of the bytes of a file or of a data destination.
+    private static func decode(_ data: Data, hint: CFDictionary?, maximumPixels: Int) -> Result<LoadedImage, LoadFailure> {
         guard let source = CGImageSourceCreateWithData(data as CFData, hint),
               CGImageSourceGetCount(source) > 0 else { return .failure(.unreadable) }
         // The size is known from the header, before any pixel is decoded.

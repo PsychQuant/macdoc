@@ -11,7 +11,8 @@ public struct StyledMarkdown {
     public let warnings: [ConversionWarning]
 }
 
-/// Which local images a document may show.
+/// Which image files a document may show. An image written into its destination (`data:`)
+/// is no file: it is shown in either scope.
 public enum ImageScope: Sendable {
     /// Any file the destination names.
     case anywhere
@@ -25,11 +26,11 @@ public enum ImageScope: Sendable {
 public struct MarkdownStyler {
     public var theme: Theme
     public var pageSetup: PageSetup
-    /// The most pixels an image may have; one with more is unreadable. The default is 2 to
-    /// the power of 27, which take 512 MB at four bytes per pixel. A file of a few
-    /// kilobytes can state many more.
+    /// The most pixels an image may have, in a file or written into its destination; one
+    /// with more is unreadable. The default is 2 to the power of 27, which take 512 MB at
+    /// four bytes per pixel. A file of a few kilobytes can state many more.
     public var maximumImagePixels = 134_217_728
-    /// Which local images the document may show. A file outside the scope is not opened.
+    /// Which image files the document may show. A file outside the scope is not opened.
     public var imageScope = ImageScope.anywhere
     /// The most pixels per inch an image keeps at the size it is shown; one with more is
     /// scaled down to it, and stored as a JPEG when it has no transparency. Nil keeps the
@@ -163,12 +164,16 @@ private struct StyledTextBuilder: MarkupWalker {
     /// names, it is referred to.
     private var loadedImages: [URL: Result<ImageLoader.LoadedImage, ImageLoader.LoadFailure>] = [:]
     private var decodedImages: [ImageLoader.FileIdentity: ImageLoader.LoadedImage] = [:]
+    /// The images that data destinations hold, by the whole destination, so that one that
+    /// is repeated is decoded once.
+    private var dataImages: [String: Swift.Result<ImageLoader.LoadedImage, ImageLoader.LoadFailure>] = [:]
 
     /// The images scaled down for `maximumImagePPI`, by image and number of pixels.
     private var scaledImages: [ScaledImageKey: CGImage] = [:]
 
     private struct ScaledImageKey: Hashable {
-        /// One of `loadedImages`, which holds on to it: no other image gets its identifier.
+        /// One of `loadedImages` or `dataImages`, which hold on to it: no other image gets
+        /// its identifier.
         let image: ObjectIdentifier
         let width: Int
         let height: Int
@@ -685,8 +690,15 @@ private struct StyledTextBuilder: MarkupWalker {
             warnings.append(.networkImageNotFetched(url: url))
             emit(replacement)
         case .data(let kind):
-            warnings.append(.imageUnreadable(path: kind))
-            emit(alternative.isEmpty ? kind : alternative)
+            // The image is in the Markdown source itself: no file is opened for it, so the
+            // scope of the files has nothing to refuse. Its data is named nowhere.
+            switch load(dataDestination: destination) {
+            case .success(let loaded):
+                place(loaded, of: image)
+            case .failure:
+                warnings.append(.imageUnreadable(path: kind))
+                emit(alternative.isEmpty ? kind : alternative)
+            }
         case .file(let fileURL):
             // Before looking for the file: the warning does not say whether it exists.
             if imageScope == .sourceDirectory,
@@ -708,40 +720,56 @@ private struct StyledTextBuilder: MarkupWalker {
                 emit(replacement)
                 return
             }
-            // Scaled down, never up, until it fits both ways into what is left for its
-            // line: the content area less the indent of a list item or a block quote, or
-            // the inside of a table cell.
-            var room = cellSize ?? CGSize(width: contentSize.width - indent, height: contentSize.height)
-            if startsWithMarker || cellSize != nil || !image.isAloneInItsBlock {
-                // An image stands on the baseline: what hangs below it is part of the line.
-                // Inline code on the line can hang lower than the text around it, and
-                // TextKit counts whole points.
-                room.height -= [currentFont, inlineCodeFont].map { $0.leading + max(-$0.descender, 0).rounded(.up) }.max()!
-            }
-            let scale = min(1, max(room.width, 1) / loaded.size.width, max(room.height, 1) / loaded.size.height)
-            let size = CGSize(width: loaded.size.width * scale, height: loaded.size.height * scale)
-            // The image goes in as a bitmap representation, which keeps the decoded image
-            // itself. `NSImage(cgImage:size:)` keeps a snapshot instead: once the original
-            // is released, what it hands back is a copy resampled for the main display of
-            // the machine (twice the point size, 16 bits per channel, on the machine this
-            // was measured on), and that copy would be what the PDF stores.
-            let representation = NSBitmapImageRep(cgImage: pixels(of: loaded, shownAt: size))
-            representation.size = size
-            let picture = NSImage(size: size)
-            picture.addRepresentation(representation)
-            let attachment = NSTextAttachment()
-            attachment.image = picture
-            attachment.bounds = CGRect(origin: .zero, size: size)
-            let piece = NSMutableAttributedString(attachment: attachment)
-            piece.addAttributes(attributes, range: NSRange(location: 0, length: piece.length))
-            if loaded.orientation != .up {
-                piece.addAttribute(
-                    PagedLayoutAttribute.imageOrientation, value: NSNumber(value: loaded.orientation.rawValue),
-                    range: NSRange(location: 0, length: piece.length)
-                )
-            }
-            output.append(piece)
+            place(loaded, of: image)
         }
+    }
+
+    /// Appends a decoded image, from a file or from a data destination, as an attachment.
+    private mutating func place(_ loaded: ImageLoader.LoadedImage, of image: Markdown.Image) {
+        // Scaled down, never up, until it fits both ways into what is left for its
+        // line: the content area less the indent of a list item or a block quote, or
+        // the inside of a table cell.
+        var room = cellSize ?? CGSize(width: contentSize.width - indent, height: contentSize.height)
+        if startsWithMarker || cellSize != nil || !image.isAloneInItsBlock {
+            // An image stands on the baseline: what hangs below it is part of the line.
+            // Inline code on the line can hang lower than the text around it, and
+            // TextKit counts whole points.
+            room.height -= [currentFont, inlineCodeFont].map { $0.leading + max(-$0.descender, 0).rounded(.up) }.max()!
+        }
+        let scale = min(1, max(room.width, 1) / loaded.size.width, max(room.height, 1) / loaded.size.height)
+        let size = CGSize(width: loaded.size.width * scale, height: loaded.size.height * scale)
+        // The image goes in as a bitmap representation, which keeps the decoded image
+        // itself. `NSImage(cgImage:size:)` keeps a snapshot instead: once the original
+        // is released, what it hands back is a copy resampled for the main display of
+        // the machine (twice the point size, 16 bits per channel, on the machine this
+        // was measured on), and that copy would be what the PDF stores.
+        let representation = NSBitmapImageRep(cgImage: pixels(of: loaded, shownAt: size))
+        representation.size = size
+        let picture = NSImage(size: size)
+        picture.addRepresentation(representation)
+        let attachment = NSTextAttachment()
+        attachment.image = picture
+        attachment.bounds = CGRect(origin: .zero, size: size)
+        let piece = NSMutableAttributedString(attachment: attachment)
+        piece.addAttributes(attributes, range: NSRange(location: 0, length: piece.length))
+        if loaded.orientation != .up {
+            piece.addAttribute(
+                PagedLayoutAttribute.imageOrientation, value: NSNumber(value: loaded.orientation.rawValue),
+                range: NSRange(location: 0, length: piece.length)
+            )
+        }
+        output.append(piece)
+    }
+
+    /// The image of a data destination, decoded the first time the document has that
+    /// destination. It is kept until the document is styled, like the image of a file.
+    private mutating func load(
+        dataDestination destination: String
+    ) -> Swift.Result<ImageLoader.LoadedImage, ImageLoader.LoadFailure> {
+        if let known = dataImages[destination] { return known }
+        let result = ImageLoader.load(dataDestination: destination, maximumPixels: maximumImagePixels)
+        dataImages[destination] = result
+        return result
     }
 
     /// The image of a file, read and decoded the first time the document refers to the file.

@@ -224,3 +224,15 @@ func extent(
     guard right >= 0 else { return nil }
     return CGRect(x: CGFloat(left) / 2, y: CGFloat(top) / 2, width: CGFloat(right + 1 - left) / 2, height: CGFloat(bottom + 1 - top) / 2)
 }
+
+/// The CRC-32 of a PNG chunk (its type and its data), big-endian, for a test that
+/// rewrites a chunk.
+func pngChecksum(of bytes: Data) -> [UInt8] {
+    var crc: UInt32 = .max
+    for byte in bytes {
+        crc ^= UInt32(byte)
+        for _ in 0..<8 { crc = crc & 1 == 1 ? (crc >> 1) ^ 0xEDB8_8320 : crc >> 1 }
+    }
+    crc = ~crc
+    return [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: crc >> UInt32($0)) }
+}
