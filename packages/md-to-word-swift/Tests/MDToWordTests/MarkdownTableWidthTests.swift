@@ -233,6 +233,188 @@ final class MarkdownTableWidthTests: XCTestCase {
                        "Got: \(bodyXML)")
     }
 
+    // MARK: - Another page after the conversion
+
+    /// A table that fills the text area of the converter's own page, then a
+    /// small one, with text around them.
+    private var twoTables: String {
+        let sentence = String(repeating: "several short words that can wrap ", count: 8)
+        return """
+        Before the tables.
+
+        \(table(header: ["a", "b", "c"], rows: [[sentence, sentence, "x"]]))
+
+        Between the tables.
+
+        \(table(header: ["k", "v"], rows: [["1", "2"]]))
+
+        After the tables.
+        """
+    }
+
+    /// A4 with left and right margins of 1800 twips: 8306 twips of text, 1054
+    /// less than the page the converter writes.
+    private var narrowerPage: SectionProperties {
+        SectionProperties(pageSize: .a4, pageMargins: PageMargins(right: 1800, left: 1800))
+    }
+
+    /// The layout is fixed, so a table keeps its widths when the page is
+    /// changed after the conversion. `fitTableWidths` shares the columns out
+    /// again for the page the document has now.
+    func testFitTableWidthsFollowsAPageChangedAfterTheConversion() throws {
+        var document = try converter.convertMarkdown(twoTables)
+        document.sectionProperties.pageSize = narrowerPage.pageSize
+        document.sectionProperties.pageMargins = narrowerPage.pageMargins
+
+        let stale = try tableLayout(inDocumentXML: documentXML(of: document))
+        XCTAssertEqual(stale.textWidth, 8306)
+        XCTAssertEqual(stale.grid.reduce(0, +), 9360, "without the call the table ends past the margin")
+
+        XCTAssertTrue(MarkdownToWordConverter.fitTableWidths(in: &document))
+        let xml = try documentXML(of: document)
+        let wide = try tableLayout(inDocumentXML: xml)
+        XCTAssertEqual(wide.textWidth, 8306)
+        assertConsistentAndInsideTextArea(wide, "after the page change")
+        XCTAssertEqual(wide.grid.reduce(0, +), 8306, "Got: \(wide.grid)")
+        XCTAssertEqual(wide.grid[0], wide.grid[1], "equal text, equal width. Got: \(wide.grid)")
+        XCTAssertEqual(wide.grid[2], stale.grid[2], "the short column keeps its width. Got: \(wide.grid)")
+        // The small table fitted before and is as it was.
+        let small = try tableLayout(inDocumentXML: xml, table: 1)
+        assertConsistentAndInsideTextArea(small, "small table")
+        XCTAssertEqual(small.grid, try tableLayout(inDocumentXML: documentXML(twoTables, converter: converter), table: 1).grid)
+
+        XCTAssertFalse(MarkdownToWordConverter.fitTableWidths(in: &document), "a second call has nothing left to change")
+        XCTAssertEqual(try documentXML(of: document), xml)
+
+        // A wider page gives the room back.
+        document.sectionProperties.pageSize = PageSize.letter.landscape
+        document.sectionProperties.pageMargins = PageMargins()
+        XCTAssertTrue(MarkdownToWordConverter.fitTableWidths(in: &document))
+        let landscape = try tableLayout(inDocumentXML: documentXML(of: document))
+        XCTAssertEqual(landscape.textWidth, 15840 - 2880)
+        assertConsistentAndInsideTextArea(landscape, "landscape")
+        XCTAssertGreaterThan(landscape.grid[0], stale.grid[0], "Got: \(landscape.grid)")
+    }
+
+    /// The tables already have the widths for the page the converter writes,
+    /// so fitting them again for that page changes nothing in the file.
+    func testFitTableWidthsLeavesAnUnchangedPageAlone() throws {
+        let converted = try converter.convertMarkdown(twoTables)
+        var document = converted
+        XCTAssertFalse(MarkdownToWordConverter.fitTableWidths(in: &document))
+        XCTAssertEqual(document, converted)
+        XCTAssertEqual(try documentXML(of: document), try documentXML(of: converted))
+        // A document without tables has nothing to fit on any page.
+        var text = try converter.convertMarkdown("Only text.")
+        XCTAssertFalse(MarkdownToWordConverter.fitTableWidths(in: &text, toPageOf: narrowerPage))
+    }
+
+    /// With `toPageOf:` the tables are fitted to a page the document does not
+    /// have yet, and the document's own page is left as it is.
+    func testFitTableWidthsForAPageTheDocumentDoesNotHaveYet() throws {
+        var document = try converter.convertMarkdown(twoTables)
+        XCTAssertTrue(MarkdownToWordConverter.fitTableWidths(in: &document, toPageOf: narrowerPage))
+        XCTAssertEqual(document.sectionProperties, SectionProperties())
+        let layout = try tableLayout(inDocumentXML: documentXML(of: document))
+        XCTAssertEqual(layout.textWidth, 9360, "the page of the document is not changed")
+        XCTAssertEqual(layout.grid.reduce(0, +), 8306, "Got: \(layout.grid)")
+        XCTAssertEqual(layout.tableWidth?.width, 8306)
+        XCTAssertTrue(layout.rows.allSatisfy { $0.map(\.width) == layout.grid }, "Got: \(layout.rows)")
+
+        // The same widths as for a document that has that page.
+        var other = try converter.convertMarkdown(twoTables)
+        other.sectionProperties = narrowerPage
+        MarkdownToWordConverter.fitTableWidths(in: &other)
+        XCTAssertEqual(try tableLayout(inDocumentXML: documentXML(of: other)).grid, layout.grid)
+    }
+
+    /// Only the tables the converter writes are fitted. A table with merged
+    /// cells, or with a table in a cell, has no column for every cell, so it
+    /// is left as it is; so is the table inside the cell.
+    func testFitTableWidthsLeavesOtherTablesAlone() throws {
+        func cell(_ text: String, width: Int, span: Int? = nil) -> TableCell {
+            var cell = TableCell(text: text)
+            cell.properties.width = width
+            cell.properties.widthType = .dxa
+            cell.properties.gridSpan = span
+            return cell
+        }
+        var properties = TableProperties()
+        properties.layout = .fixed
+        properties.width = 10000
+        properties.widthType = .dxa
+        let merged = Table(rows: [
+            TableRow(cells: [cell("a", width: 5000), cell("b", width: 5000)]),
+            TableRow(cells: [cell("both", width: 10000, span: 2)]),
+        ], properties: properties)
+        var outer = cell("outer", width: 10000)
+        outer.nestedTables = [Table(rows: [TableRow(cells: [cell("inner", width: 9000)])], properties: properties)]
+        let nesting = Table(rows: [TableRow(cells: [outer])], properties: properties)
+
+        var document = try converter.convertMarkdown("Text.")
+        document.appendTable(merged)
+        document.appendTable(nesting)
+        let before = document
+        XCTAssertFalse(MarkdownToWordConverter.fitTableWidths(in: &document, toPageOf: narrowerPage))
+        XCTAssertEqual(document, before)
+
+        // A table of the converter next to them is still fitted.
+        var mixed = try converter.convertMarkdown(twoTables)
+        mixed.appendTable(merged)
+        XCTAssertTrue(MarkdownToWordConverter.fitTableWidths(in: &mixed, toPageOf: narrowerPage))
+        XCTAssertEqual(mixed.getTables().map { $0.properties.width }, [8306, 960, 10000])
+        XCTAssertEqual(mixed.body.tables, mixed.getTables(), "both lists of tables say the same")
+    }
+
+    /// What the macdoc CLI does with `--profile official`: the profile
+    /// replaces page size and margins, so the tables are fitted to the page
+    /// the profile gives before it is applied. Nothing else in the document
+    /// part differs from applying the profile alone.
+    func testTablesFitThePageOfAFormattingProfile() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        // A synthetic template with the narrower page.
+        var template = try converter.convertMarkdown("Template text.")
+        template.sectionProperties.pageSize = narrowerPage.pageSize
+        template.sectionProperties.pageMargins = narrowerPage.pageMargins
+        let templateURL = directory.appendingPathComponent("template.docx")
+        try DocxWriter.write(template, to: templateURL)
+        let profile = try DocumentFormattingProfile.importOfficial(from: templateURL)
+
+        let converted = try converter.convertMarkdown(twoTables)
+        var profiled = converted
+        try profiled.applyFormattingProfile(profile, context: .newDocument)
+        XCTAssertEqual(Widths.textWidth(of: profiled.sectionProperties), 8306)
+        let profiledXML = try documentXML(of: profiled)
+        let stale = try tableLayout(inDocumentXML: profiledXML)
+        XCTAssertEqual(stale.textWidth, 8306)
+        XCTAssertEqual(stale.grid.reduce(0, +), 9360, "the profile alone leaves the table 1054 twips past the margin")
+
+        var document = converted
+        XCTAssertTrue(MarkdownToWordConverter.fitTableWidths(in: &document, toPageOf: profiled.sectionProperties))
+        try document.applyFormattingProfile(profile, context: .newDocument)
+        let xml = try documentXML(of: document)
+        let layout = try tableLayout(inDocumentXML: xml)
+        XCTAssertEqual(layout.textWidth, 8306)
+        assertConsistentAndInsideTextArea(layout, "profile")
+        XCTAssertEqual(layout.grid.reduce(0, +), 8306, "Got: \(layout.grid)")
+        assertConsistentAndInsideTextArea(try tableLayout(inDocumentXML: xml, table: 1), "profile, small table")
+        func withoutWidths(_ xml: String) -> String {
+            xml.replacingOccurrences(of: "<w:(tblW|gridCol|tcW) [^>]*/>", with: "", options: .regularExpression)
+        }
+        XCTAssertEqual(withoutWidths(xml), withoutWidths(profiledXML), "only the widths differ")
+
+        // Fitting after the profile reaches the written file as well: the
+        // document part is marked as modified, so the copy of it that the
+        // profile prepared is not written in its place.
+        var late = profiled
+        XCTAssertTrue(MarkdownToWordConverter.fitTableWidths(in: &late))
+        let lateLayout = try tableLayout(inDocumentXML: documentXML(of: late))
+        XCTAssertEqual(lateLayout.textWidth, 8306)
+        XCTAssertEqual(lateLayout.grid, layout.grid)
+        assertConsistentAndInsideTextArea(lateLayout, "fitted after the profile")
+    }
+
     // MARK: - The width rules
 
     private typealias Widths = MarkdownTableColumnWidths
@@ -483,12 +665,17 @@ final class MarkdownTableWidthTests: XCTestCase {
 
     /// Converts `markdown` to a file and reads the layout of its one table.
     private func tableLayout(_ markdown: String, converter: MarkdownToWordConverter? = nil) throws -> TableLayout {
-        let xml = try documentXML(markdown, converter: converter ?? self.converter)
-        guard let start = xml.range(of: "<w:tbl>"), let end = xml.range(of: "</w:tbl>") else {
-            XCTFail("no table in: \(xml)")
+        try tableLayout(inDocumentXML: documentXML(markdown, converter: converter ?? self.converter))
+    }
+
+    /// The layout of one table (the first, unless `index` says otherwise) of a `word/document.xml`.
+    private func tableLayout(inDocumentXML xml: String, table index: Int = 0) throws -> TableLayout {
+        let tables = matches("<w:tbl>.*?</w:tbl>", in: xml, group: 0).map { $0[0] }
+        guard index < tables.count else {
+            XCTFail("no table \(index) in: \(xml)")
             throw CocoaError(.fileReadCorruptFile)
         }
-        let tableXML = String(xml[start.lowerBound..<end.upperBound])
+        let tableXML = tables[index]
         let gridXML = try XCTUnwrap(firstMatch("<w:tblGrid>(.*?)</w:tblGrid>", in: tableXML)?.first)
         let grid = matches("<w:gridCol w:w=\"(\\d+)\"/>", in: gridXML).compactMap { Int($0[0]) }
         let rows = matches("<w:tr>(.*?)</w:tr>", in: tableXML).map { row in
@@ -522,16 +709,33 @@ final class MarkdownTableWidthTests: XCTestCase {
     }
 
     private func documentXML(_ markdown: String, converter: MarkdownToWordConverter) throws -> String {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("md-to-word-table-tests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
 
         let input = directory.appendingPathComponent("fixture.md")
         let output = directory.appendingPathComponent("fixture.docx")
         try markdown.write(to: input, atomically: true, encoding: .utf8)
         try converter.convertToFile(input: input, output: output)
+        return try documentXML(inFile: output)
+    }
 
+    /// Writes `document` to a file and reads its `word/document.xml`.
+    private func documentXML(of document: WordDocument) throws -> String {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let output = directory.appendingPathComponent("fixture.docx")
+        try DocxWriter.write(document, to: output)
+        return try documentXML(inFile: output)
+    }
+
+    private func temporaryDirectory() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("md-to-word-table-tests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
+    private func documentXML(inFile output: URL) throws -> String {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
         process.arguments = ["-p", output.path, "word/document.xml"]

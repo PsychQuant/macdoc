@@ -28,6 +28,10 @@ import OOXMLSwift
 ///    be at any width, and does not make the other columns narrower than
 ///    their words.
 ///
+/// The widths are for the page the document has when the table is built, the
+/// one the converter writes. `MarkdownToWordConverter.fitTableWidths(in:toPageOf:)`
+/// computes them again when the page is changed afterwards.
+///
 /// This package has no font metrics, so text is measured with fixed
 /// estimates for the 11 pt body font of the written file (1 em = 220 twips).
 /// A real line can be a little wider or narrower than the estimate: Word then
@@ -60,7 +64,7 @@ enum MarkdownTableColumnWidths {
 
     /// The width between the left and right margins of a page of `section`.
     /// The converter writes a single text column, so this is the widest a
-    /// table can be.
+    /// table can be. A section with several text columns is treated the same.
     static func textWidth(of section: SectionProperties) -> Int {
         section.pageSize.width - section.pageMargins.left - section.pageMargins.right - section.pageMargins.gutter
     }
@@ -87,6 +91,70 @@ enum MarkdownTableColumnWidths {
             }
         }
         return cell
+    }
+
+    /// Gives `table` its column widths for a page with `available` twips
+    /// between the margins: every cell gets the width of its column
+    /// (`w:tcW`; `w:tblGrid` is written from the cells of the first row) and
+    /// the table the sum of the columns (`w:tblW`), all in twips. Used when
+    /// the converter builds a table and when
+    /// `MarkdownToWordConverter.fitTableWidths(in:)` fits it again, so both
+    /// measure the cells the same way.
+    ///
+    /// - Returns: whether a width was changed.
+    @discardableResult
+    static func assign(to table: inout Table, within available: Int) -> Bool {
+        var rows = table.rows
+        let widths = fit(rows.map { $0.cells.map { measure(layoutRuns(of: $0)) } }, within: available)
+        var changed = false
+        for rowIndex in rows.indices {
+            var cells = rows[rowIndex].cells
+            for column in cells.indices
+            where cells[column].properties.width != widths[column] || cells[column].properties.widthType != .dxa {
+                cells[column].properties.width = widths[column]
+                cells[column].properties.widthType = .dxa
+                changed = true
+            }
+            rows[rowIndex].cells = cells
+        }
+        let total = widths.reduce(0, +)
+        if table.properties.width != total || table.properties.widthType != .dxa {
+            table.properties.width = total
+            table.properties.widthType = .dxa
+            changed = true
+        }
+        if changed {
+            table.rows = rows
+        }
+        return changed
+    }
+
+    /// Whether `table` has the shape of the tables the converter writes, the
+    /// only one `assign(to:within:)` can fit: built in memory, fixed layout,
+    /// one cell a column (no merged cells) and no table inside a cell.
+    static func isWrittenByConverter(_ table: Table) -> Bool {
+        guard table.xmlNode == nil, table.properties.layout == .fixed else { return false }
+        return table.rows.allSatisfy { row in
+            row.cells.allSatisfy { cell in
+                cell.properties.gridSpan == nil && cell.properties.verticalMerge == nil && cell.nestedTables.isEmpty
+            }
+        }
+    }
+
+    /// The text of a cell as it is laid out, in reading order: a link is its
+    /// label, a formula the characters in it, and inline code is marked as
+    /// monospaced.
+    static func layoutRuns(of cell: TableCell) -> [(text: String, monospace: Bool)] {
+        func layout(_ run: Run) -> (text: String, monospace: Bool) {
+            (run.rawXML.map(stripHTML(from:)) ?? run.text, run.properties.fontName == "Menlo")
+        }
+        return cell.paragraphs.flatMap { paragraph -> [(text: String, monospace: Bool)] in
+            guard !paragraph.hyperlinks.isEmpty else { return paragraph.runs.map(layout) }
+            // With links, the converter has given every run a position.
+            let runs = paragraph.runs.map { (position: $0.position ?? 0, runs: [layout($0)]) }
+            let links = paragraph.hyperlinks.map { (position: $0.position ?? 0, runs: $0.runs.map(layout)) }
+            return (runs + links).sorted { $0.position < $1.position }.flatMap(\.runs)
+        }
     }
 
     /// The width of each column, in twips, for a table whose cells need
