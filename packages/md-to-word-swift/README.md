@@ -33,7 +33,7 @@ A Markdown hard break (two trailing spaces or a backslash at the end of a line) 
 ```
 
 - `<br>`, `<br/>` and `<br />` are read, in any letter case, with or without attributes. A closing `</br>` is not.
-- The end of the source line right after a `<br>` belongs to that break: it adds neither a space nor, with `hardLineBreaks`, a second break.
+- The end of the source line after a `<br>` belongs to that break, also with a space or a tab in between: it adds neither a space nor, with `hardLineBreaks`, a second break.
 - `<sup>` and `<sub>` become superscript and subscript. Every other inline tag is removed and the text between the tags is kept. No other HTML is interpreted. An HTML block is left out as a whole, as before; a paragraph whose first line is nothing but `<br>` is such a block, up to the next blank line.
 - `<br>` inside inline code or a code block is text.
 - The document title taken from the first heading has a space where the heading has a line break.
