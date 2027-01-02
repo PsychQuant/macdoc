@@ -408,6 +408,19 @@ func stripHTML(from text: String) -> String {
     text.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
 }
 
+/// The run a line break is written as, for a Markdown hard break and for
+/// `<br>` alike.
+let lineBreakRunXML = "<w:r><w:br/></w:r>"
+
+/// Whether `rawHTML`, one tag as the Markdown parser hands it over, is the
+/// HTML line-break element: `<br>`, `<br/>` or `<br />`, in any letter case,
+/// with or without attributes. A closing `</br>` is not one.
+func isHTMLLineBreak(_ rawHTML: String) -> Bool {
+    let tag = rawHTML.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    guard tag.hasPrefix("<br"), tag.hasSuffix(">"), let next = tag.dropFirst(3).first else { return false }
+    return next == ">" || next == "/" || next.isWhitespace
+}
+
 private struct MarkdownWordBuilder {
     private(set) var document = WordDocument()
     private let options: ConversionOptions
@@ -836,6 +849,14 @@ private struct MarkdownWordBuilder {
             appendText(fallback, into: &runs, properties: next)
 
         case let inlineHTML as InlineHTML:
+            // `<br>` is the one element that is read: it is a line break,
+            // written like a Markdown hard break. Stripped like the other
+            // tags, it left the words on both sides joined as one, and a
+            // table cell has no other way to break a line.
+            if isHTMLLineBreak(inlineHTML.rawHTML) {
+                runs.append(makeBreakRun())
+                return
+            }
             let stripped = stripHTML(from: inlineHTML.rawHTML)
             guard !stripped.isEmpty else { return }
             runs.append(Run(text: stripped, properties: properties))
@@ -851,8 +872,8 @@ private struct MarkdownWordBuilder {
     /// `InlineHTML("<sup>")`, `Text("2")`, `InlineHTML("</sup>")`. A single
     /// node never sees both tags, so `VerticalAlignTracker` follows them
     /// across the siblings. Before this, every inline HTML tag was stripped
-    /// and the text landed in a plain run (macdoc#339). Other tags are still
-    /// stripped.
+    /// and the text landed in a plain run (macdoc#339). `<br>` is a line
+    /// break. Other tags are still stripped.
     private mutating func appendInlineSequence(
         _ children: [Markup],
         into runs: inout [Run],
@@ -860,11 +881,53 @@ private struct MarkdownWordBuilder {
         properties: RunProperties
     ) throws {
         var tracker = VerticalAlignTracker(base: properties.verticalAlign)
+        var lineEnds = HTMLLineBreakTracker()
         for child in children {
+            if lineEnds.skips(child) { continue }
             if let inlineHTML = child as? InlineHTML, tracker.consume(inlineHTML.rawHTML) { continue }
             var active = properties
             active.verticalAlign = tracker.current
             try appendInline(from: child, into: &runs, hyperlinks: &hyperlinks, properties: active)
+        }
+    }
+
+    /// Tells the end of a source line that follows a `<br>` from the other
+    /// line ends of a sibling sequence.
+    ///
+    /// `one<br>`, a newline and `two` are parsed as `InlineHTML`, `SoftBreak`
+    /// and `Text`. That soft break is part of the `<br>`, as it is in HTML:
+    /// written out it would be a space at the start of the next line or, with
+    /// `hardLineBreaks`, a second break.
+    private struct HTMLLineBreakTracker {
+        private var followsBreak = false
+
+        /// True when `child` is such a line end and has to be left out.
+        mutating func skips(_ child: Markup) -> Bool {
+            if child is SoftBreak, followsBreak {
+                followsBreak = false
+                return true
+            }
+            // Any other tag shows nothing, and neither does the empty text
+            // the parser leaves for a space or a tab in front of the line end,
+            // so they do not come between a `<br>` and the end of its line.
+            if Self.showsNothing(child) { return false }
+            followsBreak = Self.endsWithBreak(child)
+            return false
+        }
+
+        /// A tag other than `<br>`, or text without a character.
+        private static func showsNothing(_ markup: Markup) -> Bool {
+            if let inlineHTML = markup as? InlineHTML { return !isHTMLLineBreak(inlineHTML.rawHTML) }
+            return (markup as? Text)?.string.isEmpty ?? false
+        }
+
+        /// Whether the last thing `markup` shows is a `<br>`. An image is
+        /// written as its description in brackets, so it never ends with one.
+        private static func endsWithBreak(_ markup: Markup) -> Bool {
+            if let inlineHTML = markup as? InlineHTML { return isHTMLLineBreak(inlineHTML.rawHTML) }
+            if markup is Image { return false }
+            let last = Array(markup.children).last { !showsNothing($0) }
+            return last.map(endsWithBreak) ?? false
         }
     }
 
@@ -902,8 +965,10 @@ private struct MarkdownWordBuilder {
     /// (macdoc#361).
     private mutating func linkLabelRuns(_ children: [Markup], properties: RunProperties) -> [Run] {
         var tracker = VerticalAlignTracker(base: properties.verticalAlign)
+        var lineEnds = HTMLLineBreakTracker()
         var runs: [Run] = []
         for child in children {
+            if lineEnds.skips(child) { continue }
             if let inlineHTML = child as? InlineHTML, tracker.consume(inlineHTML.rawHTML) { continue }
             var active = properties
             active.verticalAlign = tracker.current
@@ -920,6 +985,8 @@ private struct MarkdownWordBuilder {
             case is LineBreak:
                 runs.append(makeBreakRun())
             case is SoftBreak where options.hardLineBreaks:
+                runs.append(makeBreakRun())
+            case let inlineHTML as InlineHTML where isHTMLLineBreak(inlineHTML.rawHTML):
                 runs.append(makeBreakRun())
             default:
                 let text = plainText(from: child)
@@ -1079,21 +1146,36 @@ private struct MarkdownWordBuilder {
 
     /// The paragraph's text with its links in place; `getText()` puts the text
     /// of every link at the end.
+    ///
+    /// A line break reads as a space: `getText()` has nothing for it, which
+    /// joined the words on both sides.
     private func textInReadingOrder(_ paragraph: WordParagraph) -> String {
-        guard !paragraph.hyperlinks.isEmpty else { return paragraph.getText() }
+        func isBreak(_ run: Run) -> Bool { run.rawXML == lineBreakRunXML }
+        guard !paragraph.hyperlinks.isEmpty else {
+            guard paragraph.runs.contains(where: isBreak) else { return paragraph.getText() }
+            return paragraph.runs.split(omittingEmptySubsequences: false, whereSeparator: isBreak)
+                .map { WordParagraph(runs: Array($0)).getText() }
+                .joined(separator: " ")
+        }
         let runs = paragraph.runs.map { run in
-            (position: run.position ?? 0, text: WordParagraph(runs: [run]).getText())
+            (position: run.position ?? 0, text: isBreak(run) ? " " : WordParagraph(runs: [run]).getText())
         }
         let links = paragraph.hyperlinks.map { link in
-            var only = WordParagraph(runs: [])
-            only.hyperlinks = [link]
-            return (position: link.position ?? 0, text: only.getText())
+            let lines = link.runs.split(omittingEmptySubsequences: false, whereSeparator: isBreak).map { line in
+                var part = link
+                part.runs = Array(line)
+                part.children = line.map(HyperlinkChild.run)
+                var only = WordParagraph(runs: [])
+                only.hyperlinks = [part]
+                return only.getText()
+            }
+            return (position: link.position ?? 0, text: lines.joined(separator: " "))
         }
         return (runs + links).sorted { $0.position < $1.position }.map(\.text).joined()
     }
 
     private func makeBreakRun() -> Run {
-        makeRawRun("<w:r><w:br/></w:r>")
+        makeRawRun(lineBreakRunXML)
     }
 
     private func makeRawRun(_ rawXML: String) -> Run {
@@ -1190,7 +1272,7 @@ private struct MarkdownWordBuilder {
         case let image as Image:
             return image.plainText
         case let inlineHTML as InlineHTML:
-            return stripHTML(from: inlineHTML.rawHTML)
+            return isHTMLLineBreak(inlineHTML.rawHTML) ? "\n" : stripHTML(from: inlineHTML.rawHTML)
         default:
             return markup.children.map(plainText).joined()
         }

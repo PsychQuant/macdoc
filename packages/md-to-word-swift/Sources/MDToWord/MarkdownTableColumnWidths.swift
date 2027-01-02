@@ -10,7 +10,8 @@ import OOXMLSwift
 /// The widths are shared out in four steps:
 ///
 /// 1. Each column has a natural width, its longest cell on one line, and a
-///    minimum, its longest word.
+///    minimum, its longest word. A cell with line breaks (`<br>`) counts as
+///    its widest line.
 /// 2. When the natural widths fit in the text area they are used as they are:
 ///    a table with little content is narrower than the page.
 /// 3. Otherwise the table is as wide as the text area. Every column first
@@ -56,7 +57,8 @@ enum MarkdownTableColumnWidths {
 
     /// The room a cell's text needs, in twips, without `columnOverhead`.
     struct CellWidth: Equatable {
-        /// All of the text on one line.
+        /// All of the text on one line; with line breaks in the cell, the
+        /// widest of its lines.
         var line = 0
         /// The longest piece that cannot be broken across lines.
         var word = 0
@@ -71,14 +73,23 @@ enum MarkdownTableColumnWidths {
 
     /// Measures a cell's runs of text in order. A word ends at white space. A
     /// wide character is a word by itself, because a line can break on either
-    /// side of it. A word can continue from one run into the next.
+    /// side of it. A word can continue from one run into the next. A line feed
+    /// is a line break (`layoutRuns(of:)`): it ends the line and the word, and
+    /// the cell is as wide as its widest line.
     static func measure(_ runs: [(text: String, monospace: Bool)]) -> CellWidth {
         var cell = CellWidth()
+        var line = 0
         var word = 0
         for run in runs {
             for scalar in run.text.unicodeScalars {
+                if scalar == "\n" {
+                    line = 0
+                    word = 0
+                    continue
+                }
                 let width = characterWidth(scalar, monospace: run.monospace)
-                cell.line += width
+                line += width
+                cell.line = max(cell.line, line)
                 if scalar.properties.isWhitespace {
                     word = 0
                 } else if width == wideCharacterWidth {
@@ -143,10 +154,13 @@ enum MarkdownTableColumnWidths {
 
     /// The text of a cell as it is laid out, in reading order: a link is its
     /// label, a formula the characters in it, and inline code is marked as
-    /// monospaced.
+    /// monospaced. A line break (`<br>` in the Markdown cell) is a line feed,
+    /// the only one a cell of the converter can have: the text of a Markdown
+    /// table cell is a single line.
     static func layoutRuns(of cell: TableCell) -> [(text: String, monospace: Bool)] {
         func layout(_ run: Run) -> (text: String, monospace: Bool) {
-            (run.rawXML.map(stripHTML(from:)) ?? run.text, run.properties.fontName == "Menlo")
+            if run.rawXML == lineBreakRunXML { return ("\n", false) }
+            return (run.rawXML.map(stripHTML(from:)) ?? run.text, run.properties.fontName == "Menlo")
         }
         return cell.paragraphs.flatMap { paragraph -> [(text: String, monospace: Bool)] in
             guard !paragraph.hyperlinks.isEmpty else { return paragraph.runs.map(layout) }

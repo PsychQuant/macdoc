@@ -1,5 +1,6 @@
 #if canImport(XCTest)
 import XCTest
+import CommonConverterSwift
 @testable import MDToWord
 
 final class MarkdownToWordConverterTests: XCTestCase {
@@ -299,6 +300,204 @@ final class MarkdownToWordConverterTests: XCTestCase {
         ] {
             XCTAssertEqual(try converter.convertMarkdown(markdown).properties.title, title)
         }
+    }
+
+    // MARK: - `<br>`
+
+    /// The `<w:p>` elements of `xml`, in document order. Read with patterns,
+    /// not XPath, so that it also runs where `XMLDocument` has no working
+    /// XPath.
+    private func paragraphs(_ xml: String) throws -> [String] {
+        let paragraph = try NSRegularExpression(pattern: "<w:p(?: [^>]*)?>.*?</w:p>", options: [.dotMatchesLineSeparators])
+        return paragraph.matches(in: xml, range: NSRange(xml.startIndex..., in: xml)).map { String(xml[Range($0.range, in: xml)!]) }
+    }
+
+    /// The lines of every paragraph of `xml`: the text between its `<w:br/>`
+    /// elements. A paragraph without a break has one line.
+    private func lines(_ xml: String) throws -> [[String]] {
+        let piece = try NSRegularExpression(pattern: "<w:br\\s*/>|<w:t(?: [^>]*)?>([^<]*)</w:t>")
+        return try paragraphs(xml).map { body in
+            var lines = [""]
+            for found in piece.matches(in: body, range: NSRange(body.startIndex..., in: body)) {
+                guard let text = Range(found.range(at: 1), in: body) else {
+                    lines.append("")
+                    continue
+                }
+                lines[lines.count - 1] += body[text]
+                    .replacingOccurrences(of: "&lt;", with: "<")
+                    .replacingOccurrences(of: "&gt;", with: ">")
+                    .replacingOccurrences(of: "&amp;", with: "&")
+            }
+            return lines
+        }
+    }
+
+    private func lines(ofMarkdown markdown: String, options: ConversionOptions = .default) throws -> [[String]] {
+        let directory = try makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let input = directory.appendingPathComponent("fixture.md")
+        let output = directory.appendingPathComponent("fixture.docx")
+        try markdown.write(to: input, atomically: true, encoding: .utf8)
+        try converter.convertToFile(input: input, output: output, options: options)
+        return try lines(try archiveEntry(named: "word/document.xml", in: output))
+    }
+
+    private func cell(_ content: String) -> String {
+        "| h |\n|---|\n| \(content) |"
+    }
+
+    /// A table cell cannot hold a newline, so `<br>` is the only way to break
+    /// a line in it. The tag was stripped like any other and the words on
+    /// both sides were written as one: `labellabel`.
+    func testBrInATableCellIsALineBreak() throws {
+        let xml = try documentXML(cell("label<br>label"))
+        XCTAssertEqual(try lines(xml), [["h"], ["label", "label"]], "one paragraph with a break in it. Got: \(xml)")
+        XCTAssertFalse(xml.contains("labellabel"), "Got: \(xml)")
+        // The break is written the way a Markdown hard break is.
+        let hardBreak = try documentXML("label  \nlabel")
+        XCTAssertEqual(try lines(hardBreak), [["label", "label"]])
+        XCTAssertTrue(hardBreak.contains("<w:r><w:br/></w:r>"), "Got: \(hardBreak)")
+        XCTAssertTrue(xml.contains("<w:r><w:br/></w:r>"), "Got: \(xml)")
+    }
+
+    func testEverySpellingOfBrIsALineBreak() throws {
+        for tag in ["<br>", "<br/>", "<br />", "<BR>", "<Br/>", "<bR />", #"<br class="x">"#, #"<br clear="all"/>"#] {
+            XCTAssertEqual(try lines(ofMarkdown: cell("w\(tag)x")), [["h"], ["w", "x"]], tag)
+            XCTAssertEqual(try lines(ofMarkdown: "w\(tag)x"), [["w", "x"]], tag)
+        }
+    }
+
+    func testSeveralBrInOneCell() throws {
+        XCTAssertEqual(try lines(ofMarkdown: cell("a<br>b<br>c")), [["h"], ["a", "b", "c"]])
+        XCTAssertEqual(try lines(ofMarkdown: cell("a<br><br>b")), [["h"], ["a", "", "b"]], "two breaks leave an empty line")
+        XCTAssertEqual(try lines(ofMarkdown: cell("<br>")), [["h"], ["", ""]], "a cell with nothing but a break")
+        XCTAssertEqual(try lines(ofMarkdown: "| a<br>b | c<br>d |\n|---|---|\n| e<br>f | g |"),
+                       [["a", "b"], ["c", "d"], ["e", "f"], ["g"]], "header cells too")
+    }
+
+    /// The break keeps its place between runs of other formatting and a link,
+    /// and works inside them.
+    func testBrNextToAndInsideBoldAndLinks() throws {
+        let xml = try documentXML(cell("**w**<br>[x](https://example.com)<br>y"))
+        XCTAssertEqual(try lines(xml), [["h"], ["w", "x", "y"]], "Got: \(xml)")
+        let row = try XCTUnwrap(xml.components(separatedBy: "<w:tr>").last)
+        let order = ["<w:b/>", ">w<", "<w:br/>", "<w:hyperlink", ">x<", "</w:hyperlink>", "<w:br/>", ">y<"]
+        var cursor = row.startIndex
+        for part in order {
+            guard let found = row.range(of: part, range: cursor..<row.endIndex) else {
+                XCTFail("\(part) is missing or out of place in: \(row)")
+                return
+            }
+            cursor = found.upperBound
+        }
+        XCTAssertEqual(row.components(separatedBy: "<w:br/>").count - 1, 2, "Got: \(row)")
+        XCTAssertEqual(row.components(separatedBy: "<w:hyperlink").count - 1, 1, "Got: \(row)")
+
+        let bold = try documentXML(cell("**w<br>x** z"))
+        XCTAssertEqual(try lines(bold), [["h"], ["w", "x z"]], "Got: \(bold)")
+        XCTAssertEqual(bold.components(separatedBy: "<w:b/>").count - 1, 2, "both halves stay bold. Got: \(bold)")
+
+        for target in ["https://example.com", "#part"] {
+            let link = try documentXML(cell("[p<br>q](\(target))"))
+            XCTAssertEqual(try lines(link), [["h"], ["p", "q"]], "Got: \(link)")
+            let label = try XCTUnwrap(link.range(of: "<w:hyperlink.*?</w:hyperlink>", options: .regularExpression).map { String(link[$0]) })
+            XCTAssertTrue(label.contains("<w:br/>"), "the break is part of the link. Got: \(link)")
+            XCTAssertEqual(try lines("<w:p>\(label)</w:p>"), [["p", "q"]], target)
+        }
+    }
+
+    /// `<br>` was dropped everywhere, not only in tables: the inline code
+    /// that strips tags is the same for every block.
+    func testBrInBodyTextIsALineBreak() throws {
+        for (markdown, expected) in [
+            ("one<br>two", [["one", "two"]]),
+            ("# one<br>two", [["one", "two"]]),
+            ("- one<br>two", [["one", "two"]]),
+            ("1. one<br>two", [["one", "two"]]),
+            ("> one<br>two", [["one", "two"]]),
+            ("*one<br>two* ~~three<br>four~~", [["one", "two three", "four"]]),
+            ("one<br>two\n\nthree", [["one", "two"], ["three"]]),
+        ] {
+            XCTAssertEqual(try lines(ofMarkdown: markdown), expected, markdown)
+        }
+    }
+
+    /// The end of the source line after `<br>` is not a second break and not a
+    /// space at the start of the next line, with either setting of
+    /// `hardLineBreaks`. A Markdown hard break after `<br>` is a second break.
+    func testBrAtTheEndOfASourceLineIsOneBreak() throws {
+        var hard = ConversionOptions.default
+        hard.hardLineBreaks = true
+        for options in [ConversionOptions.default, hard] {
+            let label = "hardLineBreaks: \(options.hardLineBreaks)"
+            XCTAssertEqual(try lines(ofMarkdown: "one<br>\ntwo", options: options), [["one", "two"]], label)
+            XCTAssertEqual(try lines(ofMarkdown: "**one<br>\ntwo**", options: options), [["one", "two"]], label)
+            XCTAssertEqual(try lines(ofMarkdown: "[one<br>\ntwo](https://example.com)", options: options), [["one", "two"]], label)
+            // The `<br>` can be the last thing in bold text or the last before a tag that shows nothing.
+            XCTAssertEqual(try lines(ofMarkdown: "**one<br>**\ntwo", options: options), [["one", "two"]], label)
+            XCTAssertEqual(try lines(ofMarkdown: "<span>one<br></span>\ntwo", options: options), [["one", "two"]], label)
+            XCTAssertEqual(try lines(ofMarkdown: "one<br>  \ntwo", options: options), [["one", "", "two"]], label)
+            // One space or a tab between the `<br>` and the line end: the parser
+            // leaves an empty text there, and the line end is still part of the break.
+            XCTAssertEqual(try lines(ofMarkdown: "one<br> \ntwo", options: options), [["one", "two"]], label)
+            XCTAssertEqual(try lines(ofMarkdown: "one<br>\t\ntwo", options: options), [["one", "two"]], label)
+            XCTAssertEqual(try lines(ofMarkdown: "**one<br>** \ntwo", options: options), [["one", "two"]], label)
+        }
+        XCTAssertEqual(try lines(ofMarkdown: "one\ntwo<br>three\nfour"), [["one two", "three four"]],
+                       "other line ends are still a space")
+        XCTAssertEqual(try lines(ofMarkdown: "one\ntwo<br>three\nfour", options: hard), [["one", "two", "three", "four"]])
+    }
+
+    /// Only the line-break element is read. Inline code shows its text, and
+    /// every other tag is still removed with its text kept, as before.
+    func testOnlyTheBrElementBecomesABreak() throws {
+        XCTAssertEqual(try lines(ofMarkdown: "one `<br>` two"), [["one <br> two"]])
+        XCTAssertEqual(try lines(ofMarkdown: cell("one `<br>` two")), [["h"], ["one <br> two"]])
+        XCTAssertEqual(try lines(ofMarkdown: "```\none<br>two\n```").first, ["one<br>two"])
+        XCTAssertEqual(try lines(ofMarkdown: #"one\<br>two"#), [["one<br>two"]], "an escaped tag is text")
+        XCTAssertEqual(try lines(ofMarkdown: "one<span>x</span><u>y</u><kbd>z</kbd>two"), [["onexyztwo"]])
+        XCTAssertEqual(try lines(ofMarkdown: "a</br>b<brx>c<break>d"), [["abcd"]],
+                       "a closing tag and other elements are not breaks")
+        XCTAssertEqual(try lines(ofMarkdown: "x<sup>2<br>3</sup>"), [["x2", "3"]])
+        XCTAssertEqual(try verticallyAligned("x<sup>2<br>3</sup>y").superscript, ["2", "3"], "`<sup>` goes on after the break")
+    }
+
+    /// Formulas on both sides of a `<br>` are still found, as Word math with
+    /// `.omath` and as text without it.
+    func testBrBetweenFormulas() throws {
+        for markdown in [cell("$x$<br>$y$ z"), "$x$<br>$y$ z", "$x$<br>\n$y$ z"] {
+            let directory = try makeWorkspace()
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let input = directory.appendingPathComponent("fixture.md")
+            let output = directory.appendingPathComponent("fixture.docx")
+            try markdown.write(to: input, atomically: true, encoding: .utf8)
+            try MarkdownToWordConverter(mathMode: .omath).convertToFile(input: input, output: output)
+            let xml = try archiveEntry(named: "word/document.xml", in: output)
+            let paragraph = try XCTUnwrap(try paragraphs(xml).last, markdown)
+            var cursor = paragraph.startIndex
+            for part in ["<m:oMath>", "<w:br/>", "<m:oMath>", "> z<"] {
+                guard let found = paragraph.range(of: part, range: cursor..<paragraph.endIndex) else {
+                    XCTFail("\(part) is missing or out of place for \(markdown) in: \(paragraph)")
+                    break
+                }
+                cursor = found.upperBound
+            }
+            XCTAssertEqual(paragraph.components(separatedBy: "<m:oMath>").count - 1, 2, markdown)
+            XCTAssertEqual(paragraph.components(separatedBy: "<w:br/>").count - 1, 1, markdown)
+            XCTAssertFalse(paragraph.contains("$"), markdown)
+
+            XCTAssertEqual(try lines(ofMarkdown: markdown).last, ["$x$", "$y$ z"], "without math conversion: \(markdown)")
+        }
+    }
+
+    /// The title taken from the first heading has a space where the heading
+    /// has a break, whether it is written `<br>` or as a Markdown hard break.
+    func testInferredTitleHasASpaceForABreak() throws {
+        for markdown in ["# one<br>two", "# one<br/>two", "one  \ntwo\n==="] {
+            XCTAssertEqual(try converter.convertMarkdown(markdown).properties.title, "one two", markdown)
+        }
+        XCTAssertEqual(try converter.convertMarkdown("# one [site<br>name](https://example.com)<br>two").properties.title,
+                       "one site name two")
     }
 
     func testFencedCodeBlocksUseMonospaceAndShading() throws {
