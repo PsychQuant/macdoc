@@ -66,6 +66,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 沒有 `DATE` 而 `PUBSTATE = {inpress}` 的條目，書目與引用印 `in press`，`to-json` 的 `year` 也是 `in press`；原本都是 `n.d.`。有 `DATE` 時照舊印日期。
 - `macdoc pdf form-skeleton`（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#372）：骨架不再只寫 PingFang TC。沒有下載過 PingFang TC 的 Mac 改用 Heiti TC，`pdf form-fill` 不會再因為找不到字型而編譯失敗。
 - macdoc skill 的 `convert` 表把 `json` 寫成「SRT→結構化 JSON」，但 JSON 只有 `.bib` 來源。改成 BIB→JSON（PsychQuant/macdoc#323）。
+- `macdoc convert --to docx file.md` 的表格不再超出版面（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#402）：原本每欄固定 2400 twips，四欄以上時右邊的欄落在頁面外，在 Word 裡看不到。現在欄寬依內容分配，總寬不超過紙寬減左右邊界：
+  - 內容少的表格只有內容那麼寬，不撐滿版面。三欄以下的表格寬度也會跟著內容改變，原本一律是每欄 2400 twips。
+  - 放不下時表格與文字區同寬，文字多的欄分得多，短的欄維持一行，每欄至少容得下自己最長的一個字。
+  - 各欄最長的字並排也放不下時（例如有一欄是沒有空白的網址或路徑），只有字最長的那幾欄被縮，並平分剩下的寬度；其他欄保留完整的字寬。
+  - 用 `--profile official`，或設定檔把 official 設為預設時，依套用之後的紙張與邊界分配，不是轉換器自己的 Letter 版面。
+  - 寬度是依字數估計的（全形字算兩個英數字，以 11 pt 的內文為準），沒有用字型實際量。文件設定把字級改大時，儲存格可能比估計的早換行，表格仍然在邊界內。
+- Markdown 轉 Word 的表格，儲存格裡的段落不再帶內文的段後間距，每一列下面不再多出約一行空白（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#402）。
 
 ## [1.15.2] - 2026-12-27
 
