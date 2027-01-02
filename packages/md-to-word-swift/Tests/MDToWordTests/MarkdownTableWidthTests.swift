@@ -170,6 +170,34 @@ final class MarkdownTableWidthTests: XCTestCase {
         XCTAssertGreaterThan(layout.grid[1], layout.grid[0], "Got: \(layout.grid)")
     }
 
+    /// A cell with a line break is as wide as its widest line, and a word
+    /// ends at the break: `aaaa<br>bbbb` needs four characters, not eight.
+    func testCellWithALineBreakIsAsWideAsItsWidestLine() throws {
+        let narrow = Widths.narrowCharacterWidth, overhead = Widths.columnOverhead
+        let broken = try tableLayout(table(header: ["h"], rows: [["aaaa<br>bbbb"]]))
+        assertConsistentAndInsideTextArea(broken, "one break")
+        XCTAssertTrue(broken.tableXML.contains("<w:br/>"), "Got: \(broken.tableXML)")
+        XCTAssertEqual(broken.grid, [4 * narrow + overhead])
+
+        let uneven = try tableLayout(table(header: ["h"], rows: [["aa<br>bbbbbb<br>c cc"], ["ddd"]]))
+        XCTAssertEqual(uneven.grid, [6 * narrow + overhead], "the second of three lines is the widest")
+
+        // The same through the measured cells: the longest word stops at the
+        // break too, in plain text and in the label of a link.
+        var document = try converter.convertMarkdown(table(header: ["h"], rows: [
+            ["aaaa<br>bbbb"],
+            ["[aa<br>bbb](https://example.com) c"],
+            ["**aaa**<br>`bb`"],
+        ]))
+        let rows = try XCTUnwrap(document.getTables().first).rows
+        func measured(_ row: Int) -> Widths.CellWidth { Widths.measure(Widths.layoutRuns(of: rows[row].cells[0])) }
+        XCTAssertEqual(measured(1), .init(line: 4 * narrow, word: 4 * narrow))
+        XCTAssertEqual(measured(2), .init(line: 5 * narrow, word: 3 * narrow))
+        XCTAssertEqual(measured(3), .init(line: 3 * narrow, word: 3 * narrow))
+        // Fitting the table again measures the cells the same way.
+        XCTAssertFalse(MarkdownToWordConverter.fitTableWidths(in: &document))
+    }
+
     func testHeaderRowBordersAndFixedLayoutAreKept() throws {
         let layout = try tableLayout("""
         | Name | Value | Unit |
@@ -472,6 +500,11 @@ final class MarkdownTableWidthTests: XCTestCase {
         XCTAssertEqual(Widths.measure([("ab", true)]).word, 2 * Widths.monospaceCharacterWidth)
         // A combining mark takes no room of its own.
         XCTAssertEqual(Widths.measure([("e\u{301}", false)]).line, narrow)
+        // A line feed ends the line and the word: the widest line counts.
+        XCTAssertEqual(Widths.measure([("aaaa\nbbbb", false)]), .init(line: 4 * narrow, word: 4 * narrow))
+        XCTAssertEqual(Widths.measure([("aa bb", false), ("\n", false), ("cc", false), ("c\n\nd", false)]),
+                       .init(line: 5 * narrow, word: 3 * narrow))
+        XCTAssertEqual(Widths.measure([("\n", false)]), .init())
         XCTAssertEqual(Widths.measure([]), .init())
     }
 

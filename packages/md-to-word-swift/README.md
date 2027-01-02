@@ -15,17 +15,34 @@ This package keeps the conversion path direct: Markdown AST is mapped into nativ
 
 - headings → Word heading styles
 - paragraphs + inline formatting
+- line breaks: a Markdown hard break and the HTML `<br>` element both become a line break in the paragraph (`<w:br/>`)
 - ordered / unordered lists
-- tables (column widths follow the content; see below)
+- tables (column widths follow the content; see below), with `<br>` for a line break inside a cell
 - hyperlinks
 - fenced code blocks (monospace + shaded paragraphs)
 - YAML frontmatter → Word document properties
+
+## Line breaks and inline HTML
+
+A Markdown hard break (two trailing spaces or a backslash at the end of a line) is a line break inside the paragraph, `<w:r><w:br/></w:r>`. The HTML line-break element is written the same way, wherever inline text is allowed: body text, headings, list items, block quotes, link labels and table cells. A cell of a Markdown table is a single line of source, so `<br>` is the only way to break a line in it:
+
+```markdown
+| Item | Note |
+|------|------|
+| first line<br>second line | one<br>two<br>three |
+```
+
+- `<br>`, `<br/>` and `<br />` are read, in any letter case, with or without attributes. A closing `</br>` is not.
+- The end of the source line after a `<br>` belongs to that break, also with a space or a tab in between: it adds neither a space nor, with `hardLineBreaks`, a second break.
+- `<sup>` and `<sub>` become superscript and subscript. Every other inline tag is removed and the text between the tags is kept. No other HTML is interpreted. An HTML block is left out as a whole, as before; a paragraph whose first line is nothing but `<br>` is such a block, up to the next blank line.
+- `<br>` inside inline code or a code block is text.
+- The document title taken from the first heading has a space where the heading has a line break.
 
 ## Table widths
 
 Tables are written with a fixed layout, so Word uses the column widths in the file as they are. The widths are computed for the page the converter writes (US Letter with one-inch margins), and a table is never wider than its text area (page width minus the left and right margins, 9360 twips). For a page that is changed afterwards, see [After changing the page](#after-changing-the-page).
 
-- A table whose content fits is as wide as its content, not as the page.
+- A table whose content fits is as wide as its content, not as the page. A cell with line breaks (`<br>`) counts as its widest line, and a word ends at a break.
 - Otherwise the table fills the text area. Columns with more text get more of it, short columns stay on one line, and a column keeps the width of its longest word.
 - When even the longest words do not fit side by side, the table still fills the text area and some words are broken. A column whose longest word is short enough keeps it. Only the columns with the longest words are cut, and they share the room that is left equally. So one long string without spaces (a URL, a path) is broken, as it would be at any width, and the other columns stay as wide as their words.
 

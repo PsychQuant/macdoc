@@ -73,6 +73,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 用 `--profile official`，或設定檔把 official 設為預設時，依套用之後的紙張與邊界分配，不是轉換器自己的 Letter 版面。
   - 寬度是依字數估計的（全形字算兩個英數字，以 11 pt 的內文為準），沒有用字型實際量。文件設定把字級改大時，儲存格可能比估計的早換行，表格仍然在邊界內。
 - Markdown 轉 Word 的表格，儲存格裡的段落不再帶內文的段後間距，每一列下面不再多出約一行空白（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#402）。
+- `macdoc convert --to docx file.md` 把 `<br>` 寫成段落內的換行（需要 1.15.2 之後的 CLI，PsychQuant/macdoc#405）：原本 `<br>` 與其他行內 HTML 標籤一樣被去掉，前後的字接在一起，表格儲存格的 `first<br>second` 在 Word 裡是 `firstsecond`；表格儲存格不能含換行，`<br>` 是在儲存格裡換行的唯一寫法。現在 `<br>`、`<br/>`、`<br />`（不分大小寫）在儲存格、內文、標題、清單、引言與連結文字裡都寫成換行，與 Markdown 硬換行相同；`<br>` 後面的原始碼換行不再多出空白或第二個換行。有換行的儲存格，欄寬以最寬的一行計算。只處理這一個元素：其他行內標籤照舊去掉、保留文字，行內程式碼裡的 `<br>` 照舊是文字。由第一個標題推得的文件標題，在標題換行的地方放一個空白。
+- `macdoc bib to-html`、`to-md` 與 `to-json`，需要下一版 CLI（PsychQuant/macdoc#404）：沒有作者、以主編開頭的書目，最後一位主編的名字縮寫後面補上句點，例如 `Lee, A., & Kim, B. (Eds.). (2018).`，原本是 `Lee, A., & Kim, B (Eds.). (2018).`。一位主編（`Lee, A. (Ed.).`）與帶 `Jr.` 的名字也一樣；團體主編照舊不加句點（`Acme Board (Ed.).`）。
 
 ## [1.15.2] - 2026-12-27
 

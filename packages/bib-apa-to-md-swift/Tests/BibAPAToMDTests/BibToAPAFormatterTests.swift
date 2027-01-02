@@ -150,6 +150,43 @@ final class BibToAPAFormatterTests: XCTestCase {
         XCTAssertEqual(BibToAPAFormatter.formatReference(entry), "Roe, JK. (2010). *A guide*.")
     }
 
+    // MARK: - Editors that open a reference keep the period of the last name
+
+    func testEditedBookOpensWithEditorsWhoseLastInitialKeepsItsPeriod() {
+        for (editor, opening) in [
+            ("Lee, Ann", "Lee, A. (Ed.)."),
+            ("Lee, Ann and Kim, Bo", "Lee, A., & Kim, B. (Eds.)."),
+            ("Lee, Ann and Kim, Bo and Park, Cy", "Lee, A., Kim, B., & Park, C. (Eds.)."),
+            ("Lee, Ann and Kim, Bo Ra", "Lee, A., & Kim, B. R. (Eds.)."),
+            ("Lee, Ann and Kim, Jr., Bo", "Lee, A., & Kim, B., Jr. (Eds.)."),
+            ("{Acme Board}", "Acme Board (Ed.)."),
+        ] {
+            for type in ["COLLECTION", "PROCEEDINGS", "REFERENCE", "BOOK", "MVCOLLECTION"] {
+                let entry = makeEntry(type: type, fields: [
+                    "EDITOR": editor, "TITLE": "A Handbook", "DATE": "2018", "PUBLISHER": "Acme",
+                ])
+                XCTAssertEqual(BibToAPAFormatter.formatReference(entry),
+                    "\(opening) (2018). *A handbook*. Acme.", "\(type): \(editor)")
+            }
+        }
+    }
+
+    func testEditorsThatOpenAReferenceLeaveTheRestOfItAlone() {
+        let translated = makeEntry(type: "COLLECTION", fields: [
+            "EDITOR": "Lee, Ann and Kim, Bo", "TITLE": "A Handbook", "TRANSLATOR": "Cole, Mai and Dale, Bo",
+            "DATE": "2018", "ORIGDATE": "1936", "PUBLISHER": "Acme",
+        ])
+        XCTAssertEqual(BibToAPAFormatter.formatReference(translated),
+            "Lee, A., & Kim, B. (Eds.). (2018). *A handbook* (M. Cole & B. Dale, Trans.). Acme. (Original work published 1936)")
+        XCTAssertEqual(BibToAPAFormatter.formatCitation(translated), "(Lee & Kim, 1936/2018)")
+
+        // With an author the editors print nowhere in a book, and the author's period is single.
+        let authored = makeEntry(type: "BOOK", fields: [
+            "AUTHOR": "Lee, Ann and Kim, Bo", "EDITOR": "Park, Cy", "TITLE": "A Handbook", "DATE": "2018", "PUBLISHER": "Acme",
+        ])
+        XCTAssertEqual(BibToAPAFormatter.formatReference(authored), "Lee, A., & Kim, B. (2018). *A handbook*. Acme.")
+    }
+
     // MARK: - Author Parsing
 
     func testParseSingleAuthor() {
