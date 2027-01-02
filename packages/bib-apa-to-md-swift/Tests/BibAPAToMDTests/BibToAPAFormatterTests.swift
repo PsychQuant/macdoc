@@ -15,6 +15,81 @@ final class BibToAPAFormatterTests: XCTestCase {
         XCTAssertEqual(BibToAPAFormatter.formatReference(software), "(2026). *R* (Version 4.6.2) [Computer software].")
     }
 
+    // MARK: - Editors, in press, publisher, translated books (macdoc#394)
+
+    func testChapterWithTwoEditorsAndAShortGivenName() {
+        let entry = makeEntry(type: "INCOLLECTION", fields: [
+            "AUTHOR": "Zed, Ann and Abel, Bo", "TITLE": "A Chapter", "BOOKTITLE": "A Book",
+            "EDITOR": "Lee, Ann and Kim, Bo", "PAGES": "3--9", "PUBLISHER": "Acme Press", "DATE": "2010",
+        ])
+        XCTAssertEqual(BibToAPAFormatter.formatReference(entry),
+            "Zed, A., & Abel, B. (2010). A chapter. In A. Lee & B. Kim (Eds.), *A book* (pp. 3–9). Acme Press.")
+    }
+
+    func testEditedVolumeIsCitedByItsEditors() {
+        let entry = makeEntry(type: "COLLECTION", fields: [
+            "EDITOR": "Lee, Ann and Kim, Bo", "TITLE": "A Volume", "DATE": "2018",
+        ])
+        XCTAssertEqual(BibToAPAFormatter.formatCitation(entry), "(Lee & Kim, 2018)")
+        XCTAssertEqual(BibToAPAFormatter.formatNarrativeCitation(entry), "Lee and Kim (2018)")
+    }
+
+    func testPublisherThatIsTheAuthorIsNotPrintedTwice() {
+        let entry = makeEntry(type: "BOOK", fields: [
+            "AUTHOR": "{Acme Institute}", "TITLE": "A Guide", "PUBLISHER": "Acme Institute", "DATE": "2020",
+        ])
+        XCTAssertEqual(BibToAPAFormatter.formatReference(entry), "Acme Institute. (2020). *A guide*.")
+    }
+
+    func testInPressReference() {
+        let entry = makeEntry(type: "ARTICLE", fields: [
+            "AUTHOR": "Lee, Ann", "TITLE": "A Study", "JOURNALTITLE": "Journal of Fixtures", "PUBSTATE": "inpress",
+        ])
+        XCTAssertEqual(BibToAPAFormatter.formatReference(entry), "Lee, A. (in press). A study. *Journal of Fixtures*.")
+        XCTAssertEqual(BibToAPAFormatter.formatCitation(entry), "(Lee, in press)")
+    }
+
+    func testPublisherEndingInAPeriodGetsNoSecondPeriod() {
+        let fields = ["AUTHOR": "Lee, Ann", "TITLE": "A Guide", "PUBLISHER": "Acme \\& Co.", "DATE": "2020"]
+        XCTAssertEqual(BibToAPAFormatter.formatReference(makeEntry(type: "BOOK", fields: fields)),
+            "Lee, A. (2020). *A guide*. Acme & Co.")
+        XCTAssertEqual(BibToAPAFormatter.formatReference(makeEntry(type: "SOFTWARE", fields: fields)),
+            "Lee, A. (2020). *A guide*. Acme & Co.")
+        var chapter = fields
+        chapter["BOOKTITLE"] = "A Book"
+        XCTAssertEqual(BibToAPAFormatter.formatReference(makeEntry(type: "INBOOK", fields: chapter)),
+            "Lee, A. (2020). A guide. In *A book*. Acme & Co.")
+        var linked = fields
+        linked["URL"] = "https://example.test/guide"
+        XCTAssertEqual(BibToAPAFormatter.formatReference(makeEntry(type: "BOOK", fields: linked)),
+            "Lee, A. (2020). *A guide*. Acme & Co. https://example.test/guide")
+    }
+
+    func testTranslatedBookReference() {
+        var fields = [
+            "AUTHOR": "Roe, Jan", "TITLE": "The Book", "TRANSLATOR": "Cole, Mai",
+            "DATE": "1952", "ORIGDATE": "1936", "PUBLISHER": "Acme Press",
+        ]
+        let entry = makeEntry(type: "BOOK", fields: fields)
+        XCTAssertEqual(BibToAPAFormatter.formatReference(entry),
+            "Roe, J. (1952). *The book* (M. Cole, Trans.). Acme Press. (Original work published 1936)")
+        XCTAssertEqual(BibToAPAFormatter.formatCitation(entry), "(Roe, 1936/1952)")
+        XCTAssertEqual(BibToAPAFormatter.formatNarrativeCitation(entry), "Roe (1936/1952)")
+
+        // The translator opens the parentheses; the original year closes the reference.
+        fields["EDITION"] = "2"
+        fields["VOLUME"] = "3"
+        fields["DOI"] = "10.1000/fixture"
+        XCTAssertEqual(BibToAPAFormatter.formatReference(makeEntry(type: "BOOK", fields: fields)),
+            "Roe, J. (1952). *The book* (M. Cole, Trans.; 2nd ed., Vol. 3). Acme Press. https://doi.org/10.1000/fixture (Original work published 1936)")
+
+        fields["TRANSLATOR"] = nil
+        fields["PUBLISHER"] = nil
+        fields["DOI"] = nil
+        XCTAssertEqual(BibToAPAFormatter.formatReference(makeEntry(type: "BOOK", fields: fields)),
+            "Roe, J. (1952). *The book* (2nd ed., Vol. 3). (Original work published 1936)")
+    }
+
     // MARK: - Author Parsing
 
     func testParseSingleAuthor() {

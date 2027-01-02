@@ -543,4 +543,153 @@ final class APAStylerTests: XCTestCase {
         guard case .article(let a) = APAStyler.style(entry) else { XCTFail("Expected .article"); return }
         XCTAssertEqual(a.title, "Belief in \u{201C}effort does not help\u{201D}")
     }
+
+    // MARK: - Editors, short given names, in press, translated books (macdoc#394)
+
+    func testTwoEditorsOfAChapterAreJoinedWithAnAmpersand() {
+        let two = makeEntry(type: "INCOLLECTION", fields: [
+            "AUTHOR": "Roe, Jan", "TITLE": "A chapter", "BOOKTITLE": "A book",
+            "EDITOR": "Lee, Ann and Kim, Bo", "DATE": "2018",
+        ])
+        guard case .chapter(let chapter) = APAStyler.style(two) else { return XCTFail("Expected chapter") }
+        XCTAssertEqual(chapter.editors, "A. Lee & B. Kim (Eds.)")
+
+        let one = makeEntry(type: "INCOLLECTION", fields: [
+            "AUTHOR": "Roe, Jan", "TITLE": "A chapter", "BOOKTITLE": "A book",
+            "EDITOR": "Lee, Ann", "DATE": "2018",
+        ])
+        guard case .chapter(let single) = APAStyler.style(one) else { return XCTFail("Expected chapter") }
+        XCTAssertEqual(single.editors, "A. Lee (Ed.)", "one editor is unchanged")
+    }
+
+    func testTwoLetterGivenNameIsInitialisedLikeAnyOtherName() {
+        XCTAssertEqual(formatInitials("Bo"), "B.", "a two-letter name is a name, not a pair of initials")
+        XCTAssertEqual(formatInitials("Bo Ra"), "B. R.")
+        XCTAssertEqual(formatInitials("J."), "J.", "an initial that is already written stays")
+        XCTAssertEqual(formatInitials("J"), "J.")
+        XCTAssertEqual(formatInitials("A. B."), "A. B.")
+
+        let entry = makeEntry(type: "BOOK", fields: [
+            "AUTHOR": "Zed, Ann and Abel, Bo", "TITLE": "T", "DATE": "2010",
+        ])
+        guard case .book(let book) = APAStyler.style(entry) else { return XCTFail("Expected book") }
+        XCTAssertEqual(book.authors, "Zed, A., & Abel, B.")
+    }
+
+    func testEntryWithoutAuthorIsCitedByItsEditors() {
+        for (editor, parenthetical, narrative) in [
+            ("Lee, Ann and Kim, Bo", "(Lee & Kim, 2018)", "Lee and Kim (2018)"),
+            ("Lee, Ann", "(Lee, 2018)", "Lee (2018)"),
+            ("Lee, Ann and Kim, Bo and Park, Cy", "(Lee et al., 2018)", "Lee et al. (2018)"),
+            ("Lee, Ann and others", "(Lee et al., 2018)", "Lee et al. (2018)"),
+        ] {
+            let entry = makeEntry(type: "COLLECTION", fields: ["EDITOR": editor, "TITLE": "A volume", "DATE": "2018"])
+            XCTAssertEqual(APAStyler.formatCitation(entry), parenthetical)
+            XCTAssertEqual(APAStyler.formatNarrativeCitation(entry), narrative)
+        }
+
+        let both = makeEntry(type: "INCOLLECTION", fields: [
+            "AUTHOR": "Roe, Jan", "EDITOR": "Lee, Ann and Kim, Bo", "TITLE": "A chapter", "DATE": "2018",
+        ])
+        XCTAssertEqual(APAStyler.formatCitation(both), "(Roe, 2018)", "an author still comes first")
+
+        let neither = makeEntry(type: "COLLECTION", fields: ["TITLE": "A volume", "DATE": "2018"])
+        XCTAssertEqual(APAStyler.formatCitation(neither), "(Unknown, 2018)", "no author and no editor is unchanged")
+    }
+
+    func testPublisherThatIsTheAuthorIsOmitted() {
+        for publisher in ["Acme Institute", "{Acme Institute}", " Acme Institute "] {
+            let fields = ["AUTHOR": "{Acme Institute}", "TITLE": "A guide", "DATE": "2020", "PUBLISHER": publisher]
+            guard case .book(let book) = APAStyler.style(makeEntry(type: "BOOK", fields: fields)) else { return XCTFail("Expected book") }
+            XCTAssertNil(book.publisher, publisher)
+            guard case .online(let software) = APAStyler.style(makeEntry(type: "SOFTWARE", fields: fields)) else { return XCTFail("Expected online") }
+            XCTAssertNil(software.publisher, publisher)
+            var chapterFields = fields
+            chapterFields["BOOKTITLE"] = "A book"
+            guard case .chapter(let chapter) = APAStyler.style(makeEntry(type: "INBOOK", fields: chapterFields)) else { return XCTFail("Expected chapter") }
+            XCTAssertNil(chapter.publisher, publisher)
+        }
+
+        let other = makeEntry(type: "BOOK", fields: [
+            "AUTHOR": "{Acme Institute}", "TITLE": "A guide", "DATE": "2020", "PUBLISHER": "Acme Press",
+        ])
+        guard case .book(let kept) = APAStyler.style(other) else { return XCTFail("Expected book") }
+        XCTAssertEqual(kept.publisher, "Acme Press", "a different publisher is printed")
+
+        let noAuthor = makeEntry(type: "BOOK", fields: ["TITLE": "A guide", "DATE": "2020", "PUBLISHER": "Acme Press"])
+        guard case .book(let anonymous) = APAStyler.style(noAuthor) else { return XCTFail("Expected book") }
+        XCTAssertEqual(anonymous.publisher, "Acme Press")
+    }
+
+    func testInPressStandsInForAMissingDate() {
+        for state in ["inpress", "{inpress}", "InPress"] {
+            let entry = makeEntry(type: "ARTICLE", fields: [
+                "AUTHOR": "Lee, Ann", "TITLE": "T", "JOURNALTITLE": "J", "PUBSTATE": state,
+            ])
+            guard case .article(let article) = APAStyler.style(entry) else { return XCTFail("Expected article") }
+            XCTAssertEqual(article.date, "in press", state)
+            XCTAssertEqual(APAStyler.formatCitation(entry), "(Lee, in press)", state)
+            XCTAssertEqual(APAStyler.formatNarrativeCitation(entry), "Lee (in press)", state)
+        }
+
+        let dated = makeEntry(type: "ARTICLE", fields: [
+            "AUTHOR": "Lee, Ann", "TITLE": "T", "JOURNALTITLE": "J", "PUBSTATE": "inpress", "DATE": "2020",
+        ])
+        guard case .article(let withDate) = APAStyler.style(dated) else { return XCTFail("Expected article") }
+        XCTAssertEqual(withDate.date, "2020", "a date that is given is printed")
+        XCTAssertEqual(APAStyler.formatCitation(dated), "(Lee, 2020)")
+
+        for fields in [["AUTHOR": "Lee, Ann", "TITLE": "T"], ["AUTHOR": "Lee, Ann", "TITLE": "T", "PUBSTATE": "submitted"]] {
+            let entry = makeEntry(type: "ARTICLE", fields: fields)
+            guard case .article(let article) = APAStyler.style(entry) else { return XCTFail("Expected article") }
+            XCTAssertEqual(article.date, "n.d.")
+            XCTAssertEqual(APAStyler.formatCitation(entry), "(Lee, n.d.)")
+        }
+    }
+
+    func testTranslatedBookCarriesItsTranslatorAndOriginalYear() {
+        let fields = [
+            "AUTHOR": "Roe, Jan", "TITLE": "The Book", "TRANSLATOR": "Cole, Mai",
+            "DATE": "1952", "ORIGDATE": "1936", "PUBLISHER": "Acme Press",
+        ]
+        let entry = makeEntry(type: "BOOK", fields: fields)
+        guard case .book(let book) = APAStyler.style(entry) else { return XCTFail("Expected book") }
+        XCTAssertEqual(book.translators, "M. Cole")
+        XCTAssertEqual(book.translatorNote, "M. Cole, Trans.")
+        XCTAssertEqual(book.originalYear, "1936")
+        XCTAssertEqual(book.originalPublicationNote, "(Original work published 1936)")
+        XCTAssertEqual(APAStyler.formatCitation(entry), "(Roe, 1936/1952)")
+        XCTAssertEqual(APAStyler.formatNarrativeCitation(entry), "Roe (1936/1952)")
+
+        var pair = fields
+        pair["TRANSLATOR"] = "Cole, Mai and Dale, Bo"
+        guard case .book(let two) = APAStyler.style(makeEntry(type: "BOOK", fields: pair)) else { return XCTFail("Expected book") }
+        XCTAssertEqual(two.translatorNote, "M. Cole & B. Dale, Trans.")
+
+        var plain = fields
+        plain["TRANSLATOR"] = nil
+        plain["ORIGDATE"] = nil
+        let untranslated = makeEntry(type: "BOOK", fields: plain)
+        guard case .book(let ordinary) = APAStyler.style(untranslated) else { return XCTFail("Expected book") }
+        XCTAssertNil(ordinary.translatorNote)
+        XCTAssertNil(ordinary.originalPublicationNote)
+        XCTAssertEqual(APAStyler.formatCitation(untranslated), "(Roe, 1952)")
+    }
+
+    func testOriginalYearNeedsADifferentPublicationYear() {
+        // The original year is printed only beside a publication year it differs from.
+        for (date, origdate) in [("1952", "1952"), ("1952-03", "1952"), ("", "1936"), ("1952", ""), ("1952", "early")] {
+            var fields = ["AUTHOR": "Roe, Jan", "TITLE": "The Book", "ORIGDATE": origdate]
+            if !date.isEmpty { fields["DATE"] = date }
+            let entry = makeEntry(type: "BOOK", fields: fields)
+            guard case .book(let book) = APAStyler.style(entry) else { return XCTFail("Expected book") }
+            XCTAssertNil(book.originalYear, "\(date) / \(origdate)")
+            XCTAssertFalse(APAStyler.formatCitation(entry).contains("/"), "\(date) / \(origdate)")
+        }
+
+        let full = makeEntry(type: "BOOK", fields: [
+            "AUTHOR": "Roe, Jan", "TITLE": "The Book", "DATE": "1952-03-01", "ORIGDATE": "1936-05",
+        ])
+        XCTAssertEqual(APAStyler.formatCitation(full), "(Roe, 1936/1952)", "only the years are cited")
+    }
 }

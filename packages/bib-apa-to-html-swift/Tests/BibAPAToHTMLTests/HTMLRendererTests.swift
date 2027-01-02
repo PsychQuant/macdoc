@@ -28,6 +28,73 @@ final class HTMLRendererTests: XCTestCase {
             "(n.d.). Title. <em>Journal</em>, Article e1&amp;2.")
     }
 
+    // MARK: - Editors, in press, publisher, translated books (macdoc#394)
+
+    func testChapterWithTwoEditorsEscapesTheAmpersand() {
+        let entry = makeEntry(type: "INCOLLECTION", fields: [
+            "AUTHOR": "Zed, Ann and Abel, Bo", "TITLE": "A Chapter", "BOOKTITLE": "A Book",
+            "EDITOR": "Lee, Ann and Kim, Bo", "PAGES": "3--9", "PUBLISHER": "Acme Press", "DATE": "2010",
+        ])
+        XCTAssertEqual(BibToAPAHTMLFormatter.formatReference(entry),
+            "Zed, A., &amp; Abel, B. (2010). A chapter. In A. Lee &amp; B. Kim (Eds.), <em>A book</em> (pp. 3–9). Acme Press.")
+    }
+
+    func testEditedVolumeIsCitedByItsEditors() {
+        let entry = makeEntry(type: "COLLECTION", key: "volume", fields: [
+            "EDITOR": "Lee, Ann and Kim, Bo", "TITLE": "A Volume", "DATE": "2018",
+        ])
+        XCTAssertEqual(BibToAPAHTMLFormatter.formatInTextCitation(entry), "<a href=\"#ref-volume\">(Lee &amp; Kim, 2018)</a>")
+        XCTAssertEqual(BibToAPAHTMLFormatter.formatNarrativeInTextCitation(entry), "<a href=\"#ref-volume\">Lee and Kim (2018)</a>")
+    }
+
+    func testPublisherThatIsTheAuthorIsNotPrintedTwice() {
+        let entry = makeEntry(type: "BOOK", fields: [
+            "AUTHOR": "{Acme Institute}", "TITLE": "A Guide", "PUBLISHER": "Acme Institute", "DATE": "2020",
+        ])
+        XCTAssertEqual(BibToAPAHTMLFormatter.formatReference(entry), "Acme Institute. (2020). <em>A guide</em>.")
+    }
+
+    func testInPressReference() {
+        let entry = makeEntry(type: "ARTICLE", key: "study", fields: [
+            "AUTHOR": "Lee, Ann", "TITLE": "A Study", "JOURNALTITLE": "Journal of Fixtures", "PUBSTATE": "inpress",
+        ])
+        XCTAssertEqual(BibToAPAHTMLFormatter.formatReference(entry), "Lee, A. (in press). A study. <em>Journal of Fixtures</em>.")
+        XCTAssertEqual(BibToAPAHTMLFormatter.formatInTextCitation(entry), "<a href=\"#ref-study\">(Lee, in press)</a>")
+    }
+
+    func testPublisherEndingInAPeriodGetsNoSecondPeriod() {
+        let fields = ["AUTHOR": "Lee, Ann", "TITLE": "A Guide", "PUBLISHER": "Acme \\& Co.", "DATE": "2020"]
+        XCTAssertEqual(BibToAPAHTMLFormatter.formatReference(makeEntry(type: "BOOK", fields: fields)),
+            "Lee, A. (2020). <em>A guide</em>. Acme &amp; Co.")
+        XCTAssertEqual(BibToAPAHTMLFormatter.formatReference(makeEntry(type: "SOFTWARE", fields: fields)),
+            "Lee, A. (2020). <em>A guide</em>. Acme &amp; Co.")
+        var chapter = fields
+        chapter["BOOKTITLE"] = "A Book"
+        XCTAssertEqual(BibToAPAHTMLFormatter.formatReference(makeEntry(type: "INBOOK", fields: chapter)),
+            "Lee, A. (2020). A guide. In <em>A book</em>. Acme &amp; Co.")
+    }
+
+    func testTranslatedBookReference() {
+        var fields = [
+            "AUTHOR": "Roe, Jan", "TITLE": "The Book", "TRANSLATOR": "Cole, Mai and Dale, Bo",
+            "DATE": "1952", "ORIGDATE": "1936", "PUBLISHER": "Acme Press",
+        ]
+        let entry = makeEntry(type: "BOOK", key: "book", fields: fields)
+        XCTAssertEqual(BibToAPAHTMLFormatter.formatReference(entry),
+            "Roe, J. (1952). <em>The book</em> (M. Cole &amp; B. Dale, Trans.). Acme Press. (Original work published 1936)")
+        XCTAssertEqual(BibToAPAHTMLFormatter.formatInTextCitation(entry), "<a href=\"#ref-book\">(Roe, 1936/1952)</a>")
+        XCTAssertEqual(BibToAPAHTMLFormatter.formatNarrativeInTextCitation(entry), "<a href=\"#ref-book\">Roe (1936/1952)</a>")
+
+        // The translator opens the parentheses; the original year closes the reference.
+        fields["TRANSLATOR"] = "Cole, Mai"
+        fields["EDITION"] = "2"
+        fields["VOLUME"] = "3"
+        fields["DOI"] = "10.1000/fixture"
+        XCTAssertEqual(BibToAPAHTMLFormatter.formatReference(makeEntry(type: "BOOK", fields: fields)),
+            "Roe, J. (1952). <em>The book</em> (M. Cole, Trans.; 2nd ed., Vol. 3). Acme Press. "
+            + "<a href=\"https://doi.org/10.1000/fixture\">https://doi.org/10.1000/fixture</a> (Original work published 1936)")
+    }
+
     // MARK: - Article
 
     func testArticleHTML() {
